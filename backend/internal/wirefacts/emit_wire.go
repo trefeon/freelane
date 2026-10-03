@@ -19,11 +19,13 @@ import (
 )
 
 // Snapshot paths read by EmitWire, vendor-relative under wireDir.
+// Upstream deleted common/src/constants/freebuff-spend-ceilings.ts at
+// 8d42f6d52, so its four notices ride as retired pins below (same pattern
+// as TierChangeNotice at a2fd480).
 const (
-	wireSessionFile  = "common/src/types/freebuff-session.ts"
-	wireCeilingsFile = "common/src/constants/freebuff-spend-ceilings.ts"
-	wireAvailFile    = "common/src/util/freebuff-model-availability.ts"
-	wirePeakFile     = "common/src/constants/freebuff-peak-hours.ts"
+	wireSessionFile = "common/src/types/freebuff-session.ts"
+	wireAvailFile   = "common/src/util/freebuff-model-availability.ts"
+	wirePeakFile    = "common/src/constants/freebuff-peak-hours.ts"
 )
 
 // wireCode pins one WireCode constant: its Go name, wire value, doc comment,
@@ -139,20 +141,10 @@ type wireNotice struct {
 	doc    string
 }
 
-var wireNotices = []wireNotice{
-	{"CapacityNotice", "FREEBUFF_CAPACITY_NOTICE", wireCeilingsFile,
-		"Capacity is now limited per account — sustained automated abuse forced us to cap how much any one account can use.",
-		"CapacityNotice is FREEBUFF_CAPACITY_NOTICE."},
-	{"RestrictedNotice", "FREEBUFF_RESTRICTED_NOTICE", wireCeilingsFile,
-		"This account has reduced capacity: it was flagged for VPN or proxy usage, a restricted location, or an email domain commonly used by bot farms. If you are on a VPN, connecting directly restores normal limits. If you have moved, verify your country at freebuff.com/account?tab=country.",
-		"RestrictedNotice is FREEBUFF_RESTRICTED_NOTICE."},
-	{"BudgetNotice", "FREEBUFF_BUDGET_NOTICE", wireCeilingsFile,
-		"You have used all of today’s free usage on this account.",
-		"BudgetNotice is FREEBUFF_BUDGET_NOTICE."},
-	{"FreebucksCeilingNotice", "FREEBUFF_FREEBUCKS_CEILING_NOTICE", wireCeilingsFile,
-		"This account hit today’s hard usage cap. Freebucks pay for sessions, but the compute a day can draw is capped at three times what its Freebucks are worth, to protect the service from runaway usage.",
-		"FreebucksCeilingNotice is FREEBUFF_FREEBUCKS_CEILING_NOTICE. Upstream retired the per-model caps to soft pacing targets; the spend field itself is @deprecated on the wire."},
-}
+// wireNotices is empty at 8d42f6d52: every snapshot-backed notice upstream
+// served has been deleted (the four spend-ceilings notices below), so there
+// is nothing left to extract and verify. Retired copy keeps serving below.
+var wireNotices = []wireNotice{}
 
 // wireRetiredNotices pins notice copy upstream deleted: the value rides
 // verbatim into notices_gen.go so previously generated surfaces keep
@@ -160,11 +152,35 @@ var wireNotices = []wireNotice{
 // the export is gone, so verification would fail. Upstream removed
 // FREEBUFF_TIER_CHANGE_NOTICE at a2fd480 (the Solar Mini 4 / GPT-6 Luna
 // announcement); the dashboard announcement card still serves this copy
-// until the dashboard lane retires the card.
+// until the dashboard lane retires the card. Upstream deleted the whole
+// freebuff-spend-ceilings.ts file at 8d42f6d52; its four notices retire here
+// for the same reason (refusal UX + pool ledger comments still name them).
 var wireRetiredNotices = []wireNotice{
-	{"TierChangeNotice", "FREEBUFF_TIER_CHANGE_NOTICE", wireAvailFile,
+	{
+		"TierChangeNotice", "FREEBUFF_TIER_CHANGE_NOTICE", wireAvailFile,
 		"Solar Mini 4 is now unmetered at full access and available with limited access. GPT-6 Luna still uses your shared premium allowance, charging partial time rounded up to a tenth. —❤️ Freebuff Team",
-		"TierChangeNotice is retired: upstream removed FREEBUFF_TIER_CHANGE_NOTICE at a2fd480."},
+		"TierChangeNotice is retired: upstream removed FREEBUFF_TIER_CHANGE_NOTICE at a2fd480.",
+	},
+	{
+		"CapacityNotice", "FREEBUFF_CAPACITY_NOTICE", "common/src/constants/freebuff-spend-ceilings.ts",
+		"Capacity is now limited per account — sustained automated abuse forced us to cap how much any one account can use.",
+		"CapacityNotice is retired: upstream deleted freebuff-spend-ceilings.ts at 8d42f6d52.",
+	},
+	{
+		"RestrictedNotice", "FREEBUFF_RESTRICTED_NOTICE", "common/src/constants/freebuff-spend-ceilings.ts",
+		"This account has reduced capacity: it was flagged for VPN or proxy usage, a restricted location, or an email domain commonly used by bot farms. If you are on a VPN, connecting directly restores normal limits. If you have moved, verify your country at freebuff.com/account?tab=country.",
+		"RestrictedNotice is retired: upstream deleted freebuff-spend-ceilings.ts at 8d42f6d52.",
+	},
+	{
+		"BudgetNotice", "FREEBUFF_BUDGET_NOTICE", "common/src/constants/freebuff-spend-ceilings.ts",
+		"You have used all of today’s free usage on this account.",
+		"BudgetNotice is retired: upstream deleted freebuff-spend-ceilings.ts at 8d42f6d52.",
+	},
+	{
+		"FreebucksCeilingNotice", "FREEBUFF_FREEBUCKS_CEILING_NOTICE", "common/src/constants/freebuff-spend-ceilings.ts",
+		"This account hit today’s hard usage cap. Freebucks pay for sessions, but the compute a day can draw is capped at three times what its Freebucks are worth, to protect the service from runaway usage.",
+		"FreebucksCeilingNotice is retired: upstream deleted freebuff-spend-ceilings.ts at 8d42f6d52. Upstream had retired the per-model caps to soft pacing targets; the spend field itself is @deprecated on the wire.",
+	},
 }
 
 // Pinned DeepSeek peak facts from freebuff-peak-hours.ts at the pinned
@@ -172,8 +188,10 @@ var wireRetiredNotices = []wireNotice{
 // expensive window [min(starts)-lead, max(ends)).
 var wirePeakRanges = [][2]int{{1, 4}, {6, 10}}
 
-const wirePeakLead = 1
-const wirePeakExpStart, wirePeakExpEnd = 0, 10
+const (
+	wirePeakLead                     = 1
+	wirePeakExpStart, wirePeakExpEnd = 0, 10
+)
 
 var (
 	wireStatusRE = regexp.MustCompile(`status:\s*'([^']+)'`)
@@ -205,10 +223,6 @@ func EmitWire(upstreamSHA, wireDir string, wireOut, noticesOut io.Writer) error 
 	if err != nil {
 		return err
 	}
-	ceilings, err := wireReadVerified(wireDir, bySHA, wireCeilingsFile, m.UpstreamSHA)
-	if err != nil {
-		return err
-	}
 	avail, err := wireReadVerified(wireDir, bySHA, wireAvailFile, m.UpstreamSHA)
 	if err != nil {
 		return err
@@ -220,7 +234,7 @@ func EmitWire(upstreamSHA, wireDir string, wireOut, noticesOut io.Writer) error 
 	if err := wireVerifySession(session, m.UpstreamSHA); err != nil {
 		return err
 	}
-	notices, ranges, lead, expStart, expEnd, err := wireVerifyNotices(ceilings, avail, peak, m.UpstreamSHA)
+	notices, ranges, lead, expStart, expEnd, err := wireVerifyNotices(avail, peak, m.UpstreamSHA)
 	if err != nil {
 		return err
 	}
@@ -367,10 +381,12 @@ func wireSnapshotValue(val string) bool {
 	return false
 }
 
-// wireVerifyNotices extracts the four notice strings and the peak facts,
-// requiring byte-exact matches with the pinned tables.
-func wireVerifyNotices(ceilings, avail, peak []byte, commit string) ([]wireNotice, [][2]int, int, int, int, error) {
-	files := map[string][]byte{wireCeilingsFile: ceilings, wireAvailFile: avail}
+// wireVerifyNotices verifies the peak facts byte-exact against the pinned
+// tables. Notice copy is fully retired at 8d42f6d52 (spend-ceilings file
+// deleted upstream): wireNotices is empty so there is nothing to extract —
+// retired copy rides verbatim without verification, same as TierChangeNotice.
+func wireVerifyNotices(avail, peak []byte, commit string) ([]wireNotice, [][2]int, int, int, int, error) {
+	files := map[string][]byte{wireAvailFile: avail}
 	for _, n := range wireNotices {
 		src := files[n.file]
 		s, line, ok := wireExtractConst(src, n.export)
@@ -511,11 +527,11 @@ const (
 func wireEmitNotices(flagSHA, commit string, notices []wireNotice, ranges [][2]int, lead, expStart, expEnd int) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, `// Code generated by cmd/wiregen -upstream %s; DO NOT EDIT.
-// Notice copy at upstream commit %s, extracted verbatim from
-// common/src/constants/freebuff-spend-ceilings.ts,
-// common/src/util/freebuff-model-availability.ts, and
-// common/src/constants/freebuff-peak-hours.ts. A reworded notice or moved
-// peak window fails the generator explicitly.
+// Notice copy at upstream commit %s: all snapshot-backed notices are retired
+// (spend-ceilings.ts deleted upstream at 8d42f6d52); the peak window below is
+// extracted verbatim from common/src/util/freebuff-model-availability.ts and
+// common/src/constants/freebuff-peak-hours.ts. A moved peak window fails the
+// generator explicitly.
 package upstream
 
 // NoticeUpstreamSHA is the upstream commit the notice copy was extracted

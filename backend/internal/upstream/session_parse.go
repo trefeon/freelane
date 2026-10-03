@@ -32,11 +32,13 @@ type SessionState struct {
 	CountryBlockReason string
 	// PrivacyDecision mirrors the upstream FreebuffPrivacyDecision
 	// (common/src/types/freebuff-session.ts @a9ef9942d: allowed_clean,
-	// spur_suspicious_limited, client_hints_limited, ...). Opaque
+	// spur_suspicious_limited, client_hints_limited, ...; upstream deleted
+	// the Spur/Scamalytics/PrivacyDecision types at 8d42f6d52). Opaque
 	// passthrough like CountryBlockReason — never switched on, never
-	// clamped; "" when the server sent none. No window is derived from
-	// it: the parse never fabricates availability, and any Retry-After
-	// discipline follows the classify matrix verbatim.
+	// clamped; "" when the server sent none. Kept for older servers that
+	// still send it. No window is derived from it: the parse never
+	// fabricates availability, and any Retry-After discipline follows the
+	// classify matrix verbatim.
 	PrivacyDecision  string
 	IpPrivacySignals []string
 	ActiveUsersForIP int
@@ -52,6 +54,33 @@ type SessionState struct {
 	// Kept verbatim — never parsed into a plan name — and left "" when the
 	// subscription block is absent or null.
 	SubscriptionTierID string
+	// SubscriptionPaymentFailedTierID mirrors the upstream
+	// subscription.paymentFailedTierId (vendor 8d42f6d52): the plan paused
+	// because its renewal payment failed. While set, tierId is null (the
+	// account is metered as free) and paying the open invoice restores the
+	// plan. "" when absent or on older servers.
+	SubscriptionPaymentFailedTierID string
+	// CountryVerified mirrors the upstream countryVerified flag (vendor
+	// 8d42f6d52, sent on GET): current country verification; does not grant
+	// full access. False when omitted or on older servers.
+	CountryVerified bool
+	// VerificationCanChangeAccess mirrors the upstream
+	// verificationCanChangeAccess flag (vendor 8d42f6d52): whether a country
+	// verification could change this account's access right now. False for
+	// a limited-access region and for region-locked accounts (clients hide
+	// the verify prompt); nil when the server omits it (older servers —
+	// callers show the prompt). Pointer so absent stays distinct from false.
+	VerificationCanChangeAccess *bool
+	// VerificationReason mirrors the upstream verificationReason
+	// (vendor 8d42f6d52 FreebuffCountryVerificationReason):
+	// limited_region | region_locked | eligible. Opaque passthrough; ""
+	// when omitted.
+	VerificationReason string
+	// CountryUpsell carries the raw JSON of the upstream countryUpsell block
+	// (vendor 8d42f6d52 FreebuffPlanUpsell): the paid-plan offer for a
+	// limited-access account. Kept as a string so callers render the shape
+	// without upstream adding fields; "" when absent.
+	CountryUpsell string
 	// WireBody is the raw upstream body the state was parsed from. ProbeAccount
 	// uses it to build BanError/CountryBlockedError through the shared
 	// banFromBody/countryBlockFromBody constructors (issue #306), so its typed
@@ -113,6 +142,23 @@ type SessionState struct {
 	// needing a fresh purchase is refused rather than charged for an hour
 	// it could not be issued. False when the response omits it.
 	PurchasesPaused bool
+	// DailyLimitReached mirrors the upstream model_unavailable
+	// dailyLimitReached flag (vendor 8d42f6d52, FREEBUFF_DAILY_SESSION_LIMITS,
+	// GPT-6.1 Sol promotion): the model's daily session limit is spent. A
+	// STOP, never a fallback — the user was quoted this model's price and
+	// must be told it is used up, not silently moved (2026-09-30 CLI
+	// re-admit on MiMo). False when the response omits it. The session
+	// manager suppresses its model_unavailable fallback while set and
+	// surfaces availableHours instead.
+	DailyLimitReached bool
+	// VerificationRequired mirrors the upstream spend_limited
+	// verificationRequired flag (vendor 8d42f6d52): not a budget — the
+	// account must verify its identity first (account hub Country tab,
+	// upgrade.url). Rides on spend_limited because shipped clients render
+	// that shape; clients that know the flag say verify-identity instead
+	// of "resets at midnight". False when omitted. Parsed opaque for now;
+	// pool ledger counting stays on the spend_limited status.
+	VerificationRequired bool
 	// LimitedOfferReason mirrors the upstream model_unavailable
 	// limitedOfferReason (vendor e2b911eca): only set on
 	// model_unavailable, '' otherwise. Values used|closed|exhausted are an
@@ -178,9 +224,13 @@ type WalletConsent struct {
 // rawSubscription mirrors the upstream subscription block's plan tier id
 // (vendor subscription.tierId; hasPaidSubscription derives from this
 // block's presence). Only tierId is consumed; an absent or null block
-// leaves the state's tier "".
+// leaves the state's tier "". paymentFailedTierId rides the same block at
+// 8d42f6d52 (paused plan, tierId null while set).
 type rawSubscription struct {
 	TierID string `json:"tierId"`
+	// paymentFailedTierId rides the same block (vendor 8d42f6d52): the paused
+	// plan whose renewal failed; tierId is null while set.
+	PaymentFailedTierID string `json:"paymentFailedTierId"`
 }
 
 // rawWalletConsent mirrors FreebuffWalletConsent (vendor af898dc).
@@ -331,6 +381,18 @@ func (c *Client) parseSessionResponse(req *http.Request, resp *http.Response, bo
 		// multi-session refusal flags (vendor 3f00c77); absent = false.
 		UpdateRequired  bool `json:"updateRequired"`
 		PurchasesPaused bool `json:"purchasesPaused"`
+		// 8d42f6d52 admission flags: dailyLimitReached rides model_unavailable
+		// (STOP, never fallback); verificationRequired rides spend_limited
+		// (verify-identity, not budget). Absent = false.
+		DailyLimitReached    bool `json:"dailyLimitReached"`
+		VerificationRequired bool `json:"verificationRequired"`
+		// 8d42f6d52 country-verification surface (GET): verified flag, whether
+		// verifying could change access (nil = older server, show prompt),
+		// why, and the paid-plan upsell block (raw, like freeWindows).
+		CountryVerified             bool            `json:"countryVerified"`
+		VerificationCanChangeAccess *bool           `json:"verificationCanChangeAccess"`
+		VerificationReason          string          `json:"verificationReason"`
+		CountryUpsell               json.RawMessage `json:"countryUpsell"`
 		// Desktop purchase metadata rides every admission state plus the
 		// superseded poll row (vendor freebuff-session.ts @ede39b345):
 		// unexpired purchases, settled refunds, and live multi-session
@@ -358,40 +420,46 @@ func (c *Client) parseSessionResponse(req *http.Request, resp *http.Response, bo
 	}
 	if err := json.Unmarshal([]byte(body), &raw); err == nil && raw.Status != "" {
 		state := &SessionState{
-			Status:               raw.Status,
-			WireBody:             body,
-			InstanceID:           raw.InstanceID,
-			Model:                raw.Model,
-			CurrentModel:         raw.CurrentModel,
-			RequestedModel:       raw.RequestedModel,
-			RemainingMs:          raw.RemainingMs,
-			GraceRemainingMs:     raw.GracePeriodRemainingMs,
-			Position:             raw.Position,
-			QueueDepth:           raw.QueueDepth,
-			EstimatedWaitMs:      raw.EstimatedWaitMs,
-			CountryCode:          raw.CountryCode,
-			CountryBlockReason:   raw.CountryBlockReason,
-			PrivacyDecision:      raw.PrivacyDecision,
-			IpPrivacySignals:     raw.IpPrivacySignals,
-			AccessTier:           raw.AccessTier,
-			ActiveUsersForIP:     raw.ActiveUsersForIP,
-			Limit:                raw.Limit,
-			RecentCount:          raw.RecentCount,
-			RetryAfterMs:         raw.RetryAfterMs,
-			WindowHours:          raw.WindowHours,
-			FreebucksShortfall:   freebucksShortfallPresent(raw.FreebucksShortfall),
-			AvailableHours:       raw.AvailableHours,
-			Message:              raw.Message,
-			GlmPromo:             string(raw.GlmPromo),
-			FreeWindows:          string(raw.FreeWindows),
-			CurrentInstanceID:    raw.CurrentInstanceID,
-			Concurrency:          raw.Concurrency,
-			SlotLimit:            raw.SlotLimit,
-			DesktopPurchases:     raw.DesktopPurchases,
-			DesktopRefunds:       raw.DesktopRefunds,
-			DesktopSessionCounts: raw.DesktopSessionCounts,
-			UpdateRequired:       raw.UpdateRequired,
-			PurchasesPaused:      raw.PurchasesPaused,
+			Status:                      raw.Status,
+			WireBody:                    body,
+			InstanceID:                  raw.InstanceID,
+			Model:                       raw.Model,
+			CurrentModel:                raw.CurrentModel,
+			RequestedModel:              raw.RequestedModel,
+			RemainingMs:                 raw.RemainingMs,
+			GraceRemainingMs:            raw.GracePeriodRemainingMs,
+			Position:                    raw.Position,
+			QueueDepth:                  raw.QueueDepth,
+			EstimatedWaitMs:             raw.EstimatedWaitMs,
+			CountryCode:                 raw.CountryCode,
+			CountryBlockReason:          raw.CountryBlockReason,
+			PrivacyDecision:             raw.PrivacyDecision,
+			IpPrivacySignals:            raw.IpPrivacySignals,
+			AccessTier:                  raw.AccessTier,
+			ActiveUsersForIP:            raw.ActiveUsersForIP,
+			Limit:                       raw.Limit,
+			RecentCount:                 raw.RecentCount,
+			RetryAfterMs:                raw.RetryAfterMs,
+			WindowHours:                 raw.WindowHours,
+			FreebucksShortfall:          freebucksShortfallPresent(raw.FreebucksShortfall),
+			AvailableHours:              raw.AvailableHours,
+			Message:                     raw.Message,
+			GlmPromo:                    string(raw.GlmPromo),
+			FreeWindows:                 string(raw.FreeWindows),
+			CurrentInstanceID:           raw.CurrentInstanceID,
+			Concurrency:                 raw.Concurrency,
+			SlotLimit:                   raw.SlotLimit,
+			DesktopPurchases:            raw.DesktopPurchases,
+			DesktopRefunds:              raw.DesktopRefunds,
+			DesktopSessionCounts:        raw.DesktopSessionCounts,
+			UpdateRequired:              raw.UpdateRequired,
+			PurchasesPaused:             raw.PurchasesPaused,
+			DailyLimitReached:           raw.DailyLimitReached,
+			VerificationRequired:        raw.VerificationRequired,
+			CountryVerified:             raw.CountryVerified,
+			VerificationCanChangeAccess: raw.VerificationCanChangeAccess,
+			VerificationReason:          raw.VerificationReason,
+			CountryUpsell:               string(raw.CountryUpsell),
 			// LimitedOfferReason deliberately unset here: the switch below
 			// admits only the three known vendor members, anything else stays ''.
 		}
@@ -430,8 +498,10 @@ func (c *Client) parseSessionResponse(req *http.Request, resp *http.Response, bo
 		state.HTTPStatus = resp.StatusCode
 		// subscription.tierId is a plain passthrough: present keeps the raw
 		// id, absent/null leaves it "" (never an error, never a plan name).
+		// paymentFailedTierId rides alongside at 8d42f6d52 (paused plan).
 		if raw.Subscription != nil {
 			state.SubscriptionTierID = raw.Subscription.TierID
+			state.SubscriptionPaymentFailedTierID = raw.Subscription.PaymentFailedTierID
 		}
 		state.FreebucksRefund = raw.FreebucksRefund
 		state.FreebucksRefundPending = raw.FreebucksRefundPending

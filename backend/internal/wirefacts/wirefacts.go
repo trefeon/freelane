@@ -6,7 +6,7 @@
 //
 //	go generate ./backend/internal/wirefacts/
 //
-//go:generate go run ../../cmd/wiregen -upstream a2fd4806b19e6ee55ce3d61d221f1f1cc33b05c9
+//go:generate go run ../../cmd/wiregen -upstream 8d42f6d5257bb323282c7975f3203a382be1bcea
 package wirefacts
 
 import (

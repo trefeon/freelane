@@ -40,8 +40,9 @@ func TestEvaluateDeepSeekPeak(t *testing.T) {
 
 func TestNoticeConstants(t *testing.T) {
 	// Exact copy parity with upstream
-	// common/src/constants/freebuff-spend-ceilings.ts (vendor 2c3eb00;
-	// restricted reword appends the verify-country sentence):
+	// common/src/constants/freebuff-spend-ceilings.ts at 8d42f6d52 (deleted:
+	// retired pins, frozen copy — vendor 2c3eb00; restricted reword appends
+	// the verify-country sentence):
 	// a silent reword here desyncs refusal UX from the official CLI.
 	want := map[string]string{
 		"CapacityNotice":         "Capacity is now limited per account — sustained automated abuse forced us to cap how much any one account can use.",

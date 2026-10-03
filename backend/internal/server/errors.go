@@ -5,17 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/pool"
+	"freebuff-proxy/backend/internal/registry"
+	"freebuff-proxy/backend/internal/session"
+	"freebuff-proxy/backend/internal/upstream"
 	"math"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // quotaSummary renders the live per-model session quota from a probe's
@@ -223,6 +222,13 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error, m
 			// distinct code so operators can spot it in logs, and the pool's
 			// escalation guard alerts at 3 hits/60s.
 			code = "free_mode_invalid_agent_model"
+		case "model_unavailable":
+			// 8d42f6d52 daily session limit (Sol promo, dailyLimitReached):
+			// the model's pool is spent — a STOP, never a fallback. 429 +
+			// bounded cooldown; the body names the model and its
+			// availableHours so the user waits or picks another model
+			// instead of being moved silently.
+			code = "model_unavailable"
 		}
 		message, retryAfter = rle.Error(), rle.RetryAfter
 		resetAt, window = rle.ResetAt, rle.Window

@@ -36,12 +36,13 @@ func TestEmitWireUpToDate(t *testing.T) {
 	}
 }
 
-// wireTestDir stages copies of the four wire snapshots plus a manifest with
-// matching hashes, then applies mutate to the staged tree.
+// wireTestDir stages copies of the three wire snapshots plus a manifest with
+// matching hashes, then applies mutate to the staged tree. Spend-ceilings is
+// gone (retired at 8d42f6d52): no snapshot carries those notices anymore.
 func wireTestDir(t *testing.T, mutate func(dir string)) string {
 	t.Helper()
 	dir := t.TempDir()
-	files := []string{wireSessionFile, wireCeilingsFile, wireAvailFile, wirePeakFile}
+	files := []string{wireSessionFile, wireAvailFile, wirePeakFile}
 	type entry struct {
 		Path   string `json:"path"`
 		SHA256 string `json:"sha256"`
@@ -126,7 +127,6 @@ func TestEmitWireFailsExplicit(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "zzz_unknown_code"},
-		{"notice drift", replace(wireCeilingsFile, "sustained automated abuse", "sustained automated misuse"), "FREEBUFF_CAPACITY_NOTICE"},
 		{"peak drift", replace(wirePeakFile, "[6, 10]", "[6, 11]"), "DEEPSEEK_PEAK_HOUR_RANGES_UTC"},
 	} {
 		dir := wireTestDir(t, tc.mutate)
@@ -146,13 +146,14 @@ func TestEmitWireFailsExplicit(t *testing.T) {
 }
 
 // TestEmitWireRetiredNoticeSurvivesDeletion pins the a2fd480 tier-notice
-// retirement: no snapshot carries FREEBUFF_TIER_CHANGE_NOTICE anymore, yet
-// EmitWire still succeeds and the notices output keeps serving the retired
-// copy (the dashboard announcement card compiles against it until the
-// dashboard lane retires the card), instead of failing the extraction.
+// retirement plus the 8d42f6d52 spend-ceilings retirement: no snapshot
+// carries FREEBUFF_TIER_CHANGE_NOTICE or the four spend-ceilings exports
+// anymore, yet EmitWire still succeeds and the notices output keeps serving
+// the retired copies (refusal UX + pool comments still name them), instead
+// of failing the extraction.
 func TestEmitWireRetiredNoticeSurvivesDeletion(t *testing.T) {
 	t.Parallel()
-	for _, f := range []string{wireSessionFile, wireCeilingsFile, wireAvailFile, wirePeakFile} {
+	for _, f := range []string{wireSessionFile, wireAvailFile, wirePeakFile} {
 		src, err := os.ReadFile(filepath.Join(testWireDir, filepath.FromSlash(f)))
 		if err != nil {
 			t.Fatal(err)
@@ -160,17 +161,27 @@ func TestEmitWireRetiredNoticeSurvivesDeletion(t *testing.T) {
 		if bytes.Contains(src, []byte("FREEBUFF_TIER_CHANGE_NOTICE")) {
 			t.Fatalf("%s still carries FREEBUFF_TIER_CHANGE_NOTICE, want the export gone", f)
 		}
+		for _, gone := range []string{"FREEBUFF_CAPACITY_NOTICE", "FREEBUFF_RESTRICTED_NOTICE", "FREEBUFF_BUDGET_NOTICE", "FREEBUFF_FREEBUCKS_CEILING_NOTICE"} {
+			if bytes.Contains(src, []byte("export const "+gone)) {
+				t.Fatalf("%s still carries %s, want the spend-ceilings export gone at 8d42f6d52", f, gone)
+			}
+		}
 	}
 	dir := wireTestDir(t, nil)
 	var wireBuf, noticesBuf bytes.Buffer
 	if err := EmitWire(testUpstream, dir, &wireBuf, &noticesBuf); err != nil {
-		t.Fatalf("EmitWire with the tier notice deleted upstream: %v", err)
+		t.Fatalf("EmitWire with the tier + ceilings notices deleted upstream: %v", err)
 	}
 	if !strings.Contains(noticesBuf.String(), "TierChangeNotice") {
 		t.Error("notices output lost TierChangeNotice, want the retired copy still emitted")
 	}
 	if !strings.Contains(noticesBuf.String(), "Solar Mini 4 is now unmetered at full access") {
 		t.Error("notices output lost the retired tier copy")
+	}
+	for _, want := range []string{"CapacityNotice", "RestrictedNotice", "BudgetNotice", "FreebucksCeilingNotice"} {
+		if !strings.Contains(noticesBuf.String(), want) {
+			t.Errorf("notices output lost %s, want the retired spend-ceilings copy still emitted", want)
+		}
 	}
 	if wireBuf.Len() == 0 {
 		t.Error("wirecodes output empty, want the WireCode block still emitted")

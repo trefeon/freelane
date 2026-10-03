@@ -136,7 +136,7 @@ export interface FreebuffSubscriptionUsage {
    * free pool is spent the free figures are simply not on the wire, and a
    * client trying to add "free + plan" from it double-counts the plan row.
    *
-   * Reported for quota-exempt accounts (god/admin) too: their free pool is not
+   * Reported for quota-exempt accounts too: their free pool is not
    * ENFORCED, but the entitlement is still the honest free half of the combined
    * figure. Absent entirely from servers older than this field.
    *
@@ -206,8 +206,7 @@ export interface FreebuffFreebucksWallet {
 /**
  * The hard daily dollar ceiling behind the Freebucks meter.
  *
- * NOT SHOWN ANYWHERE, and that is the point: it is an abuse backstop sized to
- * catch only the heaviest days, while the meter a user plans against is their
+ * Not shown in the clients: the meter a user plans against is their
  * Freebucks. Rendering a second, smaller-looking limit beside the pool invited
  * the reading that the dollars run out first. It stays on the wire because a
  * refusal names it and an operator surface may want it, and it deliberately
@@ -402,8 +401,15 @@ export interface FreebuffSubscriptionInfo {
   renewsAt?: string
   /** Present only while subscribed. */
   usage?: FreebuffSubscriptionUsage
-  /** Raw Stripe status, so a client can surface a failed payment. */
+  /** Raw Stripe status of the live plan. */
   status?: string
+  /**
+   * The plan paused because its renewal payment failed. While set, `tierId` is
+   * null (the account is metered as free) and paying the open invoice restores
+   * the plan; clients send the user to the account page's Pay button. Absent
+   * otherwise, and from servers older than this field.
+   */
+  paymentFailedTierId?: string
   /** True when the subscription lapses at period end. */
   cancelAtPeriodEnd?: boolean
   /** Tier this drops to at the next renewal, when a downgrade is scheduled.
@@ -435,9 +441,8 @@ export interface FreebuffSubscriptionInfo {
  * has always drawn, base + level + referral bonus. `week` and `month` are the
  * MARKETED free allowance (`FREEBUFF_FREE_TIER_ALLOWANCE`) with the account's
  * real usage against them, so free users see the same three rings a
- * subscriber sees. DISPLAY-ONLY for now: nothing refuses on the week or month
- * yet (operator decision — enforcement is a later change), so `weekUsed` can
- * legitimately exceed `weekLimit` until it lands.
+ * subscriber sees. `weekUsed` can exceed `weekLimit`; clients must render
+ * that without assuming the two are clamped.
  *
  * Absent for quota-exempt accounts (they hold no pools), for limited access
  * (whose one regional pool is already the picker's ring), and from servers
@@ -583,7 +588,7 @@ export interface FreebuffReferralInfo {
    *  so this is the same instant at either tier. */
   resetAt?: string
   /** Whether the current user has a GitHub account linked. Referrals only
-   *  qualify with a connected, sufficiently-old GitHub, so the CLI prompts
+   *  qualify with a connected GitHub account, so the CLI prompts
    *  Google-only users to connect one. */
   githubLinked: boolean
 }
@@ -756,65 +761,6 @@ export type FreebuffIpPrivacySignal =
   | 'res_proxy'
   | 'hosting'
   | 'service'
-
-export type FreebuffSpurStatus =
-  | 'not_checked'
-  | 'clean'
-  | 'suspicious'
-  | 'failed'
-  /**
-   * Deliberately not consulted: the provider is switched off, or its balance
-   * is exhausted and the breaker is open.
-   *
-   * Distinct from `failed` on purpose. `failed` means "we asked and got
-   * nothing", which is a signal about the IP's luck and is worth a risk-score
-   * floor. `skipped` means "we chose not to ask", which says nothing about the
-   * IP at all — scoring it would penalise every request in the world the
-   * moment we turn a vendor off. What it does instead is leave the escalation
-   * UNRESOLVED when no other provider answered, which the spend ceiling reads
-   * as `unverified_egress`.
-   */
-  | 'skipped'
-
-export type FreebuffScamalyticsStatus =
-  | 'not_checked'
-  | 'clean'
-  | 'suspicious'
-  | 'failed'
-  /** Deliberately not consulted — switched off, or balance exhausted and the
-   *  breaker is open. Same meaning and same reasoning as the Spur variant. */
-  | 'skipped'
-
-export type FreebuffPrivacyDecision =
-  | 'allowed_clean'
-  | 'ipinfo_suspicious_spur_clean'
-  | 'corroborated_block'
-  | 'cloudflare_tor_block'
-  | 'spur_failed_limited'
-  /** ipinfo flagged the egress and no second opinion was obtainable at all —
-   *  every provider disabled, exhausted, or erroring. Carries the restricted
-   *  spend ceiling so a vendor outage cannot widen anyone's budget. */
-  | 'unverified_egress_limited'
-  | 'scamalytics_failed_limited'
-  | 'scamalytics_suspicious_limited'
-  /** Spur named the tunnel, or placed an ipinfo-named anonymizer in a
-   *  datacenter, and Scamalytics did not flag it. */
-  | 'spur_suspicious_limited'
-  | 'client_hints_limited'
-  | 'ipinfo_failed_limited'
-  | 'limited_other'
-
-export type FreebuffPrivacyProviderDecision =
-  | 'not_checked'
-  | 'cloudflare_tor'
-  | 'ipinfo_clean'
-  | 'ipinfo_failed'
-  | 'ipinfo_only'
-  | 'spur_failed'
-  | 'scamalytics_failed'
-  | 'scamalytics_only'
-  | 'corroborated_soft'
-  | 'corroborated_hard'
 
 export interface FreebuffLimitedModeReason {
   /** Present for limited access so the model picker can explain why the
@@ -1047,6 +993,15 @@ export type FreebuffSessionAdmissionResponse = (
        * reader takes as the model being down and switches away from.
        */
       purchasesPaused?: boolean
+      /**
+       * The model's daily session limit is spent (FREEBUFF_DAILY_SESSION_LIMITS,
+       * GPT-6.1 Sol's promotion). A STOP, never a fallback: the user asked for
+       * this model, was quoted its price, and must be told it is used up rather
+       * than be moved onto a different model (2026-09-30, a CLI user quoted
+       * Sol's price and silently re-admitted on MiMo). `availableHours` says
+       * when it opens again.
+       */
+      dailyLimitReached?: boolean
     }
   | {
       /** Account is banned. Returned from every endpoint so banned bots can't
@@ -1123,6 +1078,11 @@ export type FreebuffSessionAdmissionResponse = (
       retryAfterMs: number
       /** The way out of this refusal, when there is one to sell. */
       upgrade?: FreebuffUpgradeHint
+      /** Not a budget: the account must verify its identity first (the
+       *  account hub's Country tab, `upgrade.url`). Rides on `spend_limited`
+       *  because every shipped client already renders that shape; clients
+       *  that know the flag say so instead of "resets at midnight". */
+      verificationRequired?: true
     }
   | {
       /** Retired single-use Desktop claim; persist a new id before retrying. */
@@ -1158,6 +1118,19 @@ export type FreebuffSessionAdmissionResponse = (
       currentInstanceId: string
     }
 ) & {
+  /** Current country verification; does not grant full access. Sent on GET. */
+  countryVerified?: boolean
+  /** Whether a country verification could change this account's access
+   *  right now. False for a limited-access region (verifying one grants
+   *  nothing) and for an account whose region is set; clients hide the
+   *  "verify country" prompt then. Absent from an older server: show it. */
+  verificationCanChangeAccess?: boolean
+  /** Why `verificationCanChangeAccess` is what it is. */
+  verificationReason?: FreebuffCountryVerificationReason
+  /** Present only when verifying cannot help (`limited_region` /
+   *  `region_locked`) and a paid plan above the account's own exists: the
+   *  "unlock more with a plan" offer, numbers from the server's catalog. */
+  countryUpsell?: FreebuffPlanUpsell
   /** Unexpired Desktop purchases, including occupied hours. Picker metadata;
    * admission still checks ownership, liveness, and capacity atomically. */
   desktopPurchases?: FreebuffDesktopPurchaseInfo[]
@@ -1165,6 +1138,49 @@ export type FreebuffSessionAdmissionResponse = (
   /** Multi-session Desktop responses only. Counts live, unexpired rows across
    * all Desktop processes for this user. */
   desktopSessionCounts?: FreebuffDesktopSessionCounts
+}
+
+/**
+ * Why a country verification can or cannot change an account's access
+ * (docs/freebuff-access-floor.md § Declare first):
+ * - `limited_region`: the account is in (or declared) a limited-access
+ *   country; verifying it grants nothing.
+ * - `region_locked`: the account's region is set to limited access, and no
+ *   self-serve verification changes it (only a region review).
+ * - `eligible`: verifying from a direct connection in a full-access country
+ *   can change it.
+ */
+export type FreebuffCountryVerificationReason =
+  | 'limited_region'
+  | 'region_locked'
+  | 'eligible'
+
+/**
+ * A paid-plan offer for a limited-access account, built on the server from
+ * the plan catalog (`freebuffLimitedAccessUpsell`) so every surface renders
+ * the same figures. Daily Freebucks are at LIMITED access, which is what the
+ * account would actually get.
+ */
+export type FreebuffPlanUpsell = {
+  /** The plan the headline names: the best plan for an account without one,
+   *  the next plan up for a subscriber. */
+  planId: string
+  planName: string
+  /** Daily Freebucks on `planId` at limited access. */
+  dailyFreebucks: number
+  /** Daily Freebucks the account gets now (its plan, or the free pool). */
+  currentDailyFreebucks: number
+  /** Every plan above the account's own, cheapest first. */
+  plans: Array<{
+    planId: string
+    planName: string
+    dailyFreebucks: number
+    priceUsd: number
+  }>
+  /** e.g. "Get up to 350 Freebucks a day with Pro". */
+  headline: string
+  /** The plans page, tagged `source=country_limited` for attribution. */
+  plansUrl: string
 }
 
 export type FreebuffSessionServerResponse =
@@ -1241,8 +1257,7 @@ export const FREEBUFF_GATE_CODES = {
    * A withdrawn model is one every released binary still has in its
    * compiled-in catalog, so the client asks again on the next send no matter
    * what we answer. `endsTheSession: true` would make each of those a fresh
-   * admission — the loop that cost the limited tier 2.5x its admissions and put
-   * 91% of its sessions on the 0.1-unit floor (#1801). False, the client keeps
+   * admission — a re-admission loop (#1801). False, the client keeps
    * its window, shows the message, and the user picks another model.
    *
    * 410 rather than 409: the resource is gone rather than in conflict, and it

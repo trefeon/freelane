@@ -799,6 +799,21 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 			}
 			slog.Debug("session released on model lock, retrying", "instance_id", releaseID, "reason", reasonModelLock, "current", st.CurrentModel, "target", targetModel)
 		case string(upstream.WireCodeModelUnavailable):
+			if st.DailyLimitReached {
+				// 8d42f6d52 daily session limit (Sol promo,
+				// FREEBUFF_DAILY_SESSION_LIMITS): a STOP, never a fallback.
+				// The user was quoted this model's price and must be told
+				// it is used up, not silently moved (2026-09-30 CLI
+				// re-admit on MiMo). No unavailable-cache write: that cache
+				// drives fallback short-circuits, which must not fire here.
+				m.noteAdmissionStatus(status, st)
+				msg := "model '" + targetModel + "' daily session limit spent (dailyLimitReached)"
+				if st.AvailableHours != "" {
+					msg += " (available " + st.AvailableHours + ")"
+				}
+				msg += " — pick another model or wait, rather than being moved silently"
+				return &upstream.RateLimitError{Status: string(upstream.WireCodeModelUnavailable), Model: targetModel, RetryAfter: time.Minute, Body: msg}
+			}
 			// Requested model is not available; fall back to the cheapest
 			// served unmetered model for this token's live Freebucks meter
 			// (resolved at call time, never a pinned id).
