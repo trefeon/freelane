@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { loadFixtures, mockDashboard } from "./mocks.js";
 
-// Phase 4 frontend (R3 stale-status cold render, R4 density + column
-// visibility, R5 mutation-toast discipline). Hermetic: the shared mock
+// Phase 4 frontend (R3 stale-status cold render, token table always-visible
+// columns, R5 mutation-toast discipline). Hermetic: the shared mock
 // backend serves fixtures; fault injection re-registers a later route (last
 // registered wins) to hang/fail one endpoint.
 // Web-first assertions only, role/label locators, response-driven waits.
@@ -15,7 +15,7 @@ function seedCache(
   return { key: script.key, value: script.value, savedAt };
 }
 
-test.describe("phase 4 frontend (cold render, density, columns, toasts)", () => {
+test.describe("phase 4 frontend (cold render, token columns, toasts)", () => {
   test("overview cold-renders the seeded snapshot with a stale badge, then goes fresh", async ({
     page,
   }) => {
@@ -92,7 +92,7 @@ test.describe("phase 4 frontend (cold render, density, columns, toasts)", () => 
     await expect(page.getByTestId("stale-badge")).toHaveCount(0);
   });
 
-  test("tokens density toggle + status/instance column visibility", async ({
+  test("tokens table always shows Status/Instance columns, no view toggles", async ({
     page,
   }) => {
     const f = loadFixtures();
@@ -100,47 +100,19 @@ test.describe("phase 4 frontend (cold render, density, columns, toasts)", () => 
     await page.goto(`${ADMIN}#tokens`);
     await expect(page.getByText("Account #1").first()).toBeVisible();
 
-    const statusBtn = page.getByRole("button", {
-      name: "Status",
-      exact: true,
-    });
-    const instanceBtn = page.getByRole("button", {
-      name: "Instance",
-      exact: true,
-    });
-    const compactBtn = page.getByRole("button", {
-      name: "Compact",
-      exact: true,
-    });
+    // The Table view options toggle group is gone: no Compact, Status, or
+    // Instance toggle buttons anywhere on the tokens page.
+    await expect(
+      page.getByRole("group", { name: "Table view options" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Compact", exact: true }),
+    ).toHaveCount(0);
+
+    // Status and Instance columns always render in the desktop table.
     const table = page.locator("table.fp-table");
     await expect(table.getByText("Status", { exact: true })).toBeVisible();
     await expect(table.getByText("Instance", { exact: true })).toBeVisible();
-
-    // Hide Status: header and every status cell go, the rest stays.
-    await statusBtn.click();
-    await expect(statusBtn).toHaveAttribute("aria-pressed", "false");
-    await expect(table.getByText("Status", { exact: true })).toHaveCount(0);
-    await expect(table.getByText("Account #1")).toBeVisible();
-    // ... and back.
-    await statusBtn.click();
-    await expect(statusBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(table.getByText("Status", { exact: true })).toBeVisible();
-
-    // Hide Instance: the Drop Session kill switch (an Instance-cell
-    // resident) leaves with it.
-    await instanceBtn.click();
-    await expect(table.getByText("Instance", { exact: true })).toHaveCount(0);
-    await instanceBtn.click();
-    await expect(table.getByText("Instance", { exact: true })).toBeVisible();
-
-    // Compact density marks the wrapper; rows stay fully populated.
-    await compactBtn.click();
-    await expect(compactBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".density-compact")).toHaveCount(1);
-    await expect(table.getByText("Account #1")).toBeVisible();
-    await compactBtn.click();
-    await expect(compactBtn).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator(".density-compact")).toHaveCount(0);
   });
 
   test("activity table view: density + time/details column toggles", async ({
