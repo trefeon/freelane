@@ -168,6 +168,14 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 				if ctx.Err() == nil {
 					s.logger.Warn("responses upstream stream error", streamErrorAttrs(ctx, chatStart, stats, lc.err)...)
 					flushXMLCalls()
+					// Withheld family calls that never resolved were never
+					// announced: drop them so the failed output never claims
+					// undelivered items with empty names and partial args.
+					for _, item := range st.items {
+						if item != nil && item.withhold && !item.flushed {
+							item.dropped = true
+						}
+					}
 					s.endResponsesStream(w, send, st, model, respID, createdAt, true, map[string]any{
 						"type":    "upstream_stream_error",
 						"message": "upstream stream error: " + lc.err.Error(),
@@ -317,7 +325,12 @@ func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, map
 				send("response.reasoning_text.done", map[string]any{"type": "response.reasoning_text.done", "item_id": item.id, "output_index": item.outputIndex, "content_index": item.contentIdx, "text": item.text})
 				send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": item.outputIndex, "item": map[string]any{"id": item.id, "type": "reasoning", "status": "completed", "summary": []any{}, "content": []any{map[string]any{"type": "reasoning_text", "text": item.text}}}})
 			case "function_call":
-				// The spec's Responses stream sequence for a function call
+				// The non-streaming leg synthesizes a call id when the upstream
+				// never sent one; mirror it here so every done event and output
+				// item carries a stable non-empty identity clients can echo.
+				if item.callID == "" {
+					item.callID = "call_" + randHexString(12)
+				}
 				// item is: function_call_arguments.delta*,
 				// function_call_arguments.done, then output_item.done.
 				// The custom_tool_call_input.* pair carries the same
@@ -332,6 +345,9 @@ func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, map
 	resp["model"] = st.model
 	out := make([]any, 0, len(st.items))
 	for _, item := range st.items {
+		if item.dropped {
+			continue
+		}
 		switch item.kind {
 		case "message":
 			out = append(out, map[string]any{

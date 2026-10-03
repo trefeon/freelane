@@ -69,7 +69,7 @@ func TestReshapeFanoutEdit(t *testing.T) {
 	}
 	want := []map[string]any{
 		{"path": "f", "old_string": "a", "new_string": "b"},
-		{"path": "f", "old_string": "c", "new_string": "d"},
+		{"path": "f", "old_string": "c", "new_string": "d", "replace_all": true},
 	}
 	for i := range want {
 		gotB, _ := json.Marshal(outs[i])

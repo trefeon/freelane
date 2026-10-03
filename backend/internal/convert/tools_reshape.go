@@ -31,8 +31,8 @@ import (
 // All rules are total and lossy-documented: unknown shapes pass through
 // verbatim rather than failing the turn. Kept scalar drops (grep flags,
 // bash background extras, write instructions, web_search depth, read
-// offset/limit — OMP only, pi reads keep them —, edit allowMultiple, glob
-// cwd/max_results) are documented at each rule; a model-emitted `find`
+// offset/limit — OMP only, pi reads keep them —, glob cwd/max_results)
+// are documented at each rule; a model-emitted `find`
 // name reshapes to the live OMP find {query, grep_keywords} shape (the
 // find rule). Whole tools with no CLI equivalent (eval, task, wait, learn,
 // manage_skill, new_context, context_notes) never reach the wire at all —
@@ -182,9 +182,11 @@ func (m ToolMapper) fanoutArgs(resolved string, in map[string]any) []map[string]
 		return outs
 	case "str_replace":
 		// OMP edit {path, old_string, new_string} is one replacement per
-		// call: one call per array entry, order preserved. allowMultiple
-		// has no OMP equivalent and is dropped. No replacements key means
-		// already OMP shape: nil (passthrough).
+		// call: one call per array entry, order preserved. CLI
+		// allowMultiple maps 1:1 onto OMP replace_all (src/edit/schemas.ts):
+		// dropping it would narrow a replace-all edit to a single
+		// occurrence and diverge the file for later calls in the fan-out.
+		// No replacements key means already OMP shape: nil (passthrough).
 		reps, ok := in["replacements"].([]any)
 		if !ok {
 			return nil
@@ -196,11 +198,15 @@ func (m ToolMapper) fanoutArgs(resolved string, in map[string]any) []map[string]
 			if !ok {
 				continue
 			}
-			outs = append(outs, map[string]any{
+			entry := map[string]any{
 				"path":       path,
 				"old_string": strField(rm, "oldString"),
 				"new_string": strField(rm, "newString"),
-			})
+			}
+			if allow, _ := rm["allowMultiple"].(bool); allow {
+				entry["replace_all"] = true
+			}
+			outs = append(outs, entry)
 		}
 		return outs
 	case "glob":
@@ -571,6 +577,28 @@ func taskCopyArgs(in map[string]any) map[string]any {
 	return out
 }
 
+// ensureTaskBatchContext guarantees the OMP batch contract on a synthesized
+// task call: task.batch (default true) requires a non-empty `context`
+// alongside a non-empty tasks[] whose items carry `task`
+// (task/index.ts validateSpawnParams). A model-supplied context rides
+// untouched; when absent the first item's instruction doubles as the shared
+// background. Top-level singular keys the copy preserves (task/agent/name)
+// are undeclared in the batch schema and deleted by the harness before
+// spawn validation ("+": "delete"), so they never conflict.
+func ensureTaskBatchContext(out map[string]any) map[string]any {
+	if strings.TrimSpace(strField(out, "context")) != "" {
+		return out
+	}
+	if arr, ok := out["tasks"].([]any); ok && len(arr) > 0 {
+		if first, ok := arr[0].(map[string]any); ok {
+			if t := strField(first, "task"); t != "" {
+				out["context"] = t
+			}
+		}
+	}
+	return out
+}
+
 func numField(m map[string]any, key string) (json.Number, bool) {
 	switch v := m[key].(type) {
 	case json.Number:
@@ -783,7 +811,12 @@ var reshapeRules = map[string]func(map[string]any) map[string]any{
 	// identically). A valid non-empty tasks[] passes through (nil);
 	// otherwise every original key is preserved and tasks[] is synthesized
 	// around the singular keys — never invented from nothing (nil =
-	// passthrough, the harness errors exactly as today). Synthesized agent
+	// passthrough, the harness errors exactly as today). The batch shape
+	// additionally requires a non-empty `context` (task.batch defaults
+	// true; task/index.ts validateSpawnParams), so a synthesis without one
+	// carries the singular instruction as the shared background
+	// (single-item batch: background and assignment coincide) instead of
+	// failing closed on "Missing `context`". Synthesized agent
 	// names still face the harness spawn-policy validation
 	// (task/index.ts:226-266; discovery/helpers.ts:289-292): an unknown
 	// agent type fails loudly in-harness, which is the honest signal (the
@@ -798,10 +831,10 @@ var reshapeRules = map[string]func(map[string]any) map[string]any{
 			var arr []any
 			if err := json.Unmarshal([]byte(s), &arr); err == nil && len(arr) > 0 {
 				out["tasks"] = arr
-				return out
+				return ensureTaskBatchContext(out)
 			}
 			out["tasks"] = []any{map[string]any{"task": s}}
-			return out
+			return ensureTaskBatchContext(out)
 		}
 		item := make(map[string]any, 3)
 		for _, k := range []string{"name", "agent", "task"} {
@@ -809,12 +842,15 @@ var reshapeRules = map[string]func(map[string]any) map[string]any{
 				item[k] = s
 			}
 		}
-		if len(item) == 0 {
+		if strField(item, "task") == "" {
+			// No instruction text: an item without `task` fails the batch
+			// contract, so there is nothing dispatchable to synthesize —
+			// passthrough and let the harness error exactly as today.
 			return nil
 		}
 		out := taskCopyArgs(in)
 		out["tasks"] = []any{item}
-		return out
+		return ensureTaskBatchContext(out)
 	},
 	// gravity_index -> OMP web_search {query}: searches developer services
 	// directory; query synthesizes from search query, browse keyword/category,
@@ -829,7 +865,8 @@ var reshapeRules = map[string]func(map[string]any) map[string]any{
 		return nil
 	},
 	// synthesized per index (OMP requires them), option labels and
-	// descriptions carried verbatim.
+	// descriptions carried verbatim, CLI header/multiSelect mapped to OMP
+	// header/multi.
 	"ask_user": func(in map[string]any) map[string]any {
 		qs, _ := in["questions"].([]any)
 		if len(qs) == 0 {
@@ -856,6 +893,16 @@ var reshapeRules = map[string]func(map[string]any) map[string]any{
 			entry := map[string]any{
 				"id":       "q" + strconv.Itoa(i),
 				"question": strField(qm, "question"),
+			}
+			// header and multi ride 1:1 — both vocabularies declare them
+			// (CLI ask_user {header, multiSelect}, OMP ask {header?, multi?});
+			// dropping multiSelect silently downgrades a checkbox question
+			// to single-select.
+			if h := strField(qm, "header"); h != "" {
+				entry["header"] = h
+			}
+			if ms, ok := qm["multiSelect"].(bool); ok && ms {
+				entry["multi"] = true
 			}
 			// options is required per question by the live OMP ask schema
 			// (strict): a question carrying no usable options emits an empty

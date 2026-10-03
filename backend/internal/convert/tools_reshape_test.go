@@ -215,7 +215,9 @@ func TestReshapeTodoOMPShapePassthrough(t *testing.T) {
 // tool definition (floor-only drops it from the wire) emits the singular
 // vocabulary form {agent, task, context} — or a bare {task} — which the
 // harness rejects with "Missing `tasks`". The response leg synthesizes
-// tasks[] around the singular keys, preserving every original key; a valid
+// tasks[] around the singular keys, preserving every original key, and
+// guarantees the batch-required non-empty `context` (derived from the
+// instruction when the model omitted it); a valid
 // non-empty tasks[] (or nothing usable at all) passes through untouched.
 func TestReshapeTaskSingularToTasksBatch(t *testing.T) {
 	m := ToolMapper{family: familyOMP}
@@ -241,16 +243,18 @@ func TestReshapeTaskSingularToTasksBatch(t *testing.T) {
 		{
 			`{"task":"ship it"}`,
 			map[string]any{
-				"task":  "ship it",
-				"tasks": []any{map[string]any{"task": "ship it"}},
+				"task":    "ship it",
+				"context": "ship it",
+				"tasks":   []any{map[string]any{"task": "ship it"}},
 			},
 		},
 		{
 			`{"name":"sub","agent":"coder","task":"write tests"}`,
 			map[string]any{
-				"name":  "sub",
-				"agent": "coder",
-				"task":  "write tests",
+				"name":    "sub",
+				"agent":   "coder",
+				"task":    "write tests",
+				"context": "write tests",
 				"tasks": []any{map[string]any{
 					"name":  "sub",
 					"agent": "coder",

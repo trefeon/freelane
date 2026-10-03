@@ -444,7 +444,13 @@ type tokenEntry struct {
 	// seat counts turns between their session admission and their lease
 	// release (seat.go). The session's pre-emptive re-admit consults it so a
 	// rotation never supersedes an instance that a turn is still using.
-	seat      seatCounter
+	seat seatCounter
+	// turn serializes upstream chat turns on this account (turn_gate.go):
+	// two overlapping same-model turns share one session instance and must
+	// never have overlapping wire chats — upstream refuses the collision
+	// with 409 session_superseded. Separate accounts carry separate gates
+	// and never block each other.
+	turn      turnGate
 	email     atomic.Pointer[string]
 	accountID atomic.Pointer[string]
 	// accountFetch guards the background account-info backfill so at most
@@ -1091,18 +1097,32 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 	if t == nil {
 		return nil, errors.New("pool: chat: invalid lease")
 	}
+	// Turn gate (turn_gate.go): overlapping same-model turns on this account
+	// share one session instance, so their wire chats must not overlap —
+	// upstream refuses the collision with 409 session_superseded. The second
+	// turn waits here (cancellable FIFO) on the first turn's stream instead
+	// of colliding, reusing the same session with no new admission. The gate
+	// releases when the returned body is closed (the relay always closes it);
+	// refusal paths release inline below. Bodies stay fully independent: one
+	// upstream response per Chat call, never shared.
+	hold, herr := p.acquireTurn(ctx, t.entry, lease.SessionInstanceID)
+	if herr != nil {
+		return nil, herr
+	}
 	rc, err := t.client.ChatCompletions(ctx, opts, body)
+	if err != nil {
+		p.releaseTurn(t.entry, hold)
+		return nil, err
+	}
 	// Only the success-side usage records live here: the rolling 24h chat
 	// history that feeds the dashboard's messages_24h display and the
 	// Pacific-day request count for the per-day display and maturity skip.
-	if err == nil {
-		if t.entry != nil {
-			p.recordChatEntry(t.entry)
-			p.markProbeDirty(t.entry)
-		}
-		p.requestsServed.Add(1)
+	if t.entry != nil {
+		p.recordChatEntry(t.entry)
+		p.markProbeDirty(t.entry)
 	}
-	return rc, err
+	p.requestsServed.Add(1)
+	return &turnBody{ReadCloser: rc, pool: p, entry: t.entry, hold: hold}, nil
 }
 
 // EnsureTokenSession admits/creates an upstream session for a specific model on a specific token (dashboard dev action).

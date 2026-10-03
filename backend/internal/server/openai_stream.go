@@ -11,13 +11,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"freebuff-proxy/backend/internal/convert"
+	"freebuff-proxy/backend/internal/phasetiming"
 	"io"
 	"net/http"
 	"strings"
 	"time"
-
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/phasetiming"
 )
 
 // relayStream forwards sanitized upstream SSE lines to the client with
@@ -168,9 +167,15 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 				// Clean end of stream (EOF is not a scanner error).
 				emitXMLFlush()
 				// An upstream that closes without a finish_reason still owes
-				// the client the withheld reshaped arguments.
-				if chunk, ok, _ := rw.flushReshapeTerminal(rw.xmlStreamID, rw.streamModel); ok {
-					writeSynthetic(chunk)
+				// the client the withheld reshaped arguments. A truncated
+				// buffer must never ride a tool_calls success: surface the
+				// transport-style error instead, mirroring the read-error path.
+				if chunk, ok, complete := rw.flushReshapeTerminal(rw.xmlStreamID, rw.streamModel); ok {
+					if complete {
+						writeSynthetic(chunk)
+					} else {
+						_, _ = w.Write(convert.ErrorChunk("upstream stream ended with truncated tool arguments", "upstream_stream_error"))
+					}
 				}
 				_, _ = w.Write(convert.DONE)
 				flusher.Flush()

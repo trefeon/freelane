@@ -14,12 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/modelcat"
+	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"strings"
 	"time"
-
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 const (
@@ -388,6 +387,14 @@ func (p *Pool) maturityTouchTurn(ctx context.Context, tok *tokenEntry, model, ag
 	if err != nil {
 		return err
 	}
+	// Turn gate (turn_gate.go): a touch must not overlap a live serving
+	// turn's wire chat on the same account — same rule as Pool.Chat. The
+	// touch carries no lease, so the hold releases explicitly around the
+	// stream instead of on body close.
+	hold, herr := p.acquireTurn(ctx, tok, instanceID)
+	if herr != nil {
+		return herr
+	}
 	rc, err := tok.client.ChatCompletions(ctx, upstream.ChatOptions{
 		Model:             model,
 		RunID:             runID,
@@ -396,10 +403,12 @@ func (p *Pool) maturityTouchTurn(ctx context.Context, tok *tokenEntry, model, ag
 		StepNumber:        1,
 	}, body)
 	if err != nil {
+		p.releaseTurn(tok, hold)
 		return err
 	}
-	defer func() { _ = rc.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(rc, 64*1024))
+	_ = rc.Close()
+	p.releaseTurn(tok, hold)
 	return nil
 }
 

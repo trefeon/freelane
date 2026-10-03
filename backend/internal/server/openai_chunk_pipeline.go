@@ -62,10 +62,19 @@ type chunkRewriter struct {
 	textFallbackIndexes map[int]bool
 	textFallbackWires   map[int]string
 	textFallbackArgs    map[int]*bytes.Buffer
-	// nonFallbackCallSeen records any named, dispatchable tool call this
-	// stream relayed. A turn whose only calls were unroutable emissions must
-	// end as a finished text turn, not a tool_calls turn.
+	// nonFallbackCallSeen records a named, UNRULED dispatchable tool call this
+	// stream relayed live (arguments flow inline, so name sight means
+	// delivery). Ruled wires are reshape-owned — their name-only fragments
+	// relay early but the call delivers only at flush injection — so they
+	// must not set this; the flush records actual delivery in
+	// reshapedDelivered instead. A turn whose only calls were unroutable
+	// emissions must end as a finished text turn, not a tool_calls turn.
 	nonFallbackCallSeen bool
+	// reshapedDelivered records that reshapeFlush injected at least one
+	// reshaped whole call onto a terminal chunk this stream. Together with
+	// nonFallbackCallSeen and xmlCallsSeen it gates the text-fallback finish
+	// flip: a turn that delivered a real call keeps tool_calls.
+	reshapedDelivered bool
 }
 
 // reshapeAcc buffers one tool call's withheld argument fragments.
@@ -247,8 +256,8 @@ func (cr *chunkRewriter) reshapeBuffer(chunk map[string]any) bool {
 			if tc == nil {
 				continue
 			}
-			if i, ok := tc["index"].(float64); ok && int(i) > cr.reshapeMaxIdx {
-				cr.reshapeMaxIdx = int(i)
+			if i := toolCallIndex(tc); i > cr.reshapeMaxIdx {
+				cr.reshapeMaxIdx = i
 			}
 			fn, _ := tc["function"].(map[string]any)
 			if fn == nil {
@@ -256,10 +265,7 @@ func (cr *chunkRewriter) reshapeBuffer(chunk map[string]any) bool {
 			}
 			wire, _ := fn["name"].(string)
 			frag, _ := fn["arguments"].(string)
-			idx := 0
-			if i, ok := tc["index"].(float64); ok {
-				idx = int(i)
-			}
+			idx := toolCallIndex(tc)
 			if wire == "" {
 				// Continuation fragments carry no name: the first
 				// fragment of this index named it (pre-restore, so the
@@ -424,6 +430,7 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 		}
 		return false
 	}
+	cr.reshapedDelivered = true
 	delta["tool_calls"] = tcs
 	clear(cr.reshapeBuf)
 	return true
@@ -475,9 +482,21 @@ func (cr *chunkRewriter) flushReshapeTerminal(streamID, model string) (map[strin
 			"finish_reason": "tool_calls",
 		}},
 	}
-	if !cr.reshapeFlush(chunk) {
+	injected := cr.reshapeFlush(chunk)
+	// A buffer the flush suppressed into the text-fallback path (conditional
+	// whole-args classification, e.g. OMP empty-gravity) must render here
+	// too: without a terminal finish_reason chunk the stage-6b render never
+	// runs, and the suppressed call's text would strand silently.
+	textRendered := cr.flushTextFallbacks(chunk)
+	if !injected && !textRendered {
 		return nil, false, true
 	}
+	// The synthetic chunk bypasses the per-chunk capture: record what the
+	// client receives so the reasoning-cache identity covers the flushed
+	// calls and the rendered text. capture reads delta.content into
+	// contentParts itself (captureDelta) — no manual append here, mirroring
+	// the normal path which explicitly avoids double-recording.
+	cr.capture(chunk)
 	return chunk, true, complete
 }
 
@@ -519,10 +538,7 @@ func (cr *chunkRewriter) stripTextFallbackCalls(chunk map[string]any) bool {
 				kept = append(kept, rtc)
 				continue
 			}
-			idx := 0
-			if f, ok := tc["index"].(float64); ok {
-				idx = int(f)
-			}
+			idx := toolCallIndex(tc)
 			fn, _ := tc["function"].(map[string]any)
 			name, _ := fn["name"].(string)
 			wire := name
@@ -554,7 +570,7 @@ func (cr *chunkRewriter) stripTextFallbackCalls(chunk map[string]any) bool {
 				choiceChanged = true
 				continue // drop the entry: name and arguments never relay
 			}
-			if name != "" {
+			if name != "" && !cr.stats.toolMap.HasReshapeRule(name) {
 				cr.nonFallbackCallSeen = true
 			}
 			kept = append(kept, rtc)
@@ -630,7 +646,7 @@ func (cr *chunkRewriter) flushTextFallbacks(chunk map[string]any) bool {
 			changed = true
 		}
 	}
-	if !cr.nonFallbackCallSeen && !cr.xmlCallsSeen {
+	if !cr.nonFallbackCallSeen && !cr.xmlCallsSeen && !cr.reshapedDelivered {
 		if flipFinishReason(chunk, "tool_calls", "stop") {
 			changed = true
 		}
@@ -712,10 +728,7 @@ func (cr *chunkRewriter) captureDelta(chunk map[string]any) {
 				cr.toolIDsMap[id] = true
 				cr.toolIDs = append(cr.toolIDs, id)
 			}
-			idx := 0
-			if i, ok := tc["index"].(float64); ok {
-				idx = int(i)
-			}
+			idx := toolCallIndex(tc)
 			acc := cr.streamToolCalls[idx]
 			if acc == nil {
 				acc = &streamToolAcc{}

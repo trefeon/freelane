@@ -120,3 +120,35 @@ func bumpXMLCallIndex(tcs []any, xmlCallIndex *int) {
 		}
 	}
 }
+
+// toolCallIndex extracts one delta.tool_calls fragment's index from either a
+// JSON-decoded chunk map (float64, the upstream wire shape) or a
+// proxy-authored map (int, e.g. convert.ToolCallDeltaFragment appended by the
+// stage-3 XML feed). Stages running AFTER the XML feed (reshapeBuffer,
+// stripTextFallbackCalls, captureDelta) MUST use this: a float64-only
+// assertion miskeys every extracted fragment as index 0, merging distinct
+// calls' argument buffers, dropping upstream ids and misattributing later
+// continuation fragments.
+// dropEndTurnContinuationsInChunk deliberately stays float64-only: in the
+// Responses relay the feed runs BEFORE the end_turn drop, so an int-aware
+// drop would delete a freshly extracted call whose synthetic index happens
+// to equal an already-stripped end_turn index. Proxy-authored fragments are
+// always named whole calls, never nameless continuations, so skipping them
+// in the drop is correct. bumpXMLCallIndex stays float64-only because its
+// inputs are native wire entries (the feed appends synthetics only after the
+// bump), and trackToolCallIndexesInChunk needs no index for real names (the
+// seenRealToolCalls flip is name-based; synthetic end_turn/decide entries
+// are stripped inside the feed and never reach it).
+func toolCallIndex(tc map[string]any) int {
+	switch i := tc["index"].(type) {
+	case float64:
+		return int(i)
+	case int:
+		return i
+	case json.Number:
+		if f, err := i.Float64(); err == nil {
+			return int(f)
+		}
+	}
+	return 0
+}
