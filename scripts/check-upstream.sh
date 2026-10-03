@@ -121,9 +121,7 @@ REGISTRY_FILES=(
 # System prompt content is NOT a gate input (exonerated live 2026-09-30);
 # agents/base3.ts stays watched for the marker the proxy prepends.
 WIRE_FILES=(
-	common/src/constants/freebuff-cost-mode.ts
 	common/src/constants/freebuff-standing.ts
-	common/src/constants/freebuff-spend-ceilings.ts
 	common/src/constants/freebuff-signup-block.ts
 	common/src/constants/freebuff-peak-hours.ts
 	common/src/util/freebuff-model-availability.ts

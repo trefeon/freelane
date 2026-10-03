@@ -140,10 +140,8 @@ REGISTRY_FILES=(
 )
 WIRE_FILES=(
 	cli/src/components/freebuff-model-selector.tsx
-	common/src/constants/freebuff-cost-mode.ts
 	common/src/constants/freebuff-peak-hours.ts
 	common/src/constants/freebuff-signup-block.ts
-	common/src/constants/freebuff-spend-ceilings.ts
 	common/src/constants/freebuff-standing.ts
 	common/src/tools/constants.ts
 	common/src/types/freebuff-session.ts
@@ -154,9 +152,11 @@ WIRE_FILES=(
 	packages/agent-runtime/src/run-programmatic-step.ts
 )
 # NOTE: foreign-client-signals.ts deleted upstream at 0ae8779d2 (see
-# check-upstream.sh); cf-worker-signals.ts deliberately untracked
-# (observe-only edge detection); freebuff-cost-mode.ts tracked for the
-# free_mode_cost_mode_required marker classify.go matches on.
+# check-upstream.sh); freebuff-cost-mode.ts + freebuff-spend-ceilings.ts
+# deleted upstream in the 8d42f6d52 batch and pruned from the watch after
+# port (cost-mode classifier kept as server-observed 403; spend-ceilings
+# notices retired in emit_wire.go). cf-worker-signals.ts deliberately
+# untracked (observe-only edge detection).
 
 group_of() {
 	local p="$1" f
