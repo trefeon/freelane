@@ -24,6 +24,19 @@ describe("parsePinEntries", () => {
     assert.deepEqual(parsePinEntries("banana;2:"), {});
     assert.deepEqual(parsePinEntries(""), {});
   });
+
+  it("parses stable account keys alongside legacy slots", () => {
+    assert.deepEqual(
+      parsePinEntries(
+        "acct_01:z-ai/glm-5.2;hermes@example.com:deepseek/x;1:other/y",
+      ),
+      {
+        acct_01: "z-ai/glm-5.2",
+        "hermes@example.com": "deepseek/x",
+        1: "other/y",
+      },
+    );
+  });
 });
 
 describe("distinctPinModels", () => {

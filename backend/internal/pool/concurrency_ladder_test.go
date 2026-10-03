@@ -59,6 +59,7 @@ import (
 	"freebuff-proxy/backend/internal/config"
 	"freebuff-proxy/backend/internal/testutil"
 	"freebuff-proxy/backend/internal/upstream"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -837,10 +838,10 @@ func ladQuarantineViaBan(t *testing.T, ctx context.Context, p *Pool, mocks []*te
 	}
 	cfg := p.cfg.Load()
 	next := *cfg
-	next.PinModel = map[int]string{}
+	next.PinModel = map[string]string{}
 	for i := range mocks {
 		if i != target {
-			next.PinModel[i] = other
+			next.PinModel[strconv.Itoa(i)] = other
 		}
 	}
 	p.SetConfig(&next)

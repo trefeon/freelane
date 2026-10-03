@@ -90,12 +90,15 @@ func cloneStrings(in []string) []string {
 func (p *Pool) Snapshot() []TokenSnapshot {
 	toks := p.roster.Load()
 	out := make([]TokenSnapshot, 0, len(*toks))
-	// Single-pin view (PIN_MODEL): per-slot pins for the dashboard +
-	// metrics. Read once per snapshot; hot-reload safe.
-	var pinModel map[int]string
+	// Single-pin view (PIN_MODEL): per-account pins for the dashboard +
+	// metrics, resolved account-stable (pinForToken) so a quarantine
+	// reindex moves the pin with its account, never the slot. Read once
+	// per snapshot; hot-reload safe.
+	var pinModel map[string]string
 	if c := p.cfg.Load(); c != nil {
 		pinModel = c.PinModel
 	}
+	p.noteDeadPins(p.deadPinKeys(toks, pinModel))
 	for i, tok := range *toks {
 		rs := tok.runs.Snapshot()
 		ss := tok.session.Snapshot()
@@ -262,7 +265,7 @@ func (p *Pool) Snapshot() []TokenSnapshot {
 			Locked:                  tok.locked.Load(),
 			Quarantined:             q != nil,
 			QuarantineReason:        quarantineReason,
-			PinnedModel:             pinModel[i],
+			PinnedModel:             p.pinForToken(tok, i, pinModel),
 			PinSkips:                tok.pinSkips.Load(),
 			TransientRetries:        tok.client.TransientRetries(),
 			FingerprintRotations:    tok.client.FingerprintRotations(),

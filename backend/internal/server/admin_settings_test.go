@@ -1009,3 +1009,62 @@ func TestSettingsPostMaturityKeys(t *testing.T) {
 		t.Errorf("MATURITY_TOUCH_MODEL value = %v, want deepseek/deepseek-v4-flash", entries["MATURITY_TOUCH_MODEL"]["value"])
 	}
 }
+
+// TestSettingsPostPinModelMigratesToStableKeys pins the write-time
+// migration: a legacy "0:model" POST resolves once against the current pool
+// order and persists the stable account key, so a later quarantine reindex
+// cannot retarget it. Stable keys pass through verbatim.
+func TestSettingsPostPinModelMigratesToStableKeys(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mocks := []*testutil.MockUpstream{testutil.NewMock(), testutil.NewMock()}
+	for _, m := range mocks {
+		t.Cleanup(m.Close)
+	}
+	srv, p := server.NewTestServerStack(t, nil, mocks,
+		func(c *config.Config) { c.AdminToken = "secret" }, nil, nil, server.WithHistory(st))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { _ = srv.Close() })
+
+	resp := postLogin(t, ts.URL+"/admin/login", "secret")
+	defer func() { _ = resp.Body.Close() }()
+	var admin, csrf string
+	for _, c := range resp.Cookies() {
+		if c.Name == "fb_admin" {
+			admin = c.Name + "=" + c.Value
+		}
+		if c.Name == "fb_csrf" {
+			csrf = c.Value
+		}
+	}
+	cookie := admin + "; fb_csrf=" + csrf
+
+	p.SetTokenAccountInfo(0, "akmal@example.com", "acct-akmal")
+	p.SetTokenAccountInfo(1, "bima@example.com", "acct-bima")
+
+	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
+		map[string]any{"key": "PIN_MODEL", "value": "0:deepseek/deepseek-v4-flash"})
+	if code != http.StatusOK || res["ok"] != true {
+		t.Fatalf("POST legacy PIN_MODEL = %d %v, want 200 ok", code, res)
+	}
+	entries := settingsSources(t, ts, cookie)
+	if entries["PIN_MODEL"]["value"] != "acct-akmal:deepseek/deepseek-v4-flash" {
+		t.Errorf("PIN_MODEL value = %v, want the stable account key", entries["PIN_MODEL"]["value"])
+	}
+
+	// A stable key posts through verbatim.
+	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
+		map[string]any{"key": "PIN_MODEL", "value": "bima@example.com:z-ai/glm-5.2"})
+	if code != http.StatusOK || res["ok"] != true {
+		t.Fatalf("POST stable PIN_MODEL = %d %v, want 200 ok", code, res)
+	}
+	entries = settingsSources(t, ts, cookie)
+	if entries["PIN_MODEL"]["value"] != "bima@example.com:z-ai/glm-5.2" {
+		t.Errorf("PIN_MODEL value = %v, want verbatim stable key", entries["PIN_MODEL"]["value"])
+	}
+}

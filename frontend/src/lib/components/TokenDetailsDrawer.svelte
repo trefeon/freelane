@@ -106,55 +106,80 @@
     const list = firstTabListPriceFor(token?.freebucks, id);
     return list === undefined ? "" : formatFreebucks(list);
   }
-  // --- Single-model pin (PIN_MODEL slot syntax) ---
+  // --- Single-model pin (PIN_MODEL stable account-key syntax) ---
   // Instant-saves through the settings overlay (POST /admin/api/settings),
   // the same path every dashboard row uses — no whole-file .env write,
   // hot-applied via pool.SetConfig, no restart. The current map is read
-  // from the settings endpoint so other slots' pins survive the write.
-  // One model per account at most: picking another model moves the pin,
-  // Clear removes it.
+  // from the settings endpoint so other accounts' pins survive the write.
+  // Keys are stable account keys (account_id preferred, email fallback —
+  // the same identity the Pool cards show), never roster positions: a
+  // quarantine reindex cannot retarget them. Legacy "0:model" slot entries
+  // from older saves are preserved verbatim (the server migrates them on
+  // read/write). One model per account at most: picking another model
+  // moves the pin, Clear removes it.
   let pinSaving = $state(false);
   let pinError = $state("");
   let pinNotice = $state("");
   let pinSelect = $state("");
+
+  function isLegacyPinKey(key) {
+    return /^\d+$/.test(key);
+  }
 
   function parsePins(serialized) {
     const pins = {};
     for (const part of String(serialized || "").split(";")) {
       const i = part.indexOf(":");
       if (i < 0) continue;
-      const slot = Number(part.slice(0, i).trim());
+      const key = part.slice(0, i).trim();
       const model = part.slice(i + 1).trim();
-      if (Number.isInteger(slot) && model) pins[slot] = model;
+      if (key && model) pins[key] = model;
     }
     return pins;
   }
 
   function serializePins(pins) {
-    return Object.keys(pins)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .map((slot) => `${slot}:${pins[slot]}`)
-      .join(";");
+    const legacy = [];
+    const stable = [];
+    for (const key of Object.keys(pins)) {
+      (isLegacyPinKey(key) ? legacy : stable).push(key);
+    }
+    legacy.sort((a, b) => Number(a) - Number(b));
+    stable.sort();
+    return [...legacy, ...stable].map((key) => `${key}:${pins[key]}`).join(";");
   }
 
-  function patchSlotPin(serialized, slot, model) {
+  function patchSlotPin(serialized, key, slot, model) {
     const pins = parsePins(serialized);
-    if (model) pins[slot] = model;
-    else delete pins[slot];
+    if (model) {
+      pins[key] = model;
+      // A stable save supersedes this account's legacy slot entry (same
+      // seat, old positional form): drop it so the account is never
+      // pinned twice under two key forms.
+      if (!isLegacyPinKey(key) && String(slot) !== key) {
+        delete pins[String(slot)];
+      }
+    } else {
+      delete pins[key];
+      delete pins[String(slot)];
+    }
     return serializePins(pins);
   }
 
   async function savePin(model) {
     const slot = token.index;
     if (slot == null || pinSaving) return;
+    // Stable identity: account_id preferred, email fallback (the Pool card
+    // shows both); the live roster position only as a last resort for rows
+    // whose identity has not backfilled yet (the server migrates those).
+    const key = token.account_id || token.email || String(slot);
     pinSaving = true;
     pinError = "";
     pinNotice = "";
     try {
       const setRes = await fetchAPI(adminApi.settings);
       const row = (setRes?.settings ?? []).find((e) => e.key === "PIN_MODEL");
-      const value = patchSlotPin(row?.value ?? "", slot, model);
+      const value = patchSlotPin(row?.value ?? "", key, slot, model);
       // Clearing the last pin serializes to "": the overlay rejects empty
       // POSTs (use DELETE to reset), so drop the row instead — same as the
       // API-keys editor. A 404 means no row exists, which is the goal.

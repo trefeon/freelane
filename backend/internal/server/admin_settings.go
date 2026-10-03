@@ -231,6 +231,18 @@ func (a *adminHandlers) handleSettingsPost(w http.ResponseWriter, r *http.Reques
 	a.adminSaveMu.Lock()
 	defer a.adminSaveMu.Unlock()
 
+	// PIN_MODEL write-time migration: legacy "0:model" slot entries resolve
+	// once against the CURRENT pool order and persist as stable account
+	// keys, so a later quarantine reindex cannot retarget them. Entries the
+	// pool cannot resolve yet (unknown identity) persist verbatim for the
+	// read-time migration; malformed values already 400d above.
+	if key == "PIN_MODEL" && a.pool != nil {
+		if rewritten, translated, rerr := a.pool.RewritePinValue(strings.TrimSpace(val)); rerr == nil && rewritten != "" && rewritten != strings.TrimSpace(val) {
+			a.logfunc().Info("dashboard setting PIN_MODEL migrated to stable account keys", "translated", translated)
+			val = rewritten
+		}
+	}
+
 	// Sync applier (unified-store): derive the candidate snapshot from mem
 	// (no disk: no .env/JSON re-read), so a bad duration/enum 400s here
 	// instead of persisting a row that can never apply. The overlay delta

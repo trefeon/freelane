@@ -23,7 +23,7 @@ func TestPinBurst5OneAccount(t *testing.T) {
 		c.SlotsPerAccount = 2
 		c.QueueWait = 30 * time.Second
 		c.QueueDepth = 16
-		c.PinModel = map[int]string{0: modelA, 1: modelB}
+		c.PinModel = map[string]string{"0": modelA, "1": modelB}
 	}, mock0, mock1)
 	// Warm lane #1 (pinned to modelA): the holders grant instantly while
 	// lane #2 stays cold and pinned away, so the burst queues on #1.
@@ -114,7 +114,7 @@ func TestPinLeavesOtherModelSlotsFree(t *testing.T) {
 	mock1 := testutil.NewMock()
 	defer mock1.Close()
 	p := newTestPoolCfg(t, func(c *config.Config) {
-		c.PinModel = map[int]string{0: modelA}
+		c.PinModel = map[string]string{"0": modelA}
 	}, mock0, mock1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -151,7 +151,7 @@ func TestPinFailFast(t *testing.T) {
 	mock1 := testutil.NewMock()
 	defer mock1.Close()
 	p := newTestPoolCfg(t, func(c *config.Config) {
-		c.PinModel = map[int]string{0: modelA, 1: modelA}
+		c.PinModel = map[string]string{"0": modelA, "1": modelA}
 	}, mock0, mock1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -182,7 +182,7 @@ func TestPinSkipsCounted(t *testing.T) {
 	mock1 := testutil.NewMock()
 	defer mock1.Close()
 	p := newTestPoolCfg(t, func(c *config.Config) {
-		c.PinModel = map[int]string{0: modelA, 1: modelA}
+		c.PinModel = map[string]string{"0": modelA, "1": modelA}
 	}, mock0, mock1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

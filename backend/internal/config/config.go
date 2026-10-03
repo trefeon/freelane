@@ -98,11 +98,15 @@ type Config struct {
 	CORSAllowedOrigin string        // Access-Control-Allow-Origin for /v1/* responses (CORS_ALLOWED_ORIGIN; default "*")
 	RequestJitter     time.Duration // random delay range [0, RequestJitter) before upstream chat calls
 	CLIVersion        string        // upstream CLI version string (default: 0.10.7)
-	// PinModel pins pool slots to one model each (PIN_MODEL): map from
-	// AUTH_TOKENS slot index to the model id that slot serves, e.g.
-	// {0: "z-ai/glm-5.2"}. Slots without an entry are unpinned (serve any
-	// model). Parsed at Load; malformed values reject the config.
-	PinModel         map[int]string
+	// PinModel pins pool accounts to one model each (PIN_MODEL): map from
+	// stable account key (account_id preferred, email fallback) to the
+	// model id that account serves, e.g.
+	// {"acct_01": "z-ai/glm-5.2"}. All-digit keys are the legacy slot
+	// form ("0:...") addressing AUTH_TOKENS positions, accepted and
+	// migrated to stable keys at write/read time. Accounts without an
+	// entry are unpinned (serve any model). Parsed at Load; malformed
+	// values reject the config.
+	PinModel         map[string]string
 	TransientRetries int    // max additional attempts after a transient failure: transport on a fresh connection, transient upstream queues in place same-session (0 = disabled; default 3)
 	ChatAutoRetry    bool   // retry transient chat refusals in-request until 200: short-window 429s (honored, never >90s), run-invalid (fresh run), waiting-room (never >30s); bounded to 3 retries / 120s total; terminal refusals (400/401/ban/consent/credits) always surface immediately (default false). Refunded-purchase 409 session_superseded rejoins fresh ONCE regardless of this knob (refundedSuperseded); takeover 409s stay terminal
 	SessionPersist   bool   // true = persist session state to disk so restart resumes unexpired sessions (SESSION_PERSIST)

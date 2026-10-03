@@ -234,9 +234,11 @@ test.describe("dashboard hermetic mocks", () => {
       ),
       table.getByRole("button", { name: "Pin" }).click(),
     ]);
+    // Stable identity: the drawer posts the account key (email fallback in
+    // fixtures), never the roster position.
     await expect
       .poll(() => posted.find((p) => p.key === "PIN_MODEL")?.value ?? "")
-      .toContain("0:mimo/mimo-v2.5");
+      .toContain("dev@example.com:mimo/mimo-v2.5");
   });
 
   test("Token drawer clears a pin through PIN_MODEL delete", async ({

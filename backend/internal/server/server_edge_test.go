@@ -10,15 +10,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
 )
 
 // TestChatOversizedBody413 pins the 32MiB body cap: a larger payload is
@@ -575,7 +574,7 @@ func TestMetricsPinSkipsTotal(t *testing.T) {
 	defer mock1.Close()
 	const other = "mimo/mimo-v2.5"
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) {
-		c.PinModel = map[int]string{0: modelA}
+		c.PinModel = map[string]string{"0": modelA}
 	}, mock0, mock1)
 
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(other), nil)

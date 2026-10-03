@@ -331,6 +331,15 @@ type Pool struct {
 	// by refundMu; entries are deleted when the flight lands.
 	refundMu       sync.Mutex
 	refundInflight map[int]*refundFlight
+
+	// pinMigrateMu guards the PIN_MODEL migration log dedup: pinMigrateSeen
+	// maps each legacy slot key to the last-logged stable account key (a
+	// reindex that moves the slot's account logs again), and pinDeadLogged
+	// is the last-logged dead-pin set. Snapshot runs on every dashboard
+	// poll, so unguarded logging would spam.
+	pinMigrateMu   sync.Mutex
+	pinMigrateSeen map[string]string
+	pinDeadLogged  string
 	// admissions tracks in-flight session admissions per model across the pool
 	// (issue #191: prevents concurrent requests from creating duplicate sessions
 	// on different tokens for the same model). Guarded by admissionsMu.

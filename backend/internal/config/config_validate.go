@@ -57,14 +57,20 @@ func (c Config) Validate() error {
 	case c.MaturityTargetDays < 1 || c.MaturityTargetDays > 28:
 		return fmt.Errorf("MATURITY_TARGET_DAYS must be an integer in 1..28 (got %d)", c.MaturityTargetDays)
 	}
-	// PIN_MODEL cross-check: every pinned slot must address a configured
+	// PIN_MODEL cross-check: legacy slot keys must address a configured
 	// AUTH_TOKENS position, so a typo surfaces at load instead of silently
 	// pinning nothing (an out-of-range pin would never match an Acquire).
-	// Skipped when no pool is configured: pin syntax is still parsed at
-	// Load, and the range only means something against real slots.
-	for idx := range c.PinModel {
-		if len(c.AuthTokens) > 0 && (idx < 0 || idx >= len(c.AuthTokens)) {
-			return fmt.Errorf("PIN_MODEL slot %d out of range (only %d AUTH_TOKENS slot(s) configured)", idx, len(c.AuthTokens))
+	// Stable account keys skip this check: they resolve against live pool
+	// identity at runtime (unknown keys stay inert and are logged, never
+	// retargeted). Skipped when no pool is configured: pin syntax is still
+	// parsed at Load, and the range only means something against real slots.
+	for key := range c.PinModel {
+		if !IsLegacyPinKey(key) {
+			continue
+		}
+		idx, _ := strconv.Atoi(key)
+		if len(c.AuthTokens) > 0 && idx >= len(c.AuthTokens) {
+			return fmt.Errorf("PIN_MODEL slot %s out of range (only %d AUTH_TOKENS slot(s) configured)", key, len(c.AuthTokens))
 		}
 	}
 	// tolerated as unknown keys and ignored, so there is nothing to validate.

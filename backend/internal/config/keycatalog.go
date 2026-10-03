@@ -193,7 +193,7 @@ var keyCatalog = []KeyDef{
 	{
 		Key: "PIN_MODEL", Group: GroupPool, Kind: "text",
 		Default:     "",
-		Description: `Pin pool slots to one model each (e.g. "0:z-ai/glm-5.2;1:deepseek/deepseek-v4-flash"). Slots without an entry serve any model. Applies live on reload; malformed values reject the config.`,
+		Description: `Pin pool accounts to one model each (e.g. "acct_01:z-ai/glm-5.2;hermes@example.com:deepseek/deepseek-v4-flash"). Keys are stable account keys (account_id preferred, email fallback) shown on the Pool cards — immune to reindexing when seats leave. Legacy "0:model" slot positions still parse and migrate to account keys on save. Accounts without an entry serve any model. Applies live on reload; malformed values reject the config.`,
 	},
 	{
 		Key: "POOL_ORDERED_PLACEMENT", Group: GroupPool, Kind: "bool",

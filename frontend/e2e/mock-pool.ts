@@ -87,8 +87,9 @@ export function poolRoster(): TokenRow[] {
       session_remaining_seconds: 900,
       active_runs: 1,
     }),
-    // 8: idle with a live streak.
-    tokenRow(8, { streak: 7 }),
+    // 8: idle with a live streak. Carries an account_id so the pin lane
+    // proves id-preferred stable identity (email is the fallback).
+    tokenRow(8, { streak: 7, account_id: "acct-id-08" }),
     // 9: plain idle, no streak.
     tokenRow(9),
     // 10: locked out of rotation.

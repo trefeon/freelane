@@ -147,7 +147,7 @@ func (p *Pool) Acquire(ctx context.Context, model string) (*Lease, error) {
 	// Single-pin fail-fast (PIN_MODEL): when every slot is pinned away
 	// from the requested model, no admission can succeed — surface the
 	// routing error without touching upstream at all.
-	if allPinnedOut(toks, cfg, p.reg, model) {
+	if p.allPinnedOut(toks, cfg, model) {
 		// The ordering/filter stages are bypassed entirely here, so count
 		// the skip decision per slot (the counter tracks decisions, not
 		// requests — a slot can count twice across filter + failover).
@@ -324,7 +324,7 @@ func (p *Pool) walkGates(ws *walkState, idx int, tok *tokenEntry) (skip bool) {
 	// after the quarantine gate so terminal states keep their
 	// error-bucket precedence, and mirrors the eligible() filter for
 	// custom-order callers.
-	if pinnedOut(cfg, p.reg, idx, model) {
+	if p.pinnedOut(cfg, tok, idx, model) {
 		tok.pinSkips.Add(1)
 		ws.errs = append(ws.errs, fmt.Sprintf("%s: model %q not pinned to this slot", name, model))
 		p.logger.Debug("pool: token skipped (model pin)", "token", idx+1, "model", model, "reason", "not pinned to this slot")

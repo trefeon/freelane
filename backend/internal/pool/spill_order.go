@@ -27,7 +27,6 @@ import (
 // can never make the walk index past its own snapshot.
 func (p *Pool) spillOrder(toks *[]*tokenEntry, model string) ([]int, []rateLimitEntry) {
 	cfg := p.cfg.Load()
-	reg := p.reg
 	eligible := func(idx int) bool {
 		tok := (*toks)[idx]
 		if tok.locked.Load() {
@@ -38,7 +37,7 @@ func (p *Pool) spillOrder(toks *[]*tokenEntry, model string) ([]int, []rateLimit
 		if q := tok.quarantine.Load(); q != nil && !p.clearLiftedQuarantine(tok) {
 			return false
 		}
-		if pinnedOut(cfg, reg, idx, model) {
+		if p.pinnedOut(cfg, tok, idx, model) {
 			tok.pinSkips.Add(1)
 			return false
 		}

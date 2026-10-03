@@ -83,7 +83,7 @@ func TestResumeModelSwitchPinFailFast(t *testing.T) {
 	mock1 := testutil.NewMock()
 	defer mock1.Close()
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) {
-		c.PinModel = map[int]string{0: modelA, 1: modelA}
+		c.PinModel = map[string]string{"0": modelA, "1": modelA}
 	}, mock0, mock1)
 
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", resumeChatBody(modelBResume, `{"role":"user","content":"hi"}`), nil)

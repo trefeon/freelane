@@ -175,7 +175,7 @@ func (p *Pool) laneAdmissible(tok *tokenEntry, idx int, model string, cfg *confi
 			return false
 		}
 	}
-	if pinnedOut(cfg, p.reg, idx, model) {
+	if p.pinnedOut(cfg, tok, idx, model) {
 		return false
 	}
 	if capped, _ := freebucksCapped(tok, model); capped {

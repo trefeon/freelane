@@ -9,7 +9,6 @@ package config
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -192,24 +191,6 @@ func defaultFor(key string) string {
 		}
 	}
 	return ""
-}
-
-// formatPinModel renders the parsed PIN_MODEL map back to canonical
-// "idx:model;..." form (slots ascending) for dashboard display.
-func formatPinModel(pins map[int]string) string {
-	if len(pins) == 0 {
-		return ""
-	}
-	idxs := make([]int, 0, len(pins))
-	for idx := range pins {
-		idxs = append(idxs, idx)
-	}
-	sort.Ints(idxs)
-	parts := make([]string, 0, len(idxs))
-	for _, idx := range idxs {
-		parts = append(parts, strconv.Itoa(idx)+":"+pins[idx])
-	}
-	return strings.Join(parts, ";")
 }
 
 // boolWord is the canonical set/unset wording for presence-sensitive keys.

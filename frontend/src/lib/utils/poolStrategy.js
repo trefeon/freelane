@@ -241,22 +241,22 @@ export function thresholdSecs(raw) {
   );
 }
 /**
- * Parse the PIN_MODEL slot map ("0:model;1:model", backend
- * config/pin_model.go) into a slot→model record for display. Malformed
- * parts are skipped, never thrown: the overlay rejects bad writes, this
- * only reads.
+ * Parse the PIN_MODEL account map ("acct_01:model", legacy "0:model",
+ * backend config/pin_model.go) into a key→model record for display.
+ * Malformed parts are skipped, never thrown: the overlay rejects bad
+ * writes, this only reads.
  *
  * @param {unknown} raw - serialized PIN_MODEL form value
- * @returns {Record<number, string>}
+ * @returns {Record<string, string>}
  */
 export function parsePinEntries(raw) {
   const pins = {};
   for (const part of String(raw ?? "").split(/;|\r?\n/)) {
     const i = part.indexOf(":");
     if (i < 0) continue;
-    const slot = Number(part.slice(0, i).trim());
+    const key = part.slice(0, i).trim();
     const model = part.slice(i + 1).trim();
-    if (Number.isInteger(slot) && slot >= 0 && model) pins[slot] = model;
+    if (key && model) pins[key] = model;
   }
   return pins;
 }

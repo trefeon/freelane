@@ -243,11 +243,16 @@ test.describe("pool accounts (mock roster)", () => {
       (r) => r.url().includes("/admin/api/tokens") && r.status() === 200,
     );
     await table.getByRole("button", { name: "Pin" }).click();
+    // Stable identity: the drawer posts the account_id (email is the
+    // fallback), never the roster position, so a later quarantine reindex
+    // cannot retarget the pin.
     expect(await (await postResp).request().postDataJSON()).toEqual({
       key: "PIN_MODEL",
-      value: `8:${MODEL_A}`,
+      value: `acct-id-08:${MODEL_A}`,
     });
-    expect(posted).toEqual([{ key: "PIN_MODEL", value: `8:${MODEL_A}` }]);
+    expect(posted).toEqual([
+      { key: "PIN_MODEL", value: `acct-id-08:${MODEL_A}` },
+    ]);
     // Converge the fake backend before the drawer's refetch lands.
     state.tokens[8].pinned_model = MODEL_A;
     await refetch;
@@ -270,9 +275,8 @@ test.describe("pool accounts (mock roster)", () => {
       (r) => r.url().includes("/admin/api/tokens") && r.status() === 200,
     );
     await table.getByRole("button", { name: "Clear pin" }).click();
-    await unpinResp;
     expect(posted.filter((p) => p.key === "PIN_MODEL")).toEqual([
-      { key: "PIN_MODEL", value: `8:${MODEL_A}` },
+      { key: "PIN_MODEL", value: `acct-id-08:${MODEL_A}` },
     ]);
     delete state.tokens[8].pinned_model;
     await refetch2;

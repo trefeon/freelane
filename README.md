@@ -111,7 +111,7 @@ custom provider. Full per-client recipes live in
 
 Rules that hold for every client: OpenAI `baseUrl` includes `/v1`,
 Anthropic does not; `model` is any served model id (allowlist via
-`MODELS_ALLOW`, per-slot pins via `PIN_MODEL`).
+`MODELS_ALLOW`, per-account pins via `PIN_MODEL`).
 
 **Translation notes** (details in `docs/OMP-TRANSLATION.md`, rules in
 `docs/decisions/tool-name-translation.md`):
