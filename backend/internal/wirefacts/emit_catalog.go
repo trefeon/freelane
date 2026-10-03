@@ -1277,26 +1277,30 @@ const DeepSeekV4FlashModelID = "deepseek/deepseek-v4-flash"
 
 // LimitedTierModelIDs mirrors upstream LIMITED_FREEBUFF_MODEL_IDS: the models
 // available to limited-access tier accounts (GLM 5.3 Flash, DeepSeek V4 Flash,
-// MiMo 2.6 Flash — the wire id keeps its v2.5 spelling —, Solar Mini 4, and
-// Solar Pro 4, which returned on 2026-09-25).
+// MiMo 2.6 Flash — the wire id keeps its v2.5 spelling —, Solar Mini 4, Solar
+// Pro 4, which returned on 2026-09-25, and Space Bunny Alpha, added 2026-10-01).
 var LimitedTierModelIDs = []string{
 	Glm53ModelID,
 	DeepSeekV4FlashModelID,
 	LimitedModelID,
 	SolarMini4ModelID,
 	SolarPro4ModelID,
+	SpaceBunnyModelID,
 }
 
 // IsLimitedTierAllowed reports whether the model is available on the limited tier
 // without requiring special referral grants (matches upstream LIMITED_FREEBUFF_MODEL_IDS).
 func IsLimitedTierAllowed(id string) bool {
 	switch id {
-	case Glm53ModelID, DeepSeekV4FlashModelID, LimitedModelID, SolarMini4ModelID, SolarPro4ModelID:
+	case Glm53ModelID, DeepSeekV4FlashModelID, LimitedModelID, SolarMini4ModelID, SolarPro4ModelID, SpaceBunnyModelID:
 		return true
 	default:
 		return false
 	}
 }
+
+// SpaceBunnyModelID mirrors upstream FREEBUFF_SPACE_BUNNY_ALPHA_MODEL_ID.
+const SpaceBunnyModelID = "stealth/space-bunny-alpha"
 
 // Glm52ModelID is the referral-reward model, metered by its own promo pool
 // rather than the shared premium pool.

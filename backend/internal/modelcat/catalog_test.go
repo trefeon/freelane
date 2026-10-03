@@ -275,6 +275,30 @@ func TestCatalogParityWithPinnedUpstream(t *testing.T) {
 			t.Errorf("paused %q replacement = %q, want %q (upstream default)", m.ID, m.PausedReplacement, DefaultModelID)
 		}
 	}
+	// Retired set: upstream answers these with freebuffRetiredModelMessage
+	// (no picker, admitted at no tier, still recognized).
+	retiredRefs := parseList(t, modelsSrc, "FREEBUFF_RETIRED_MODEL_IDS")
+	if len(retiredRefs) == 0 {
+		t.Error("pinned FREEBUFF_RETIRED_MODEL_IDS empty, want the retired rows")
+	}
+	for _, ref := range retiredRefs {
+		id := resolveModelRef(t, ids, ref)
+		if !IsRetired(id) {
+			t.Errorf("catalog not retired for %q, upstream FREEBUFF_RETIRED_MODEL_IDS lists it", id)
+		}
+	}
+	for _, id := range RetiredModelIDs {
+		found := false
+		for _, ref := range retiredRefs {
+			if resolveModelRef(t, ids, ref) == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("catalog retires %q but upstream FREEBUFF_RETIRED_MODEL_IDS does not", id)
+		}
+	}
 
 	// Premium set. Upstream derives FREEBUFF_PREMIUM_MODEL_IDS from the row
 	// flags, but our Premium means live shared-pool metering: served rows
@@ -448,6 +472,7 @@ func TestLimitedTierModelsPinned(t *testing.T) {
 		"mimo/mimo-v2.5",
 		"upstage/solar-mini4",
 		"upstage/solar-pro4",
+		"stealth/space-bunny-alpha",
 	}
 	for _, id := range wantAllowed {
 		if !IsLimitedTierAllowed(id) {
@@ -455,7 +480,6 @@ func TestLimitedTierModelsPinned(t *testing.T) {
 		}
 	}
 	wantDisallowed := []string{
-		"stealth/space-bunny-alpha",
 		"openai/gpt-5.6-luna",
 		"openai/gpt-6-luna",
 		"meta/muse-spark-1.2-contributor",
@@ -465,6 +489,58 @@ func TestLimitedTierModelsPinned(t *testing.T) {
 		if IsLimitedTierAllowed(id) {
 			t.Errorf("IsLimitedTierAllowed(%q) = true, want false", id)
 		}
+	}
+}
+
+// TestRetiredModelsPinned pins the retired-model policy (vendor 8d42f6d52,
+// freebuff-models.ts FREEBUFF_RETIRED_MODEL_IDS): MiniMax M3, GLM 5.2 and Ox
+// Alpha are recognized but served nowhere, and their refusal copy is the
+// retired message (update the client), not the withdrawn-model
+// recommendation. Matching is suffix-tolerant like upstream, so a dated
+// provider snapshot cannot slip past.
+func TestRetiredModelsPinned(t *testing.T) {
+	for _, id := range []string{"minimax/minimax-m3", "z-ai/glm-5.2", "stealth/ox-alpha"} {
+		if !IsRetired(id) {
+			t.Errorf("IsRetired(%q) = false, want true", id)
+		}
+		if IsServed(id) {
+			t.Errorf("IsRetired(%q) served, want never served", id)
+		}
+	}
+	for _, id := range []string{"", "z-ai/glm-5.3-flash", "mimo/mimo-v2.5", "deepseek/deepseek-v4-flash", "mimo/mimo-v2.5-pro"} {
+		if IsRetired(id) {
+			t.Errorf("IsRetired(%q) = true, want false", id)
+		}
+	}
+	// A dated provider snapshot of a retired row stays retired.
+	if !IsRetired("stealth/ox-alpha-20260812") {
+		t.Error("IsRetired(stealth/ox-alpha-20260812) = false, want true (dated snapshot)")
+	}
+	// A different row sharing the prefix is not retired.
+	if IsRetired("mimo/mimo-v2.5-pro") {
+		t.Error("IsRetired(mimo/mimo-v2.5-pro) = true, want false (different row)")
+	}
+	got := RetiredModelMessage("minimax/minimax-m3")
+	want := "MiniMax M3 is no longer available in Freebuff. Update to the latest version to keep coding: run `npm install -g freebuff@latest` for the CLI, or restart Freebuff Desktop to update it."
+	if got != want {
+		t.Errorf("RetiredModelMessage = %q, want %q (mirror freebuffRetiredModelMessage)", got, want)
+	}
+	// Dated variants resolve to the row's display name, like upstream.
+	if got := RetiredModelMessage("stealth/ox-alpha-20260812"); !strings.HasPrefix(got, "Ox Alpha is no longer available") {
+		t.Errorf("RetiredModelMessage(dated ox-alpha) = %q, want Ox Alpha copy", got)
+	}
+}
+
+// TestGatewayDefaultPinned pins the gateway routing default: the proxy keeps
+// serving GLM 5.3 Flash while upstream's own picker default (DefaultModelID)
+// moved to MiMo 2.6 Flash. A registry sync must never move this line — only
+// an explicit owner decision to follow upstream does.
+func TestGatewayDefaultPinned(t *testing.T) {
+	if GatewayDefaultModelID != "z-ai/glm-5.3-flash" {
+		t.Errorf("GatewayDefaultModelID = %q, want z-ai/glm-5.3-flash", GatewayDefaultModelID)
+	}
+	if !IsServed(GatewayDefaultModelID) {
+		t.Errorf("GatewayDefaultModelID %q is not served", GatewayDefaultModelID)
 	}
 }
 
@@ -483,7 +559,7 @@ var wantTiers = map[string][]string{
 	"openai/gpt-6.1-sol":              {TierFull, TierPaid},
 	"upstage/solar-pro4":              {TierLimited, TierFull},
 	"upstage/solar-mini4":             {TierLimited, TierFull},
-	"stealth/space-bunny-alpha":       {TierFull},
+	"stealth/space-bunny-alpha":       {TierLimited, TierFull},
 	"google/gemini-3.8-flash":         {TierFull, TierPaid},
 	"meta/muse-spark-1.3-contributor": {TierFull, TierPaid},
 	"meta/muse-spark-1.2-contributor": nil,

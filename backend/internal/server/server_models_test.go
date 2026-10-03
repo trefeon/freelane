@@ -4,6 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/logring"
+	"freebuff-proxy/backend/internal/pool"
+	"freebuff-proxy/backend/internal/registry"
+	"freebuff-proxy/backend/internal/server"
+	"freebuff-proxy/backend/internal/session"
+	"freebuff-proxy/backend/internal/testutil"
+	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,15 +21,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // flakyFirstRT fails requests with a transient transport error while armed
@@ -1220,7 +1219,7 @@ func TestPausedModelWithdrawnMessage(t *testing.T) {
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
-	const wantMsg = "MiniMax M3 is no longer available in Freebuff. We recommend using GLM 5.3 Flash instead."
+	const wantMsg = "MiniMax M3 is no longer available in Freebuff. We recommend using MiMo 2.6 Flash instead."
 
 	t.Run("openai chat", func(t *testing.T) {
 		body := `{"model":"minimax/minimax-m3","messages":[{"role":"user","content":"hi"}]}`
@@ -1272,7 +1271,7 @@ func TestPausedModelWithdrawnMessage(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400: %s", resp.StatusCode, data)
 		}
-		if !strings.Contains(string(data), "GLM 5.3 Flash") {
+		if !strings.Contains(string(data), "MiMo 2.6 Flash") {
 			t.Errorf("body missing replacement model: %s", data)
 		}
 	})
@@ -1484,11 +1483,11 @@ func TestModelsEndpointLimitedTier(t *testing.T) {
 			t.Errorf("model %s current_access_tier = %q, want limited", m.ID, m.CurrentAccessTier)
 		}
 		switch m.ID {
-		case "z-ai/glm-5.3-flash", "deepseek/deepseek-v4-flash", "mimo/mimo-v2.5", "upstage/solar-mini4", "upstage/solar-pro4":
+		case "z-ai/glm-5.3-flash", "deepseek/deepseek-v4-flash", "mimo/mimo-v2.5", "upstage/solar-mini4", "upstage/solar-pro4", "stealth/space-bunny-alpha":
 			if !m.Available {
 				t.Errorf("model %s available = false, want true on limited tier", m.ID)
 			}
-		case "openai/gpt-6-luna", "stealth/space-bunny-alpha", "mimo/mimo-v2.6-pro":
+		case "openai/gpt-6-luna", "mimo/mimo-v2.6-pro":
 			// Served, but the limited tier demotes the full-tier rows.
 			if m.Available || m.Status != "region_limited" {
 				t.Errorf("model %s = available %v/status %q, want false/region_limited", m.ID, m.Available, m.Status)
@@ -1537,8 +1536,8 @@ func TestModelsEndpointLimitedTierHideUnavailable(t *testing.T) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		t.Fatalf("unmarshal /v1/models: %v", err)
 	}
-	if len(out.Data) != 5 {
-		t.Errorf("got %d models (%+v), want 5 limited-tier models", len(out.Data), out.Data)
+	if len(out.Data) != 6 {
+		t.Errorf("got %d models (%+v), want 6 limited-tier models", len(out.Data), out.Data)
 	}
 }
 

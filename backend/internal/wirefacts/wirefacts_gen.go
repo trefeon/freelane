@@ -35,9 +35,9 @@ var WireFiles = []WireFile{
 
 // RegistryPins lists the registry mirror files verified with the snapshots.
 var RegistryPins = []WireFile{
-	{Path: "free-agents.ts", SHA256: "058063066c310f1b7f7273a2ce6d262e55d620d788caae46105ce695ca4eead1"},
+	{Path: "free-agents.ts", SHA256: "0c7fedca2a898232dbddcae1eef8ee6ba31c60fab6f4c0349ebe544c97c0f988"},
 	{Path: "freebuff-model-ids.ts", SHA256: "b4a0f2aca8ea66c1d2dcbba74003f310fd95185e60839a560115068c4493409b"},
-	{Path: "freebuff-models.ts", SHA256: "79ed661a11ba191c5bb8351591b9a832e93a0913810b5686152b031c627b8189"},
+	{Path: "freebuff-models.ts", SHA256: "15e2ab0749f2c7023810b0007d24c15f0e9b29323493d4694eb2a1e2a2aea117"},
 	{Path: "gemini.ts", SHA256: "5de5784f96331b93cccd7a4356af17de52783f1727acee17f9c5ebe390569e80"},
 	{Path: "model-config.ts", SHA256: "a3560b557db017b28f1ffcc95f49f793c7f405e46209ddd3015557150a1dca48"},
 	{Path: "freebuff-model-entitlements.ts", SHA256: "66db85ac6bb2ad1bcf9c9b5f1d3919227ad396b85b1ad63af3dc8126ae59f488"},

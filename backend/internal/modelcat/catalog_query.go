@@ -2,6 +2,7 @@ package modelcat
 
 import (
 	"slices"
+	"strings"
 )
 
 func byID(id string) *ModelInfo {
@@ -92,6 +93,71 @@ func WithdrawnModelMessage(id string) string {
 		return DisplayName(id) + " is no longer available in Freebuff."
 	}
 	return DisplayName(id) + " is no longer available in Freebuff. We recommend using " + DisplayName(replacement) + " instead."
+}
+
+// GatewayDefaultModelID is the proxy gateway routing default: the row the
+// gateway resolves a blank pick or a priced-out fallback chain to. Pinned to
+// GLM 5.3 Flash — upstream moved its own picker default to MiMo 2.6 Flash
+// (vendor 8d42f6d52, carried here as DefaultModelID data), but the gateway
+// keeps serving GLM until the owner explicitly decides to follow. Revisit
+// deliberately, never on sync.
+const GatewayDefaultModelID = "z-ai/glm-5.3-flash"
+
+// modelIDMatchesBase mirrors upstream freebuffModelIdMatches: exact equality
+// or the base id plus a dated provider snapshot suffix (-YYYYMMDD, with an
+// optional -/:-separated tail). A bare different row (mimo-v2.5-pro against
+// mimo-v2.5) never matches, so one model's gate cannot leak onto another.
+func modelIDMatchesBase(id, base string) bool {
+	if id == base {
+		return true
+	}
+	rest, ok := strings.CutPrefix(id, base+"-")
+	if !ok {
+		return false
+	}
+	n := 0
+	for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+		n++
+	}
+	if n < 6 || n > 8 {
+		return false
+	}
+	return n == len(rest) || rest[n] == '-' || rest[n] == ':'
+}
+
+// RetiredModelIDs mirrors upstream FREEBUFF_RETIRED_MODEL_IDS (vendor
+// 8d42f6d52): models no longer served on Freebuff's own agents with no
+// compatibility path left — still recognized (so an old client gets a clear
+// answer instead of an unknown-model error), in no picker, admitted at no
+// tier. All three are also paused, so the admission gate already refuses
+// them; the retired message is the copy upstream's completions route
+// answers with.
+var RetiredModelIDs = []string{"minimax/minimax-m3", "z-ai/glm-5.2", "stealth/ox-alpha"}
+
+// IsRetired reports whether id names a retired model, suffix-tolerant like
+// upstream isFreebuffRetiredModelId so a dated provider snapshot cannot slip
+// past the refusal.
+func IsRetired(id string) bool {
+	for _, retired := range RetiredModelIDs {
+		if modelIDMatchesBase(id, retired) {
+			return true
+		}
+	}
+	return false
+}
+
+// RetiredModelMessage mirrors upstream freebuffRetiredModelMessage: the
+// answer a retired model's request gets, in words every client renders. A
+// dated variant resolves to its row's display name, like upstream.
+func RetiredModelMessage(id string) string {
+	name := id
+	for _, retired := range RetiredModelIDs {
+		if modelIDMatchesBase(id, retired) {
+			name = DisplayName(retired)
+			break
+		}
+	}
+	return name + " is no longer available in Freebuff. Update to the latest version to keep coding: run `npm install -g freebuff@latest` for the CLI, or restart Freebuff Desktop to update it."
 }
 
 // IsPremium reports whether id is in the shared daily premium pool

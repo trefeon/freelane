@@ -66,31 +66,31 @@ var Catalog = []ModelInfo{
 	{ID: "stealth/ox-alpha", DisplayName: "Ox Alpha",
 		ContextWindow:     1000000,
 		Efforts:           []string{"low", "high", "max"},
-		PausedReplacement: "z-ai/glm-5.3-flash"},
+		PausedReplacement: "mimo/mimo-v2.5"},
 	{ID: "stealth/space-bunny-alpha", DisplayName: "Space Bunny Alpha",
 		Tagline:        "1M context",
 		TaglineTooltip: "A stealth model from an anonymous provider. It may change or be withdrawn without notice.",
 		Badges:         []string{"Reasoning: high", "Images", "NEW"},
 		Notice:         "Anonymous provider retains prompts",
 		Served:         true,
-		Tiers:          []string{TierFull},
+		Tiers:          []string{TierLimited, TierFull},
 		ContextWindow:  1000000,
 		Efforts:        []string{"low", "medium", "high", "xhigh", "max"},
 		Experimental:   true},
 	{ID: "deepseek/deepseek-v4-pro", DisplayName: "DeepSeek V4 Pro",
 		ContextWindow:     1048576,
 		Efforts:           []string{"low", "high", "max"},
-		PausedReplacement: "z-ai/glm-5.3-flash"},
+		PausedReplacement: "mimo/mimo-v2.5"},
 	{ID: "minimax/minimax-m3", DisplayName: "MiniMax M3",
 		ContextWindow:     524288,
 		Efforts:           []string{"high"},
-		PausedReplacement: "z-ai/glm-5.3-flash"},
+		PausedReplacement: "mimo/mimo-v2.5"},
 	{ID: "openai/gpt-5.6-luna", DisplayName: "GPT-5.6 Luna",
 		Tagline:           "Strong all-around",
 		Badges:            []string{"Reasoning: high", "Images"},
 		ContextWindow:     1000000,
 		Efforts:           []string{"low", "medium", "high", "xhigh", "max"},
-		PausedReplacement: "z-ai/glm-5.3-flash"},
+		PausedReplacement: "mimo/mimo-v2.5"},
 	{ID: "openai/gpt-6-luna", DisplayName: "GPT-6 Luna",
 		Tagline:        "Strong all-around",
 		TaglineTooltip: "Runs on OpenAI flex capacity: half the token price, the same speed in our measurements, and a standard-tier backup when flex is busy.",
@@ -106,6 +106,7 @@ var Catalog = []ModelInfo{
 		TaglineTooltip: "OpenAI's flagship, on flex capacity with a standard-tier backup when flex is busy.",
 		Badges:         []string{"Reasoning: medium", "Images", "NEW"},
 		Tiers:          []string{TierFull, TierPaid},
+		ContextWindow:  1000000,
 		Efforts:        []string{"low", "medium", "high"},
 		PlanRequired:   true},
 	{ID: "upstage/solar-pro4", DisplayName: "Solar Pro 4",
@@ -120,11 +121,12 @@ var Catalog = []ModelInfo{
 		Tiers:         []string{TierLimited, TierFull},
 		ContextWindow: 500000},
 	{ID: "google/gemini-3.8-flash", DisplayName: "Gemini 3.8 Flash",
-		Tagline:      "1M context",
-		Badges:       []string{"Reasoning: high", "Images", "NEW"},
-		Tiers:        []string{TierFull, TierPaid},
-		Efforts:      []string{"high"},
-		PlanRequired: true},
+		Tagline:       "1M context",
+		Badges:        []string{"Reasoning: high", "Images", "NEW"},
+		Tiers:         []string{TierFull, TierPaid},
+		ContextWindow: 1000000,
+		Efforts:       []string{"high"},
+		PlanRequired:  true},
 	{ID: "meta/muse-spark-1.3-contributor", DisplayName: "Muse Spark 1.3",
 		Tagline:       "Falls back when busy",
 		Badges:        []string{"Reasoning: high", "NEW"},
@@ -144,7 +146,7 @@ var Catalog = []ModelInfo{
 		Tagline:           "Referral reward",
 		Badges:            []string{"Referral only"},
 		Notice:            "Unlocked via referral code",
-		PausedReplacement: "z-ai/glm-5.3-flash"},
+		PausedReplacement: "mimo/mimo-v2.5"},
 	{ID: "z-ai/glm-5.3-flash", DisplayName: "GLM 5.3 Flash",
 		Tagline:       "Deep reasoning",
 		Badges:        []string{"Reasoning: max*", "Images", "NEW"},
@@ -180,7 +182,7 @@ var Catalog = []ModelInfo{
 // DefaultModelID mirrors upstream DEFAULT_FREEBUFF_MODEL_ID
 // (FREEBUFF_MODELS[0]): what the upstream CLI resolves a blank model pick
 // to, and what paused-model refusals recommend.
-const DefaultModelID = "z-ai/glm-5.3-flash"
+const DefaultModelID = "mimo/mimo-v2.5"
 
 // FallbackModelID mirrors upstream FALLBACK_FREEBUFF_MODEL_ID: the model
 // guaranteed available on EVERY tier that unavailable picks are coerced to.
@@ -231,26 +233,30 @@ const DeepSeekV4FlashModelID = "deepseek/deepseek-v4-flash"
 
 // LimitedTierModelIDs mirrors upstream LIMITED_FREEBUFF_MODEL_IDS: the models
 // available to limited-access tier accounts (GLM 5.3 Flash, DeepSeek V4 Flash,
-// MiMo 2.6 Flash — the wire id keeps its v2.5 spelling —, Solar Mini 4, and
-// Solar Pro 4, which returned on 2026-09-25).
+// MiMo 2.6 Flash — the wire id keeps its v2.5 spelling —, Solar Mini 4, Solar
+// Pro 4, which returned on 2026-09-25, and Space Bunny Alpha, added 2026-10-01).
 var LimitedTierModelIDs = []string{
 	Glm53ModelID,
 	DeepSeekV4FlashModelID,
 	LimitedModelID,
 	SolarMini4ModelID,
 	SolarPro4ModelID,
+	SpaceBunnyModelID,
 }
 
 // IsLimitedTierAllowed reports whether the model is available on the limited tier
 // without requiring special referral grants (matches upstream LIMITED_FREEBUFF_MODEL_IDS).
 func IsLimitedTierAllowed(id string) bool {
 	switch id {
-	case Glm53ModelID, DeepSeekV4FlashModelID, LimitedModelID, SolarMini4ModelID, SolarPro4ModelID:
+	case Glm53ModelID, DeepSeekV4FlashModelID, LimitedModelID, SolarMini4ModelID, SolarPro4ModelID, SpaceBunnyModelID:
 		return true
 	default:
 		return false
 	}
 }
+
+// SpaceBunnyModelID mirrors upstream FREEBUFF_SPACE_BUNNY_ALPHA_MODEL_ID.
+const SpaceBunnyModelID = "stealth/space-bunny-alpha"
 
 // Glm52ModelID is the referral-reward model, metered by its own promo pool
 // rather than the shared premium pool.

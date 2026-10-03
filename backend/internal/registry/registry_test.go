@@ -990,7 +990,7 @@ func TestStrictServedModelsPinned(t *testing.T) {
 // refused at admission with model_unavailable naming the replacement. The
 // proxy mirrors that flow — the ids stay resolvable in the catalog (count
 // tokens, alias resolution) but are never served, and WithdrawnModelMessage
-// names the upstream default (GLM 5.3 Flash) as the replacement.
+// names the upstream default (MiMo 2.6 Flash since vendor 8d42f6d52) as the replacement.
 func TestPausedModelPolicy(t *testing.T) {
 	for _, paused := range []string{"minimax/minimax-m3", "deepseek/deepseek-v4-pro", "stealth/ox-alpha", "openai/gpt-5.6-luna"} {
 		if !modelcat.IsPaused(paused) {
@@ -1014,11 +1014,11 @@ func TestPausedModelPolicy(t *testing.T) {
 	}
 
 	got := modelcat.WithdrawnModelMessage("minimax/minimax-m3")
-	want := "MiniMax M3 is no longer available in Freebuff. We recommend using GLM 5.3 Flash instead."
+	want := "MiniMax M3 is no longer available in Freebuff. We recommend using MiMo 2.6 Flash instead."
 	if got != want {
 		t.Errorf("WithdrawnModelMessage = %q, want %q (mirror freebuffWithdrawnModelMessage)", got, want)
 	}
-	if got := modelcat.WithdrawnModelMessage("stealth/ox-alpha"); !strings.Contains(got, "GLM 5.3 Flash") {
-		t.Errorf("WithdrawnModelMessage(ox-alpha) = %q, want GLM 5.3 Flash replacement", got)
+	if got := modelcat.WithdrawnModelMessage("stealth/ox-alpha"); !strings.Contains(got, "MiMo 2.6 Flash") {
+		t.Errorf("WithdrawnModelMessage(ox-alpha) = %q, want MiMo 2.6 Flash replacement", got)
 	}
 }

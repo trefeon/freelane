@@ -36,9 +36,12 @@ const (
 
 // DefaultFallbackModelFor resolves the guaranteed-available fallback
 // model at call time: the cheapest served 0-Freebucks row for the
-// live meter (prices/exempt), else the picker-lead catalog default,
-// else the first SERVED row in catalog order. Never a pinned id and
-// never an unserved row: the Served gate applies at every step.
+// live meter (prices/exempt), else the gateway routing default
+// (modelcat.GatewayDefaultModelID, pinned to GLM 5.3 Flash — upstream
+// moved its own picker default to MiMo, carried as DefaultModelID data,
+// but the gateway keeps serving GLM until the owner decides otherwise),
+// else the first SERVED row in catalog order. Never an unserved row:
+// the Served gate applies at every step.
 //
 // Callers pass the admitting token's live Freebucks meter (nil prices =
 // no live meter yet: every static unmetered served row is a candidate).
@@ -46,8 +49,8 @@ func DefaultFallbackModelFor(prices map[string]float64, exempt bool) string {
 	if m, _ := modelcat.AutoUnmeteredTouchModel(prices, exempt); m != "" {
 		return m
 	}
-	if modelcat.IsServed(modelcat.DefaultModelID) {
-		return modelcat.DefaultModelID
+	if modelcat.IsServed(modelcat.GatewayDefaultModelID) {
+		return modelcat.GatewayDefaultModelID
 	}
 	if ids := modelcat.ServedIDs(); len(ids) > 0 {
 		return ids[0]

@@ -3,13 +3,12 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"strings"
-
 	"freebuff-proxy/backend/internal/modelcat"
 	"freebuff-proxy/backend/internal/pool"
 	"freebuff-proxy/backend/internal/registry"
 	"freebuff-proxy/backend/internal/upstream"
+	"net/http"
+	"strings"
 )
 
 // ModelUnavailableMessage formats the rejection error message for
@@ -73,12 +72,14 @@ func (s *Server) servedModelCount() int {
 
 // probeModel returns a default model for smoke-test paths: the cheapest
 // served 0-Freebucks row in the registry (the model every account gets)
-// when present, else the catalog default (modelcat.DefaultModelID, the
-// picker lead the upstream CLI resolves a blank pick to), else the first
-// SERVED row in catalog order. Never alphabetical models[0] alone: that
-// would pick anthropic/claude-fable-5.1, a capacity-gated offer model that
-// makes smoke tests fail on most accounts. The served gating means probes
-// never target an id the gateway itself would refuse.
+// when present, else the gateway routing default
+// (modelcat.GatewayDefaultModelID, pinned to GLM 5.3 Flash — upstream moved
+// its own picker default to MiMo, carried as DefaultModelID data, but the
+// gateway keeps serving GLM until the owner decides otherwise), else the
+// first SERVED row in catalog order. Never alphabetical models[0] alone:
+// that would pick anthropic/claude-fable-5.1, a capacity-gated offer model
+// that makes smoke tests fail on most accounts. The served gating means
+// probes never target an id the gateway itself would refuse.
 func probeModel(reg *registry.Registry) string {
 	models := reg.Models()
 	if len(models) == 0 {
@@ -88,7 +89,7 @@ func probeModel(reg *registry.Registry) string {
 		return m
 	}
 	for _, id := range models {
-		if id == modelcat.DefaultModelID && modelcat.IsServed(id) {
+		if id == modelcat.GatewayDefaultModelID && modelcat.IsServed(id) {
 			return id
 		}
 	}
@@ -418,7 +419,8 @@ func currentAccessTier(snaps []pool.TokenSnapshot) string {
 // isModelAllowedForTier reports whether id can be served under tier.
 // On limited tier, only the limited catalog (modelcat limited-tier set:
 // GLM 5.3 Flash, DeepSeek V4 Flash, MiMo 2.5, Solar Mini 4 / Pro 4 where
-// entitled) can be admitted; everything else is refused or coerced.
+// entitled, Space Bunny Alpha since vendor 8d42f6d52) can be admitted;
+// everything else is refused or coerced.
 func isModelAllowedForTier(id, tier string, snaps []pool.TokenSnapshot) bool {
 	if tier != "limited" {
 		return true
