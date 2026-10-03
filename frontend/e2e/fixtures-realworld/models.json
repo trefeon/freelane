@@ -42,7 +42,7 @@
       "quota": "10 Freebucks/hr",
       "served": true,
       "tagline": "1M context",
-      "tiers": ["full"],
+      "tiers": ["limited", "full"],
       "withdrawn": false
     },
     {
@@ -158,7 +158,7 @@
       "pool": "unlimited",
       "price": 0,
       "quota": "",
-      "replacement": "z-ai/glm-5.3-flash",
+      "replacement": "mimo/mimo-v2.5",
       "served": false,
       "withdrawn": true
     },
@@ -170,7 +170,7 @@
       "pool": "unlimited",
       "price": 0,
       "quota": "",
-      "replacement": "z-ai/glm-5.3-flash",
+      "replacement": "mimo/mimo-v2.5",
       "served": false,
       "withdrawn": true
     },
@@ -182,7 +182,7 @@
       "pool": "unlimited",
       "price": 0,
       "quota": "",
-      "replacement": "z-ai/glm-5.3-flash",
+      "replacement": "mimo/mimo-v2.5",
       "served": false,
       "withdrawn": true
     },
@@ -240,7 +240,7 @@
       "price": 0,
       "price_label": "Referral grant",
       "quota": "referral +1/day",
-      "replacement": "z-ai/glm-5.3-flash",
+      "replacement": "mimo/mimo-v2.5",
       "served": false,
       "tagline": "Referral reward",
       "withdrawn": true

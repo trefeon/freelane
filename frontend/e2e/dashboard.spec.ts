@@ -1796,7 +1796,7 @@ test.describe("dashboard hermetic mocks", () => {
     const want: Array<[string, string[], string]> = [
       ["openai/gpt-6-luna", ["full", "paid plan"], "served"],
       ["upstage/solar-mini4", ["limited", "full"], "served"],
-      ["stealth/space-bunny-alpha", ["full"], "served"],
+      ["stealth/space-bunny-alpha", ["limited", "full"], "served"],
       ["z-ai/glm-5.3-flash", ["limited", "full", "paid plan"], "served"],
       [
         "deepseek/deepseek-v4-flash",
