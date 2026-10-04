@@ -895,6 +895,8 @@
       degraded={$settingsDegraded}
       tokenCount={data?.token_count ?? (data?.tokens ?? []).length}
       tokens={data?.tokens ?? []}
+      pins={data?.pins ?? []}
+      pinsError={data?.pins_error ?? ""}
     />
     <TrafficSettings
       cardTitle="Pool Controls"

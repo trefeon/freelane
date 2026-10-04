@@ -117,6 +117,10 @@ func (s *Server) adminHandler(r dashboard.AdminRoute) http.Handler {
 		return s.dash.APIHandler("ads/summary")
 	case "GET /admin/api/ads/legs":
 		return s.dash.APIHandler("ads/legs")
+	case "GET /admin/api/pool/next-account":
+		return http.HandlerFunc(s.dash.APINextAccount)
+	case "GET /admin/api/config/defaults":
+		return http.HandlerFunc(s.dash.APIConfigDefaults)
 	case "GET /admin", "GET /admin/", "GET /admin/tokens", "GET /admin/models", "GET /admin/traces",
 		"GET /admin/setup", "GET /admin/config", "GET /admin/logs", "GET /admin/metrics":
 		// SPA shell routes: the gateway serves the Svelte app directly.

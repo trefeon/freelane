@@ -29,6 +29,7 @@
     parseLogFields,
   } from "../utils/format.js";
   import { isExhausted, resetTimeFor } from "../utils/tokenStatus.js";
+  import { rowKey } from "../utils/rowKey.js";
   let data = $state(null);
   let loading = $state(true);
   let error = $state("");
@@ -73,13 +74,8 @@
   let staticPart = null;
   let staticTokensByKey = {};
 
-  // Stable row identity (same contract as stores/tokens.js): the backend
-  // pointer index moves on swap/reorder, so the merge keys on account_id
-  // (email fallback, index last resort) — never a bare index.
-  function rowKey(t, fallback) {
-    if (t === null || typeof t !== "object") return fallback;
-    return (t.account_id || t.email || t.index) ?? fallback;
-  }
+  // Stable row identity: ../utils/rowKey.js (LB-8, shared with
+  // stores/tokens.js) — see the import at the top of this script.
   function pick(obj, keys) {
     const out = {};
     for (const k of keys) if (k in obj) out[k] = obj[k];

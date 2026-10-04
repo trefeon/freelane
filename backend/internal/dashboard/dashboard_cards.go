@@ -450,6 +450,12 @@ type tokensData struct {
 	// the window math lives in one DST-safe place (pool.MaturityWindow).
 	MaturityWindowStart string `json:"maturity_window_start,omitempty"`
 	MaturityWindowEnd   string `json:"maturity_window_end,omitempty"`
+	// Pins/PinsError are the canonical PIN_MODEL view (contract sweep):
+	// server-parsed entries in canonical order plus the parse error (""
+	// when clean). The SPA renders this list instead of re-parsing the
+	// raw PIN_MODEL literal.
+	Pins      []PinEntry `json:"pins,omitempty"`
+	PinsError string     `json:"pins_error,omitempty"`
 }
 
 // tokenSessionQuota is the per-token session + quota block, identical on the
@@ -521,6 +527,7 @@ func (d *Dashboard) tokensData() tokensData {
 		SlotsPerAccount:  cfg.SlotsPerAccount,
 		MaxSpillAccounts: cfg.MaxSpillAccounts,
 	}
+	td.Pins, td.PinsError = d.CanonicalPins()
 	if d.pool != nil {
 		wStart, wEnd := d.pool.MaturityWindow()
 		if !wStart.IsZero() && !wEnd.IsZero() {
@@ -672,16 +679,19 @@ type tokenLiveDetail struct {
 
 // tokensLiveData is the hot-poll subset of tokensData: live numbers only.
 type tokensLiveData struct {
-	TokenCount      int               `json:"token_count"`
-	Tokens          []tokenLiveDetail `json:"tokens"`
-	HasTokens       bool              `json:"has_tokens"`
-	MaturityEnabled bool              `json:"maturity_enabled"`
-	// Queue posture, mirroring tokensData: the live poll must not drop the
-	// knobs the console labels the queue with.
-	QueueWait        string `json:"queue_wait"`
-	QueueDepth       int    `json:"queue_depth"`
-	SlotsPerAccount  int    `json:"slots_per_account"`
-	MaxSpillAccounts int    `json:"max_spill_accounts"`
+	TokenCount       int               `json:"token_count"`
+	Tokens           []tokenLiveDetail `json:"tokens"`
+	HasTokens        bool              `json:"has_tokens"`
+	MaturityEnabled  bool              `json:"maturity_enabled"`
+	QueueWait        string            `json:"queue_wait"`
+	QueueDepth       int               `json:"queue_depth"`
+	SlotsPerAccount  int               `json:"slots_per_account"`
+	MaxSpillAccounts int               `json:"max_spill_accounts"`
+	// Pins/PinsError mirror tokensData: the canonical PIN_MODEL view
+	// rides the hot poll so a drawer pin/unpin converges without a full
+	// refetch.
+	Pins      []PinEntry `json:"pins,omitempty"`
+	PinsError string     `json:"pins_error,omitempty"`
 }
 
 // tokensLiveData builds the 10s hot-poll payload directly from pool
@@ -698,6 +708,7 @@ func (d *Dashboard) tokensLiveData() tokensLiveData {
 		SlotsPerAccount:  cfg.SlotsPerAccount,
 		MaxSpillAccounts: cfg.MaxSpillAccounts,
 	}
+	live.Pins, live.PinsError = d.CanonicalPins()
 	for _, t := range d.pool.Snapshot() {
 		live.Tokens = append(live.Tokens, tokenLiveDetail{
 			tokenLiveCard:     liveCardFromSnapshot(t),

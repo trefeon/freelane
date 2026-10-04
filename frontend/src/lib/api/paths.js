@@ -18,6 +18,8 @@ export const adminApi = {
   models: "/admin/api/models",
   config: "/admin/api/config",
   configMeta: "/admin/api/config/meta",
+  configDefaults: "/admin/api/config/defaults",
+  nextAccount: "/admin/api/pool/next-account",
   settings: "/admin/api/settings",
   settingsSave: "/admin/api/settings",
   settingsDelete: (key) => `/admin/api/settings/${key}`,

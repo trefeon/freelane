@@ -107,6 +107,20 @@
         ],
         "type": "object"
       },
+      "ConfigDefaultsResponse": {
+        "properties": {
+          "defaults": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "defaults"
+        ],
+        "type": "object"
+      },
       "ConfigSaveResponse": {
         "properties": {
           "message": {
@@ -217,6 +231,35 @@
       "LogoutResponse": {
         "properties": {
           "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "NextAccountResponse": {
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "pinned_model": {
+            "type": "string"
+          },
+          "warm": {
             "type": "boolean"
           }
         },
@@ -2341,6 +2384,27 @@
           "mode": {
             "type": "string"
           },
+          "pins": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "model"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pins_error": {
+            "type": "string"
+          },
           "queue_depth": {
             "type": "integer"
           },
@@ -3594,6 +3658,32 @@
         ]
       }
     },
+    "/admin/api/config/defaults": {
+      "get": {
+        "operationId": "getConfigDefaults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDefaultsResponse"
+                }
+              }
+            },
+            "description": "Catalog key defaults plus queue loader fallbacks (the single GET defaults source)"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Catalog key defaults plus queue loader fallbacks (the single GET defaults source)",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/admin/api/config/meta": {
       "get": {
         "operationId": "getConfigMeta",
@@ -4157,6 +4247,43 @@
         "summary": "Upsert one per-page UI snapshot (data must be a JSON object)",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/admin/api/pool/next-account": {
+      "get": {
+        "operationId": "getNextAccount",
+        "parameters": [
+          {
+            "description": "Model id (empty = any-model: unanimous pins resolve, split pins name no lane)",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextAccountResponse"
+                }
+              }
+            },
+            "description": "Head-of-walk lane hint for a model (read-only spill-order eligibility; ok=false names no lane)"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Head-of-walk lane hint for a model (read-only spill-order eligibility; ok=false names no lane)",
+        "tags": [
+          "views"
         ]
       }
     },

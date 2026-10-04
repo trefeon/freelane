@@ -26,6 +26,8 @@
  * so moving the slider never flips the badge to Custom.
  */
 
+import { getQueueDefaults } from "./queueDefaults.js";
+
 /** The five final Ordered Queue-Spill knobs the badge classifies over. */
 export const STRATEGY_OWNED_KEYS = [
   "SLOTS_PER_ACCOUNT",
@@ -35,10 +37,10 @@ export const STRATEGY_OWNED_KEYS = [
   "MAX_SPILL_ACCOUNTS",
 ];
 
-// All three presets carry the shipped slot cap (SLOTS_PER_ACCOUNT_DEFAULT
-// below): they differ in queue posture, not in concurrency. The badge and
-// pool-ceiling e2e tests pin that agreement, so a default bump that misses a
-// preset fails CI instead of reading Custom on a stock install.
+// All three presets carry the shipped slot cap ("3"): they differ in queue
+// posture, not in concurrency. The badge and pool-ceiling e2e tests pin that
+// agreement, so a default bump that misses a preset fails CI instead of
+// reading Custom on a stock install.
 /** Exact values the MASQ preset writes (60s deferred scale-out). */
 export const STRATEGY_MASQ = {
   SLOTS_PER_ACCOUNT: "3",
@@ -62,30 +64,12 @@ export const STRATEGY_BALANCE = {
   QUEUE_DEPTH: "16",
   MAX_SPILL_ACCOUNTS: "0",
 };
-
-/**
- * Balance threshold slider bounds (seconds). The preset's own threshold
- * lives in STRATEGY_BALANCE.QUEUE_WAIT; the slider just has to admit it.
- */
-export const BALANCE_THRESHOLD_MIN_SECS = 5;
-export const BALANCE_THRESHOLD_MAX_SECS = 300;
-
-/**
- * Loader fallbacks for the queue keys, mirrored from
- * backend/internal/config/config_load.go so the badge classifies on the
- * values the gateway actually runs with:
- * - QUEUE_WAIT is zero-tolerant: blank or non-positive → 30s.
- * - QUEUE_DEPTH defaults to 16 when absent or unparseable (0 is a real
- *   value: fail over at once, no queueing).
- * - SLOTS_PER_ACCOUNT defaults to 3 when absent or unparseable, floors
- *   negative values to 0 (0 is a real value: unlimited, no slot gating).
- * - MAX_SPILL_ACCOUNTS defaults to 0 when absent or unparseable (0 is a
- *   real value: unbounded, the full index chain).
- */
-export const QUEUE_WAIT_DEFAULT_SECS = 30;
-export const QUEUE_DEPTH_DEFAULT = 16;
-export const SLOTS_PER_ACCOUNT_DEFAULT = 3;
-export const MAX_SPILL_ACCOUNTS_DEFAULT = 0;
+// Queue numbers (loader fallbacks, Balance slider bounds) come from the
+// gateway (GET /admin/api/config/defaults via ./queueDefaults.js) — Go owns
+// the values. The StrategyPresetCard loads them on mount; these pure
+// functions take effect through the optional `defs` parameter (server values
+// once loaded, identical boot fallback before/offline so old gateways and
+// unit tests classify exactly as before).
 
 /**
  * Parse a Go duration (or a bare number = seconds) to seconds.
@@ -139,68 +123,75 @@ export function parseWaitSecs(raw) {
 
 /**
  * QUEUE_WAIT in seconds as the loader would resolve it: blank, unparseable,
- * or non-positive values fall back to the 30s default.
+ * or non-positive values fall back to the gateway default.
  */
-export function queueWaitSecs(raw) {
+export function queueWaitSecs(raw, defs = getQueueDefaults()) {
   const secs = parseWaitSecs(raw);
-  if (!Number.isFinite(secs) || secs <= 0) return QUEUE_WAIT_DEFAULT_SECS;
+  if (!Number.isFinite(secs) || secs <= 0) return defs.queue_wait_secs;
   return secs;
 }
 
 /**
  * QUEUE_DEPTH as the loader would resolve it: blank or unparseable values
- * fall back to 16. 0 is returned as-is (a real posture: fail over at once).
+ * fall back to the gateway default. 0 is returned as-is (a real posture:
+ * fail over at once).
  */
-export function queueDepth(raw) {
+export function queueDepth(raw, defs = getQueueDefaults()) {
   const v = String(raw ?? "").trim();
-  if (v === "") return QUEUE_DEPTH_DEFAULT;
+  if (v === "") return defs.queue_depth;
   const n = Number(v);
-  return Number.isFinite(n) ? n : QUEUE_DEPTH_DEFAULT;
+  return Number.isFinite(n) ? n : defs.queue_depth;
 }
 
 /**
  * SLOTS_PER_ACCOUNT as the loader would resolve it: blank or unparseable
- * values fall back to 3, negatives floor to 0 (unlimited, no slot gating).
+ * values fall back to the gateway default, negatives floor to 0 (unlimited,
+ * no slot gating).
  */
-export function slotsPerAccount(raw) {
+export function slotsPerAccount(raw, defs = getQueueDefaults()) {
   const v = String(raw ?? "").trim();
-  if (v === "") return SLOTS_PER_ACCOUNT_DEFAULT;
+  if (v === "") return defs.slots_per_account;
   const n = Number(v);
-  if (!Number.isFinite(n)) return SLOTS_PER_ACCOUNT_DEFAULT;
+  if (!Number.isFinite(n)) return defs.slots_per_account;
   return n < 0 ? 0 : n;
 }
 
 /**
  * MAX_SPILL_ACCOUNTS as the loader would resolve it: blank or unparseable
- * values fall back to 0 (unbounded, the full index chain).
+ * values fall back to the gateway default (unbounded, the full index chain).
  */
-export function maxSpillAccounts(raw) {
+export function maxSpillAccounts(raw, defs = getQueueDefaults()) {
   const v = String(raw ?? "").trim();
-  if (v === "") return MAX_SPILL_ACCOUNTS_DEFAULT;
+  if (v === "") return defs.max_spill_accounts;
   const n = Number(v);
-  if (!Number.isFinite(n) || n < 0) return MAX_SPILL_ACCOUNTS_DEFAULT;
+  if (!Number.isFinite(n) || n < 0) return defs.max_spill_accounts;
   return n;
 }
 
 /**
  * Detect the strategy badge from the owned values (raw form strings).
- * Missing keys and values the loader would not keep fall back to the same
- * defaults the gateway runs with: 3 slots, 30s wait, depth 16, unbounded
- * spill. PIN_MODEL never participates: pins are per-account routing owned
- * by the token drawer, not queue posture.
+ * Missing keys and values the loader would not keep fall back to the
+ * gateway defaults (`defs`, owned by Go). PIN_MODEL never participates:
+ * pins are per-account routing owned by the token drawer, not queue
+ * posture.
  *
  * @param {Record<string, string>} values
  * @returns {"masq" | "drain" | "balance" | "custom"}
  */
-export function detectStrategy(values = {}) {
-  const slots = slotsPerAccount(values.SLOTS_PER_ACCOUNT);
-  const spill = maxSpillAccounts(values.MAX_SPILL_ACCOUNTS);
-  const depth = queueDepth(values.QUEUE_DEPTH);
-  const waitSecs = queueWaitSecs(values.QUEUE_WAIT);
+export function detectStrategy(values = {}, defs = getQueueDefaults()) {
+  const slots = slotsPerAccount(values.SLOTS_PER_ACCOUNT, defs);
+  const spill = maxSpillAccounts(values.MAX_SPILL_ACCOUNTS, defs);
+  const depth = queueDepth(values.QUEUE_DEPTH, defs);
+  // Unparseable QUEUE_WAIT folds to the loader fallback via queueWaitSecs()
+  // below: the gateway never runs a value the loader would not keep, so the
+  // badge reports the effective posture (Balance), not Custom. Typo
+  // visibility belongs at settings write-time validation, not the badge
+  // (e2e dashboard.spec.ts:1107 pins this contract).
   const waitRaw = String(values.QUEUE_WAIT ?? "").trim();
+  const waitSecs = queueWaitSecs(values.QUEUE_WAIT, defs);
   if (
-    slots === SLOTS_PER_ACCOUNT_DEFAULT &&
-    spill === 0 &&
+    slots === defs.slots_per_account &&
+    spill === defs.max_spill_accounts &&
     depth === 32 &&
     (waitRaw === "60s" ||
       waitRaw === "1m" ||
@@ -210,19 +201,19 @@ export function detectStrategy(values = {}) {
     return "masq";
   }
   if (
-    slots === SLOTS_PER_ACCOUNT_DEFAULT &&
-    spill === 0 &&
+    slots === defs.slots_per_account &&
+    spill === defs.max_spill_accounts &&
     depth === 1024 &&
     waitSecs === 300
   ) {
     return "drain";
   }
   if (
-    slots === SLOTS_PER_ACCOUNT_DEFAULT &&
-    spill === 0 &&
+    slots === defs.slots_per_account &&
+    spill === defs.max_spill_accounts &&
     depth === 16 &&
-    waitSecs >= BALANCE_THRESHOLD_MIN_SECS &&
-    waitSecs <= BALANCE_THRESHOLD_MAX_SECS
+    waitSecs >= defs.balance_min_secs &&
+    waitSecs <= defs.balance_max_secs
   ) {
     return "balance";
   }
@@ -231,103 +222,19 @@ export function detectStrategy(values = {}) {
 
 /**
  * Clamp a QUEUE_WAIT value to the Balance slider range (seconds).
- * Values the loader would not keep fall back to the same 30s default, so
+ * Values the loader would not keep fall back to the gateway default, so
  * the slider never shows a threshold the gateway is not running.
  */
-export function thresholdSecs(raw) {
+export function thresholdSecs(raw, defs = getQueueDefaults()) {
   return Math.min(
-    BALANCE_THRESHOLD_MAX_SECS,
-    Math.max(BALANCE_THRESHOLD_MIN_SECS, Math.round(queueWaitSecs(raw))),
+    defs.balance_max_secs,
+    Math.max(defs.balance_min_secs, Math.round(queueWaitSecs(raw, defs))),
   );
 }
-/**
- * Parse the PIN_MODEL account map ("acct_01:model", legacy "0:model",
- * backend config/pin_model.go) into a key→model record for display.
- * Malformed parts are skipped, never thrown: the overlay rejects bad
- * writes, this only reads.
- *
- * @param {unknown} raw - serialized PIN_MODEL form value
- * @returns {Record<string, string>}
- */
-export function parsePinEntries(raw) {
-  const pins = {};
-  for (const part of String(raw ?? "").split(/;|\r?\n/)) {
-    const i = part.indexOf(":");
-    if (i < 0) continue;
-    const key = part.slice(0, i).trim();
-    const model = part.slice(i + 1).trim();
-    if (key && model) pins[key] = model;
-  }
-  return pins;
-}
-
-/**
- * Distinct pinned models in first-seen slot order. Empty when nothing is
- * pinned (every lane serves any model).
- *
- * @param {unknown} raw - serialized PIN_MODEL form value
- * @returns {string[]}
- */
-export function distinctPinModels(raw) {
-  const seen = [];
-  for (const model of Object.values(parsePinEntries(raw))) {
-    if (!seen.includes(model)) seen.push(model);
-  }
-  return seen;
-}
-
-/**
- * Predict the next account from the tokens snapshot: the first lane in
- * roster order eligible for selectedModel, mirroring the gateway spill
- * order (backend/internal/pool/spill_order.go) through the fields the
- * token card actually carries (dashboard_cards.go tokenCard):
- * locked, quarantined (the pool's terminal marker, now a real card field),
- * ban_type / session_status (a banned status still stands in for older
- * servers), cooldown_active (the drawer parkedNote
- * pattern), and pinned_model. Session warmth (active status) is reported
- * on the pick, never reordered: the walk is strictly positional.
- *
- * Never guesses: null unless exactly one lane can be named — selectedModel
- * null/undefined (pins disagree, the next model is unknown), no rows with
- * a numeric index, or no eligible lane all return null so the caller
- * renders the rule text without a name. Freebucks caps are invisible on
- * the card and are not considered.
- *
- * @param {unknown} tokens - dashboard tokenCard rows
- * @param {string|null|undefined} selectedModel - model to predict for;
- *   "" = any-model (skip pinned lanes: they are reserved for their model);
- *   null/undefined = ambiguous, always null
- * @returns {{index:number,email:string,warm:boolean,pinnedModel:string}|null}
- */
-export function predictNextAccount(tokens, selectedModel) {
-  if (
-    !Array.isArray(tokens) ||
-    selectedModel === null ||
-    selectedModel === undefined
-  ) {
-    return null;
-  }
-  const rows = tokens.filter(
-    (t) => t !== null && typeof t === "object" && Number.isFinite(t.index),
-  );
-  if (rows.length === 0) return null;
-  const ordered = [...rows].sort((a, b) => a.index - b.index);
-  for (const t of ordered) {
-    if (t.locked) continue;
-    if (t.quarantined) continue;
-    if (t.ban_type) continue;
-    const status = t.session_status ?? "";
-    if (status === "banned" || status === "quarantined") continue;
-    if (t.cooldown_active) continue;
-    const pin = t.pinned_model ?? "";
-    if (selectedModel !== "" && pin !== "" && pin !== selectedModel) continue;
-    if (selectedModel === "" && pin !== "") continue;
-    return {
-      index: t.index,
-      email: typeof t.email === "string" ? t.email : "",
-      warm: status === "active",
-      pinnedModel: pin,
-    };
-  }
-  return null;
-}
+// NOTE: parsePinEntries / distinctPinModels / predictNextAccount were
+// deleted here (contract sweep). The PIN list is canonicalized backend-side
+// (pins/pins_error on the tokens payloads, config.ParsePinModel owns the
+// parse) and the next-account hint is served by GET
+// /admin/api/pool/next-account — the StrategyPresetCard renders both instead
+// of re-parsing the raw literal or reimplementing spill-order eligibility
+// minus the Freebucks caps the card cannot see.

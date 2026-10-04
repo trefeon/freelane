@@ -455,7 +455,11 @@
   {
     "method": "POST",
     "path": "/admin/tokens/test-all",
-    "auth": "sensitive"
+    "auth": "sensitive",
+    "js": {
+      "export": "adminActions",
+      "key": "testAll"
+    }
   },
   {
     "method": "POST",
@@ -527,6 +531,24 @@
     "js": {
       "export": "adminActions",
       "key": "restart"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/admin/api/pool/next-account",
+    "auth": "dashboard",
+    "js": {
+      "export": "adminApi",
+      "key": "nextAccount"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/admin/api/config/defaults",
+    "auth": "dashboard",
+    "js": {
+      "export": "adminApi",
+      "key": "configDefaults"
     }
   },
   {

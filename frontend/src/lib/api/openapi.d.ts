@@ -38,6 +38,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/admin/api/activity/rollup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Per-day/per-hour UTC request buckets with error counts (pre-aggregated GROUP BYs) */
+    get: operations["getActivityRollup"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/admin/api/activity/top": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** TopN models or token lanes by volume (capped, ties alphabetical) */
+    get: operations["getActivityTop"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/admin/api/ads/legs": {
     parameters: {
       query?: never;
@@ -115,6 +149,23 @@ export interface paths {
     };
     /** Effective config + live .env export (sensitive) */
     get: operations["getConfig"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/admin/api/config/defaults": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Catalog key defaults plus queue loader fallbacks (the single GET defaults source) */
+    get: operations["getConfigDefaults"];
     put?: never;
     post?: never;
     delete?: never;
@@ -338,6 +389,23 @@ export interface paths {
     get: operations["getPageState"];
     /** Upsert one per-page UI snapshot (data must be a JSON object) */
     put: operations["putPageState"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/admin/api/pool/next-account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Head-of-walk lane hint for a model (read-only spill-order eligibility; ok=false names no lane) */
+    get: operations["getNextAccount"];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -1079,6 +1147,11 @@ export interface components {
       message: string;
       ok: boolean;
     };
+    ConfigDefaultsResponse: {
+      defaults: {
+        [key: string]: string;
+      };
+    };
     ConfigSaveResponse: {
       message: string;
       ok: boolean;
@@ -1108,6 +1181,15 @@ export interface components {
     };
     LogoutResponse: {
       ok: boolean;
+    };
+    NextAccountResponse: {
+      account_id?: string;
+      email?: string;
+      index?: number;
+      model?: string;
+      ok: boolean;
+      pinned_model?: string;
+      warm?: boolean;
     };
     NoticesResponse: {
       count: number;
@@ -1252,6 +1334,29 @@ export interface components {
       has_update: boolean;
       latest_version: string;
       update_url: string;
+    };
+    activityRollupData: {
+      buckets: {
+        errors: number;
+        total: number;
+        ts: number;
+      }[];
+      enabled: boolean;
+      granularity: string;
+      since: number;
+      until: number;
+    };
+    activityTopData: {
+      dimension: string;
+      enabled: boolean;
+      limit: number;
+      rows: {
+        errors: number;
+        name: string;
+        total: number;
+      }[];
+      since: number;
+      until: number;
     };
     configData: {
       effective: {
@@ -1632,6 +1737,11 @@ export interface components {
       maturity_window_start?: string;
       max_spill_accounts: number;
       mode: string;
+      pins?: {
+        key: string;
+        model: string;
+      }[];
+      pins_error?: string;
       queue_depth: number;
       queue_wait: string;
       slots_per_account: number;
@@ -1927,6 +2037,62 @@ export interface operations {
       };
     };
   };
+  getActivityRollup: {
+    parameters: {
+      query?: {
+        /** @description Unix-millis lower bound (default 0, clamped to 168h) */
+        since?: string;
+        /** @description Unix-millis upper bound (default now) */
+        until?: string;
+        /** @description day (default) | hour */
+        granularity?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Per-day/per-hour UTC request buckets with error counts (pre-aggregated GROUP BYs) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["activityRollupData"];
+        };
+      };
+    };
+  };
+  getActivityTop: {
+    parameters: {
+      query?: {
+        /** @description Unix-millis lower bound (default 0, clamped to 168h) */
+        since?: string;
+        /** @description Unix-millis upper bound (default now) */
+        until?: string;
+        /** @description model (default) | token */
+        dimension?: string;
+        /** @description Max rows (default 10, clamped to 100) */
+        limit?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description TopN models or token lanes by volume (capped, ties alphabetical) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["activityTopData"];
+        };
+      };
+    };
+  };
   getAdsLegs: {
     parameters: {
       query?: {
@@ -2030,6 +2196,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["configData"];
+        };
+      };
+    };
+  };
+  getConfigDefaults: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Catalog key defaults plus queue loader fallbacks (the single GET defaults source) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigDefaultsResponse"];
         };
       };
     };
@@ -2360,6 +2546,29 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ResultEnvelope"];
+        };
+      };
+    };
+  };
+  getNextAccount: {
+    parameters: {
+      query?: {
+        /** @description Model id (empty = any-model: unanimous pins resolve, split pins name no lane) */
+        model?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Head-of-walk lane hint for a model (read-only spill-order eligibility; ok=false names no lane) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NextAccountResponse"];
         };
       };
     };

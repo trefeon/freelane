@@ -29,6 +29,7 @@
     offPeakCopy,
   } from "../utils/freebucks.js";
   import { localeRegionCode, viewerTimeZone } from "../utils/format.js";
+  import { rowKey } from "../utils/rowKey.js";
   import { streakBadgeFor } from "../utils/tokenStatus.js";
 
   let data = $state(null);
@@ -355,7 +356,7 @@
     class="grid grid-cols-1 lg:grid-cols-2 gap-2.5"
     aria-label={$tr("Accounts")}
   >
-    {#each data.tokens as token, ti ((token.account_id || token.email || token.index) ?? ti)}
+    {#each data.tokens as token, ti (rowKey(token, ti))}
       {@const idx = token.index ?? ti}
       {@const fb = freebucksDisplayModel(token, now)}
       {@const monthly = monthlyWin(token)}

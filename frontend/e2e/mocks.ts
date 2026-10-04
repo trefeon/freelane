@@ -73,7 +73,7 @@ export type MockOptions = {
 };
 
 export type MockOverrides = Partial<
-  Record<keyof Fixtures | "configWithApiKeys", unknown>
+  Record<keyof Fixtures | "configWithApiKeys" | "nextAccount", unknown>
 >;
 
 /**
@@ -111,6 +111,43 @@ export async function mockDashboard(
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(pick("tokens")),
+    });
+  });
+
+  // Pool next-account hint (contract sweep): the Strategy card fetches
+  // GET /admin/api/pool/next-account?model= for the head-of-walk lane.
+  // Specs serve the answer via the `nextAccount` override; absent means
+  // ok:false (no lane named) so the card renders the rule text.
+  await page.route("**/admin/api/pool/next-account*", async (route) => {
+    const url = new URL(route.request().url());
+    const hint = (overrides as Record<string, unknown>)["nextAccount"];
+    const body =
+      hint && typeof hint === "object"
+        ? { ok: true, ...hint, model: url.searchParams.get("model") ?? "" }
+        : { ok: false, model: url.searchParams.get("model") ?? "" };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+
+  // Config defaults (contract sweep): gateway-owned queue numbers.
+  await page.route("**/admin/api/config/defaults", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        defaults: {},
+        queue: {
+          queue_wait_secs: 30,
+          queue_depth: 16,
+          slots_per_account: 3,
+          max_spill_accounts: 0,
+          balance_min_secs: 5,
+          balance_max_secs: 300,
+        },
+      }),
     });
   });
 

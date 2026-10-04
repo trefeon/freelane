@@ -1,6 +1,7 @@
 import { fetchAPI } from "../api/client.js";
 import { adminApi } from "../api/paths.js";
 import { useEventStream } from "../utils/events.js";
+import { rowKey } from "../utils/rowKey.js";
 import { createQueryStore } from "./query.js";
 
 // Shared tokens snapshot (issue #292). Tokens.svelte, QuotaTracker.svelte and
@@ -55,15 +56,8 @@ const STATIC_TOKEN_KEYS = [
 ];
 let staticTop = null;
 let staticTokensByKey = {};
-
-// Stable row identity: the backend pointer index moves on swap/reorder, so
-// the merge keys on account_id (email fallback, index last resort) — never
-// a bare index — or a swap mismerges one account's static fields onto
-// another's live row.
-function rowKey(t, fallback) {
-  if (t === null || typeof t !== "object") return fallback;
-  return (t.account_id || t.email || t.index) ?? fallback;
-}
+// Stable row identity: ../utils/rowKey.js (LB-8) — account_id, email
+// fallback, index last resort, "" never a key.
 function pick(obj, keys) {
   const out = {};
   for (const k of keys) if (k in obj) out[k] = obj[k];

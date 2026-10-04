@@ -10,11 +10,12 @@ import type {
 import { tokenRow, tokensPayload } from "./mock-data.js";
 
 // Strategy transparency (probe-once lane): the Pool Strategy card explains
-// itself — "How this runs" derives the live decision chain from the five
-// owned keys, "Next account" predicts the head of the spill walk from the
-// tokens snapshot and never guesses. One factory builds the fake backend
-// (mock-data.ts), one route layer serves it (mocks.ts). Web-first
-// assertions only: role/testid locators, no sleeps.
+// itself — "How this runs" derives the live decision chain from the four
+// owned keys through the gateway-owned queue defaults, "Next account" is the
+// server-computed head-of-walk hint (GET /admin/api/pool/next-account) over
+// the canonical pin list (pins on the tokens payload) and never guesses.
+// One factory builds the fake backend (mock-data.ts), one route layer serves
+// it (mocks.ts). Web-first assertions only: role/testid locators, no sleeps.
 async function gotoStrategy(
   page: Page,
   fixtures: Fixtures,
@@ -64,18 +65,25 @@ test.describe("strategy transparency (mock backend)", () => {
     }
   });
 
-  test("next account names the first healthy lane", async ({ page }) => {
+  test("next account renders the server hint lane", async ({ page }) => {
     const f = loadFixtures();
-    await gotoStrategy(page, f);
+    await gotoStrategy(page, f, {
+      nextAccount: {
+        index: 0,
+        email: "dev@example.com",
+        warm: true,
+        pinned_model: "",
+      },
+    });
     const next = page.getByTestId("strategy-next-account");
     await expect(next).toBeVisible();
-    // Fixture lane #1 is active with no cooldown, lock, ban, or pin.
+    // The gateway names lane #1 warm; the card renders it verbatim.
     await expect(next).toContainText(
       "Account #1 (dev@example.com) — warm, live session.",
     );
   });
 
-  test("next account skips parked lanes", async ({ page }) => {
+  test("next account renders a cold hinted lane", async ({ page }) => {
     const f = loadFixtures();
     const rows = [
       tokenRow(0, { locked: true }),
@@ -85,7 +93,10 @@ test.describe("strategy transparency (mock backend)", () => {
       }),
       tokenRow(2, { session_status: "active" }),
     ];
-    await gotoStrategy(page, f, { tokens: tokensPayload(rows) });
+    await gotoStrategy(page, f, {
+      tokens: tokensPayload(rows),
+      nextAccount: { index: 2, email: "acct2@example.com", warm: true },
+    });
     const next = page.getByTestId("strategy-next-account");
     await expect(next).toContainText("Account #3");
     await expect(next).toContainText("warm, live session");
@@ -97,21 +108,42 @@ test.describe("strategy transparency (mock backend)", () => {
       tokenRow(0, { locked: true }),
       tokenRow(1, { ban_type: "hard" }),
     ];
+    // No nextAccount override: the gateway answers ok:false and the card
+    // renders the rule text without a name.
     await gotoStrategy(page, f, { tokens: tokensPayload(parked) });
     const nextParked = page.getByTestId("strategy-next-account");
     await expect(nextParked).toContainText("Every lane is parked");
     await expect(nextParked).not.toContainText("Account #");
   });
 
-  test("unanimous pin predicts its lane", async ({ page }) => {
+  test("unanimous pin renders its hinted lane", async ({ page }) => {
     const f = loadFixtures();
     const rows = [
       tokenRow(0, { pinned_model: "deepseek/deepseek-v4-flash" }),
       tokenRow(1),
     ];
-    await gotoStrategy(page, f, { tokens: tokensPayload(rows) }, [
-      { key: "PIN_MODEL", value: "0:deepseek/deepseek-v4-flash", source: "db" },
-    ]);
+    await gotoStrategy(
+      page,
+      f,
+      {
+        tokens: tokensPayload(rows, {
+          pins: [{ key: "0", model: "deepseek/deepseek-v4-flash" }],
+        }),
+        nextAccount: {
+          index: 0,
+          email: "acct0@example.com",
+          warm: false,
+          pinned_model: "deepseek/deepseek-v4-flash",
+        },
+      },
+      [
+        {
+          key: "PIN_MODEL",
+          value: "0:deepseek/deepseek-v4-flash",
+          source: "db",
+        },
+      ],
+    );
     const next = page.getByTestId("strategy-next-account");
     await expect(next).toContainText("Account #1");
     await expect(next).toContainText(
@@ -125,13 +157,27 @@ test.describe("strategy transparency (mock backend)", () => {
       tokenRow(0, { pinned_model: "deepseek/deepseek-v4-flash" }),
       tokenRow(1, { pinned_model: "z-ai/glm-5.2" }),
     ];
-    await gotoStrategy(page, f, { tokens: tokensPayload(split) }, [
+    // Canonical pins disagree: the card probes no model (selectedModel
+    // null) and the gateway answers ok:false — no single lane is named.
+    await gotoStrategy(
+      page,
+      f,
       {
-        key: "PIN_MODEL",
-        value: "0:deepseek/deepseek-v4-flash;1:z-ai/glm-5.2",
-        source: "db",
+        tokens: tokensPayload(split, {
+          pins: [
+            { key: "0", model: "deepseek/deepseek-v4-flash" },
+            { key: "1", model: "z-ai/glm-5.2" },
+          ],
+        }),
       },
-    ]);
+      [
+        {
+          key: "PIN_MODEL",
+          value: "0:deepseek/deepseek-v4-flash;1:z-ai/glm-5.2",
+          source: "db",
+        },
+      ],
+    );
     const nextSplit = page.getByTestId("strategy-next-account");
     await expect(nextSplit).toContainText("no single lane is named");
     await expect(nextSplit).not.toContainText("Account #");

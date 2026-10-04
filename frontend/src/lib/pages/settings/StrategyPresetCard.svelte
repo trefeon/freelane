@@ -1,4 +1,5 @@
 <script>
+  import { onMount } from "svelte";
   import Button from "../../components/Button.svelte";
   import SettingsCard from "../../components/SettingsCard.svelte";
   import SettingsRow from "../../components/SettingsRow.svelte";
@@ -13,18 +14,18 @@
     STRATEGY_MASQ,
     STRATEGY_DRAIN,
     STRATEGY_BALANCE,
-    BALANCE_THRESHOLD_MIN_SECS,
-    BALANCE_THRESHOLD_MAX_SECS,
     detectStrategy,
     thresholdSecs,
     slotsPerAccount,
     queueWaitSecs,
     queueDepth,
     maxSpillAccounts,
-    parsePinEntries,
-    distinctPinModels,
-    predictNextAccount,
   } from "../../utils/poolStrategy.js";
+  import {
+    getQueueDefaults,
+    loadQueueDefaults,
+  } from "../../utils/queueDefaults.js";
+  import { fetchNextAccount } from "../../utils/nextAccount.js";
 
   /**
    * Pool Strategy preset card (top of Pool → Controls) — the single owner of
@@ -43,11 +44,12 @@
    * DurationPicker is the primary editor) and writes the same field, so no
    * key ever gets two writers.
    *
-   * "How this runs" derives the live decision chain from the five owned
-   * keys (poolStrategy loader mirrors: slotsPerAccount, queueWaitSecs,
-   * queueDepth, maxSpillAccounts, parsePinEntries); "Next account" predicts
-   * the head of the spill walk from the tokens snapshot
-   * (predictNextAccount) and never guesses — no name without lane data.
+   * "How this runs" derives the live decision chain from the four owned
+   * keys through the gateway-owned queue defaults (Go owns the values);
+   * "Next account" is the server-computed head-of-walk hint
+   * (GET /admin/api/pool/next-account) with the canonical pin list
+   * (pins/pins_error on the tokens payload) — never a client mirror,
+   * never a guess without lane data.
    *
    * @prop {Record<string, string>} formValues
    * @prop {(key: string, value: string) => void} onField
@@ -60,7 +62,10 @@
    * @prop {string} [rawText] - .env document, for the rows' "default" chips
    * @prop {number} [tokenCount=0] - pooled accounts (pool-ceiling line)
    * @prop {Array<object>} [tokens=[]] - dashboard tokenCard rows for the
-   *   next-account prediction (read-only; absent rows render rule text)
+   *   next-account fallback text (read-only; absent rows render rule text)
+   * @prop {Array<{key:string,model:string}>} [pins=[]] - canonical PIN_MODEL
+   *   entries from the tokens payload (Go owns the parse)
+   * @prop {string} [pinsError=""] - canonical parse error ("" when clean)
    * @prop {string} [query] - settings key-search text; hides the card on mismatch
    * @prop {(n: number) => void} [onMatchCount] - reports the visible-row count to the parent
    */
@@ -74,6 +79,8 @@
     rawText = "",
     tokenCount = 0,
     tokens = [],
+    pins = [],
+    pinsError = "",
     query = "",
     onMatchCount = null,
   } = $props();
@@ -116,16 +123,30 @@
   let waitRaw = $derived(formValues.QUEUE_WAIT ?? "30s");
   let depthRaw = $derived(formValues.QUEUE_DEPTH ?? "16");
 
+  // Gateway-owned queue numbers (GET /admin/api/config/defaults): loaded
+  // once on mount, boot fallback before (identical values, so old gateways
+  // classify exactly as before).
+  let qdefs = $state(null);
+  onMount(() => {
+    loadQueueDefaults().then((d) => {
+      qdefs = d;
+    });
+  });
+  let defs = $derived(qdefs ?? getQueueDefaults());
+
   let strategy = $derived(
-    detectStrategy({
-      SLOTS_PER_ACCOUNT: formValues.SLOTS_PER_ACCOUNT,
-      QUEUE_WAIT: formValues.QUEUE_WAIT,
-      QUEUE_DEPTH: formValues.QUEUE_DEPTH,
-      PIN_MODEL: formValues.PIN_MODEL,
-      MAX_SPILL_ACCOUNTS: formValues.MAX_SPILL_ACCOUNTS,
-    }),
+    detectStrategy(
+      {
+        SLOTS_PER_ACCOUNT: formValues.SLOTS_PER_ACCOUNT,
+        QUEUE_WAIT: formValues.QUEUE_WAIT,
+        QUEUE_DEPTH: formValues.QUEUE_DEPTH,
+        PIN_MODEL: formValues.PIN_MODEL,
+        MAX_SPILL_ACCOUNTS: formValues.MAX_SPILL_ACCOUNTS,
+      },
+      defs,
+    ),
   );
-  let sliderSecs = $derived(thresholdSecs(formValues.QUEUE_WAIT));
+  let sliderSecs = $derived(thresholdSecs(formValues.QUEUE_WAIT, defs));
 
   // Queue rows dim (never disable) while the per-account cap is unlimited
   // (0 = no slot gating) — nothing can park then, so the rows would do
@@ -152,21 +173,45 @@
   // account"), both derived from the five owned keys through the same
   // loader mirrors the badge classifies with — the block always names the
   // numbers the gateway actually runs with, never the preset file text.
-  let slotsCap = $derived(slotsPerAccount(formValues.SLOTS_PER_ACCOUNT));
-  let waitSecs = $derived(queueWaitSecs(formValues.QUEUE_WAIT));
-  let depthCap = $derived(queueDepth(formValues.QUEUE_DEPTH));
-  let spillCap = $derived(maxSpillAccounts(formValues.MAX_SPILL_ACCOUNTS));
-  let pinEntries = $derived(parsePinEntries(formValues.PIN_MODEL ?? ""));
-  // The model the prediction runs for: the single pinned model when the
-  // map is unanimous, "" for any-model when nothing is pinned, null when
-  // pins disagree — ambiguous, so the prediction names no lane (never
+  let slotsCap = $derived(slotsPerAccount(formValues.SLOTS_PER_ACCOUNT, defs));
+  let waitSecs = $derived(queueWaitSecs(formValues.QUEUE_WAIT, defs));
+  let depthCap = $derived(queueDepth(formValues.QUEUE_DEPTH, defs));
+  let spillCap = $derived(
+    maxSpillAccounts(formValues.MAX_SPILL_ACCOUNTS, defs),
+  );
+  // Canonical pins (Go owns the parse): the distinct pinned models in
+  // canonical order. The model the hint runs for: the single pinned model
+  // when the map is unanimous, "" for any-model when nothing is pinned,
+  // null when pins disagree — ambiguous, so the hint names no lane (never
   // guess which model the next request carries).
+  let pinModels = $derived(
+    Array.isArray(pins)
+      ? [
+          ...new Set(
+            pins.map((pp) => pp?.model).filter((m) => m !== "" && m != null),
+          ),
+        ]
+      : [],
+  );
   let selectedModel = $derived.by(() => {
-    if (Object.keys(pinEntries).length === 0) return "";
-    const distinct = distinctPinModels(formValues.PIN_MODEL ?? "");
-    return distinct.length === 1 ? distinct[0] : null;
+    if (pinModels.length === 0) return "";
+    return pinModels.length === 1 ? pinModels[0] : null;
   });
-  let nextPick = $derived(predictNextAccount(tokens, selectedModel));
+  // Server-computed head-of-walk hint (GET /admin/api/pool/next-account):
+  // refetched whenever the pin-derived model changes. A null pick renders
+  // the rule text without a name — never a guess.
+  let nextPick = $state(null);
+  $effect(() => {
+    const model = selectedModel;
+    nextPick = null;
+    let live = true;
+    fetchNextAccount(model).then((pick) => {
+      if (live) nextPick = pick;
+    });
+    return () => {
+      live = false;
+    };
+  });
   let hasLaneRows = $derived(
     Array.isArray(tokens) &&
       tokens.some(
@@ -241,16 +286,15 @@
     const tail = $tr(
       "Tail: the end of the chain surfaces the existing 429 shape — never a new error code. A 429 quota requeue never consumes spill budget.",
     );
-    const slots = Object.keys(pinEntries)
-      .map(Number)
-      .sort((a, b) => a - b);
-    const pins =
-      slots.length === 0
+    const pinList =
+      !Array.isArray(pins) || pins.length === 0
         ? $tr("No pins — every lane serves any model.")
-        : $tr("Pins skip non-matching lanes: {list}.", {
-            list: slots.map((s) => `#${s + 1} → ${pinEntries[s]}`).join(", "),
-          });
-    return [walk, take, park, spill, tail, pins];
+        : pinsError !== ""
+          ? $tr("Pin parse needs attention: {error}", { error: pinsError })
+          : $tr("Pins skip non-matching lanes: {list}.", {
+              list: pins.map((pp) => `${pp.key} → ${pp.model}`).join(", "),
+            });
+    return [walk, take, park, spill, tail, pinList];
   });
   // The next-account line: a named lane when exactly one can be named,
   // else the honest rule text without a name.
@@ -495,8 +539,8 @@
           <div class="flex items-center gap-2.5 w-full sm:w-64">
             <input
               type="range"
-              min={BALANCE_THRESHOLD_MIN_SECS}
-              max={BALANCE_THRESHOLD_MAX_SECS}
+              min={defs.balance_min_secs}
+              max={defs.balance_max_secs}
               step={5}
               value={sliderSecs}
               aria-label={$tr("Balance threshold (QUEUE_WAIT)")}
