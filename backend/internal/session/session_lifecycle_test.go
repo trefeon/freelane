@@ -706,10 +706,13 @@ func TestReAdmitStormTracksPreemptiveTriggers(t *testing.T) {
 	}
 	m := newTestSession(t, mock)
 	var nowMu sync.Mutex
-	now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
-	// m.now is called from background goroutines (pre-emptive re-admit);
-	// the fake clock must be safe for concurrent reads while the test
-	// advances it.
+	// Anchored at wall time (not a fixed date): the mock serves wall-derived
+	// expiresAt, and the re-admit classification honors m.now — a fake clock
+	// frozen months away would push the session out of every lead window and
+	// the pre-emptive trigger under test would never fire. The mutex stays:
+	// m.now is called from background goroutines (pre-emptive re-admit)
+	// while the test advances it.
+	now := time.Now()
 	m.now = func() time.Time {
 		nowMu.Lock()
 		defer nowMu.Unlock()

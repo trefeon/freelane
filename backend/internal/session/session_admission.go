@@ -175,6 +175,25 @@ func (m *Manager) adoptOrCreate(ctx context.Context, requestedModel string) (*up
 	}
 }
 
+// tagAdmissionModel stamps the requested model on an ADMISSION-LOCAL copy
+// of a rate-limit refusal when the upstream body omits it, so the surfaced
+// error is self-describing. The *upstream.RateLimitError returned by the
+// client fans out to every waiter parked on the same single-flight refresh
+// (Manager.refreshErr) and is never re-parsed per waiter: stamping Model in
+// place races concurrent EnsureSessionForModel walks for different models
+// (concurrent read+write on one struct). The copy is confined to this
+// admission; the shared value is never mutated. A refusal that already
+// names a model is returned as-is (read-only downstream). Mirrors the
+// pool's tagRateLimitModel walk-local copy.
+func tagAdmissionModel(rle *upstream.RateLimitError, model string) *upstream.RateLimitError {
+	if rle == nil || rle.Model != "" {
+		return rle
+	}
+	tagged := *rle
+	tagged.Model = model
+	return &tagged
+}
+
 // createSessionForModel POSTs a fresh session for model and tags any
 // rate-limit refusal with the requested model (issue #178): upstream 429
 // quota bodies can omit the model field, and the pool needs it to isolate
@@ -231,8 +250,10 @@ func (m *Manager) createSessionForModel(ctx context.Context, model string) (*ups
 			return st, nil
 		}
 		var rle *upstream.RateLimitError
-		if errors.As(err, &rle) && rle.Model == "" {
-			rle.Model = model
+		if errors.As(err, &rle) {
+			if tagged := tagAdmissionModel(rle, model); tagged != rle {
+				err = tagged
+			}
 		}
 		// G5: a 503/capacity/transient admission refusal retries the SAME
 		// claim with backoff (20s doubling, 5m cap) before surfacing to

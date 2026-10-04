@@ -11,14 +11,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/convert"
+	"freebuff-proxy/backend/internal/phasetiming"
+	"freebuff-proxy/backend/internal/reasoningcache"
 	"io"
 	"net/http"
 	"sort"
 	"time"
-
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/phasetiming"
-	"freebuff-proxy/backend/internal/reasoningcache"
 )
 
 // --- XML tool-call extraction: feed (map-level) ---
@@ -273,8 +272,11 @@ func drainUpstream(ctx context.Context, r io.Reader, acc *convert.Accumulator, s
 	scanner.Buffer(make([]byte, 64*1024), maxStreamLine)
 	first := true
 	for scanner.Scan() {
-		if ctx.Err() != nil {
-			return nil
+		if err := ctx.Err(); err != nil {
+			// The client is gone mid-turn: surface the cancel so the
+			// relay marks the turn aborted instead of shaping the
+			// truncated prefix as a complete stop/tool_calls turn.
+			return err
 		}
 		if first {
 			first = false
@@ -293,7 +295,7 @@ func drainUpstream(ctx context.Context, r io.Reader, acc *convert.Accumulator, s
 		if ctx.Err() == nil {
 			return fmt.Errorf("%w: %v", errDrainUpstreamScan, err)
 		}
-		return nil
+		return ctx.Err()
 	}
 	return nil
 }

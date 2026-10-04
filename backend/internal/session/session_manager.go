@@ -200,10 +200,11 @@ func (m *Manager) EnsureSessionForModel(ctx context.Context, model string) (stri
 					// admission at grace end). The refresh runs
 					// preemptively on a background context so a refusal
 					// or queue keeps the cache and rides on.
+					now := m.now()
 					if m.reAdmitLead > 0 && !m.reAdmitExpiry.Equal(s.expiresAt) &&
-						reAdmitDue(s, m.reAdmitLead, time.Now()) {
+						reAdmitDue(s, m.reAdmitLead, now) {
 						window := "lead"
-						if !time.Now().Before(s.expiresAt.Add(-expiryMargin)) {
+						if !now.Before(s.expiresAt.Add(-expiryMargin)) {
 							window = "grace"
 						}
 						// Seat gate (pool/seat.go): upstream keeps ONE session

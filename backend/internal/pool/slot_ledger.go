@@ -67,6 +67,14 @@ type slotKey struct {
 	model string
 }
 
+// DefaultSlotsPerAccount is the live-turn slot cap per (account, model)
+// lane when no config is present. It mirrors the loader default
+// (config SlotsPerAccount ptrInt(3)): a nil config must provision exactly
+// what production runs, never one slot less. The const lives here (not in
+// config/) so the pool owns its fallback without importing loader
+// internals; if the loader default ever changes, this must follow.
+const DefaultSlotsPerAccount = 3
+
 // slotParams resolves the live slot cap, queue depth and wait bound for
 // one acquire. A nil config yields the documented defaults; the loader
 // floors a negative SLOTS_PER_ACCOUNT to 0 and rejects negative
@@ -74,7 +82,7 @@ type slotKey struct {
 // configs that bypass Load (unit tests). A cap <= 0 means UNLIMITED: the
 // acquire hook skips slot gating entirely (no counter, no queue).
 func slotParams(cfg *config.Config) (cap, depth int, wait time.Duration) {
-	cap, depth, wait = 2, 16, 30*time.Second
+	cap, depth, wait = DefaultSlotsPerAccount, 16, 30*time.Second
 	if cfg == nil {
 		return cap, depth, wait
 	}

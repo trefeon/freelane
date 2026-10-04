@@ -11,6 +11,7 @@ package pool
 
 import (
 	"freebuff-proxy/backend/internal/upstream"
+	"maps"
 	"time"
 )
 
@@ -26,8 +27,12 @@ type gatewayState struct {
 	aliases  map[string]string
 }
 
-// gateway snapshots the routing configuration for one Acquire.
-func (p *Pool) gateway() *gatewayState {
+// gateway snapshots the routing configuration for one Acquire. The
+// breakers/keys machines are internally locked and safely shared; the
+// policy/statsFn/aliases configuration is value-copied (aliases cloned)
+// so a concurrent SetRoutePolicy/SetRouteStats/SetAliases cannot move a
+// snapshot an Acquire already holds.
+func (p *Pool) gateway() gatewayState {
 	p.gwMu.Lock()
 	defer p.gwMu.Unlock()
 	if p.gw == nil {
@@ -37,7 +42,9 @@ func (p *Pool) gateway() *gatewayState {
 			policy:   RouteFallback,
 		}
 	}
-	return p.gw
+	snap := *p.gw
+	snap.aliases = maps.Clone(p.gw.aliases)
+	return snap
 }
 
 // breakerReg returns the lane breaker registry (lazy: zero-value test

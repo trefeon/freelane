@@ -156,7 +156,15 @@ func (b pooledBackend) FinishRun(ctx context.Context, lease *pool.Lease) {
 // chatAutoRetryBudget; terminal refusals surface on the first attempt.
 // Retries happen before any response byte is written, so streaming and
 // non-streaming callers share the shield. When the knob is off this is
-// exactly one chatAttemptOnce pass (fail-fast, as pinned).
+// fail-fast with ONE documented exception: a refunded purchase 409
+// (session_superseded + refund wording) retries exactly once — the turn was
+// never billed, no competing instance holds the seat, and chatAttemptOnce
+// already invalidated the dead session, so the retry re-admits on a fresh
+// row (cost if wrong: one extra Acquire+Chat per refunded 409, bounded,
+// never a loop). A takeover 409 (live holder) still surfaces immediately.
+// Coordinator ruling (b), 2026-10-04: keep behavior, pin by test — gating
+// it behind autoRetry would change user-visible error behavior (a policy
+// change this track forbids).
 func (s *Server) chatAttempt(ctx context.Context, model string, normalized []byte, st *chatTraceState, backend chatBackend, autoRetry bool) (io.ReadCloser, *pool.Lease, error) {
 	if !autoRetry {
 		up, lease, err := s.chatAttemptOnce(ctx, model, normalized, st, backend)

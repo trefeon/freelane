@@ -174,22 +174,33 @@ func (a *Accumulator) Finish() []byte {
 			content = "<" + tag + ">" + rc + "</" + tag + ">" + content
 		}
 	}
-	// If native toolCalls are empty, try extracting any inline XML tool calls
-	// that were emitted into content (e.g. from Hermes/Qwen/MiMo models).
-	if len(a.toolCalls) == 0 {
-		var extracted []*toolCall
-		content, extracted = extractXMLToolCalls(content)
-		if len(extracted) == 0 && len(a.reasoningParts) > 0 {
-			// Fallback: model might have emitted tool_call inside reasoning_content (smallcode finding / Tau2 fix)
-			reasoningFull := strings.Join(a.reasoningParts, "")
-			var cleanedReasoning string
-			cleanedReasoning, extracted = extractXMLToolCalls(reasoningFull)
-			if len(extracted) > 0 {
-				a.reasoningParts = []string{cleanedReasoning}
+	// Extract any inline XML tool calls emitted into content (e.g. from
+	// Hermes/Qwen/MiMo models), even when native toolCalls are present:
+	// a mixed turn carries both, and the streaming leg already delivers
+	// both — the non-streaming Finish must not drop the XML half. The
+	// extracted calls take indexes past the highest native key so they
+	// can never collide with (or overwrite) a native call.
+	var extracted []*toolCall
+	content, extracted = extractXMLToolCalls(content)
+	if len(extracted) == 0 && len(a.reasoningParts) > 0 {
+		// Fallback: model might have emitted tool_call inside reasoning_content (smallcode finding / Tau2 fix)
+		reasoningFull := strings.Join(a.reasoningParts, "")
+		var cleanedReasoning string
+		cleanedReasoning, extracted = extractXMLToolCalls(reasoningFull)
+		if len(extracted) > 0 {
+			a.reasoningParts = []string{cleanedReasoning}
+		}
+	}
+	if len(extracted) > 0 {
+		next := 0
+		for k := range a.toolCalls {
+			if k >= next {
+				next = k + 1
 			}
 		}
-		for idx, tc := range extracted {
-			a.toolCalls[idx] = tc
+		for _, tc := range extracted {
+			a.toolCalls[next] = tc
+			next++
 		}
 	}
 	// Scrub dangling tool XML tags from content

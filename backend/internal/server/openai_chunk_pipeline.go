@@ -357,7 +357,6 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 	// upstream never sent one.
 	streamID, _ := chunk["id"].(string)
 	injected := false
-	suppressed := false
 	for _, idx := range idxs {
 		acc := cr.reshapeBuf[idx]
 		if acc.args.Len() == 0 {
@@ -395,7 +394,6 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 					cr.textFallbackIndexes = make(map[int]bool)
 				}
 				cr.textFallbackIndexes[idx] = true
-				suppressed = true
 				continue
 			}
 			bodies = []string{acc.args.String()}
@@ -425,9 +423,10 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 		}
 	}
 	if !injected {
-		if suppressed {
-			clear(cr.reshapeBuf)
-		}
+		// Nothing injectable (all-empty buffers with no arg bytes, or
+		// all-suppressed text-fallback text): drop the processed entries
+		// so a later terminal chunk cannot re-process stale indexes.
+		clear(cr.reshapeBuf)
 		return false
 	}
 	cr.reshapedDelivered = true

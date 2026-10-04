@@ -440,11 +440,13 @@ func TestSlotTransientHookFires(t *testing.T) {
 
 // TestSlotParamsFloors pins the defensive defaults for hand-built
 // configs that bypass Load (nil and zero configs): a zero SlotsPerAccount
-// is unlimited (the acquire hook skips slot gating entirely).
+// is unlimited (the acquire hook skips slot gating entirely). A nil config
+// yields the LOADED default (DefaultSlotsPerAccount): nil-config tests
+// must provision exactly what production runs, never one slot less.
 func TestSlotParamsFloors(t *testing.T) {
 	cap, depth, wait := slotParams(nil)
-	if cap != 2 || depth != 16 || wait != 30*time.Second {
-		t.Errorf("nil params = %d/%d/%v, want 2/16/30s", cap, depth, wait)
+	if cap != DefaultSlotsPerAccount || depth != 16 || wait != 30*time.Second {
+		t.Errorf("nil params = %d/%d/%v, want %d/16/30s (loaded default)", cap, depth, wait, DefaultSlotsPerAccount)
 	}
 	cap, depth, wait = slotParams(&config.Config{})
 	if cap != 0 || depth != 0 || wait != 30*time.Second {

@@ -722,6 +722,21 @@ func (p *Pool) modelRequeue(ws *walkState, cap, depth int, wait time.Duration, n
 	return &laneCarry{tok: lane, idx: idx, permit: permit}, true, nil
 }
 
+// liftProbeTimeout bounds one lifted-quarantine liveness probe: 15s by
+// default, less when the request's own deadline is nearer — a row of
+// lifted lanes must not stall the walk past the caller's budget. A
+// missing deadline keeps the full 15s; an expired context yields <= 0
+// (the probe fails fast and the walk fails over).
+func liftProbeTimeout(ctx context.Context) time.Duration {
+	const liftProbeMax = 15 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining < liftProbeMax {
+			return remaining
+		}
+	}
+	return liftProbeMax
+}
+
 // admitOnLane runs one lane's session admission and run acquisition against
 // an already-held live-turn slot and either grants a lease or reports how
 // the caller resumes. The slot is taken BEFORE any upstream admission so a
@@ -787,9 +802,14 @@ func (p *Pool) admitOnLane(ws *walkState, idx int, tok *tokenEntry, routeSlot *s
 			tok.quarantineLiftedAt.CompareAndSwap(liftedAt, 0)
 		}
 		if cur := p.roster.Load(); idx >= 0 && idx < len(*cur) && (*cur)[idx] == tok {
-			probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			// Bound the probe by the caller's own deadline (never past
+			// it) and count the dwell in the walk's queue wait: N lifted
+			// lanes at 15s each would otherwise stall the walk invisibly.
+			probeStart := time.Now()
+			probeCtx, cancel := context.WithTimeout(ctx, liftProbeTimeout(ctx))
 			_, _, perr := p.ProbeTokenDetailed(probeCtx, idx)
 			cancel()
+			ws.queueWait += time.Since(probeStart)
 			if perr != nil {
 				ws.errs = append(ws.errs, fmt.Sprintf("%s: lift probe refused: %v", name, perr))
 				if be := tok.runs.BanError(); be != nil {
