@@ -29,7 +29,7 @@ jobs:
         with:
           filters: |
             go:
-              - 'backend/**'
+              - 'backend/**/*.go'
               - 'go.mod'
               - 'go.sum'
               - '.github/workflows/codeql.yml'
