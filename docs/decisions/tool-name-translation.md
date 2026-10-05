@@ -87,8 +87,8 @@ to the EXACT client name (case preserved) through `RestoreName` and both
 
 - `backend/internal/convert/toolmap_corpus_test.go` — 21 harnesses / 637
   registry-declared names from the (gitignored) `reference/` corpus, each with
-  `file:line` provenance; regenerate with `scripts/extract-tool-calls.sh`
-  (byte-identical on re-run; refuses to emit an empty harness).
+  `file:line` provenance (corpus generator retired 2026-10-05; the committed
+  fixture stays the coverage source).
 - `backend/internal/convert/toolmap_wirename_test.go` — legalizer properties,
   base collisions, mixed toolsets, shadowed official/foreign names, repeated
   illegal names, pinned `tool_choice`.
@@ -324,3 +324,19 @@ families"). Code: `convert/tools_floor.go` (`clientFamily`,
    harnesses unchanged), `server/conformance_pi_omp_test.go` (chat /
    streaming / Anthropic / Responses rename+restore, arg reshape, delegation),
    `server/floor_omp_surface_test.go` (OMP round-trip + delegation).
+
+## Amendment 2026-10-05 — OMP-TRANSLATION prose retired here
+
+`docs/OMP-TRANSLATION.md` (321-line request/response companion) is retired;
+this decision is the single charter. Carried rule (§3b removed names):
+`hub`, `browser`, `computer`, `inspect_image` (REMOVED 18.5.0) have no
+dispatch target — a relayed call answers `Tool <name> not found`, dropped
+from every passthrough claim with no invented fallback mappings, and they
+are never advertised by the floor-only capability reminder. Pinned by
+`convert/toolmap_coverage_test.go`
+(`TestLiveOMPRemovedNamesHaveNoPassthrough`) and
+`server/floor_omp_surface_test.go` (`TestFloorOMPToolSurfaceRoundTrip`).
+Request leg order stays `NewToolMapper` → normalize → `ToUpstream` →
+`SubstituteCanonicalDefinitions` → `floorOnlyOMP` (OMP only); response leg
+restores via `RestoreName`/`FromUpstreamChunk` with the text-fallback and
+fan-out amendments above.

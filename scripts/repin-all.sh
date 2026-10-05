@@ -76,8 +76,20 @@ while [[ "${1:-}" == "--dry-run" || "${1:-}" == "--bot" ]]; do
   fi
 done
 VENDOR_SHA="${1:-}"
-CLONE_DIR="${2:-${FREEBUFF_REFERENCE_DIR:-$REPO_ROOT/upstream/freebuff}}"
-WIRE_DIR="$REPO_ROOT/backend/internal/wirefacts/testdata/wire"
+if [[ -n "${2:-}" ]]; then
+	CLONE_DIR="$2"
+elif [[ -n "${FREEBUFF_REFERENCE_DIR:-}" ]]; then
+	CLONE_DIR="$FREEBUFF_REFERENCE_DIR"
+elif [[ -d "$REPO_ROOT/upstream/freebuff/.git" ]]; then
+	# Fail fast: a pre-existing gitignored default clone may lag origin/main
+	# silently (see review-wire-drift.sh header). Set
+	# FREEBUFF_REFERENCE_DIR, pass an explicit clone-dir, or delete the
+	# stale default to clone fresh.
+	echo "repin-all: refusing possibly-stale default clone $REPO_ROOT/upstream/freebuff without FREEBUFF_REFERENCE_DIR" >&2
+	exit 2
+else
+	CLONE_DIR="$REPO_ROOT/upstream/freebuff"
+fi
 SNAPSHOTS="$WIRE_DIR/snapshots.json"
 
 if ! [[ "$VENDOR_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then

@@ -21,7 +21,20 @@ builds:
       - arm64
     ldflags:
       - -s -w -X main.version={{.Version}}
-
+  - id: freebuff-ops
+    main: ./backend/cmd/freebuff-ops
+    binary: freebuff-ops
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
 archives:
   - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
@@ -35,14 +48,6 @@ archives:
         dst: .env.example
       - src: scripts/gen-freebuff-token.sh
         dst: gen-freebuff-token.sh
-      - src: scripts/gen-freebuff-token.ps1
-        dst: gen-freebuff-token.ps1
-      - src: scripts/start-proxy.sh
-        dst: start-proxy.sh
-      - src: scripts/start-proxy.ps1
-        dst: start-proxy.ps1
-      - src: scripts/start-proxy.cmd
-        dst: start-proxy.cmd
       - src: scripts/install.sh
         dst: install.sh
       - src: scripts/install.ps1

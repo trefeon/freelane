@@ -2,10 +2,10 @@ package convert
 
 import "testing"
 
-// Live-gate tests for the CF-Worker egress mirror (cf_worker_signals.go,
-// vendor a9ef9942d common/src/constants/cf-worker-signals.ts).
+// Live-gate tests for the CF-Worker egress mirror (signals.go CF-Worker
+// section, vendor a9ef9942d common/src/constants/cf-worker-signals.ts).
 //
-// The historical mirror (foreign_signals.go) classifies the wire against the
+// The historical mirror (signals.go top section) classifies the wire against the
 // DELETED foreign-client-signals.ts. These tests classify the proxy's EGRESS
 // against the gate that actually ships: edge-stamped CF-Worker detection,
 // which never looks at tools[]. A tools-presence 404 (issue #729, reopened

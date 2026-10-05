@@ -33,10 +33,10 @@ Non-goals: no change to pool scheduling, quota metering, or the untracked-bundle
 ## Files it touches
 
 - `README.md` (pooled-only statement), `.env.minimal` (pool-token comment).
-- `docs/decisions/data-architecture.md` (bridge rows annotated superseded), `docs/decisions/locality-timezone.md` (bridge-clients line fixed).
+- `docs/decisions/data-architecture.md` (bridge rows annotated superseded).
 - Code/UI/test excision lives on `fix/remove-bridge-mode` (pool/server/config + dashboard lanes).
 
 ## Verification
 
-- `grep -ri 'bridge\|hybrid\|EffectiveMode' README.md .env.minimal docs/decisions/data-architecture.md docs/decisions/locality-timezone.md docs/decisions/pool-only-removal.md` shows only historical/superseded mentions.
+- `grep -ri 'bridge\|hybrid\|EffectiveMode' README.md .env.minimal docs/decisions/data-architecture.md docs/decisions/pool-only-removal.md` shows only historical/superseded mentions.
 - Full-suite verification is the coordinator's job after both lanes land.

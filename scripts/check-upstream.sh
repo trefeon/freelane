@@ -92,9 +92,12 @@ if [[ -n "${2:-}" ]]; then
 elif [[ -n "${FREEBUFF_REFERENCE_DIR:-}" ]]; then
 	CLONE_DIR="$FREEBUFF_REFERENCE_DIR"
 elif [[ -d "$REPO_ROOT/upstream/freebuff/.git" ]]; then
-	CLONE_DIR="$REPO_ROOT/upstream/freebuff"
+	# Fail fast: a pre-existing gitignored default clone may lag origin/main
+	# silently. Set FREEBUFF_REFERENCE_DIR, pass an explicit clone-dir, or
+	# delete the stale default to clone fresh.
+	die "refusing possibly-stale default clone $REPO_ROOT/upstream/freebuff without FREEBUFF_REFERENCE_DIR"
 else
-	CLONE_DIR="$REPO_ROOT/../freebuff-reference"
+	CLONE_DIR="$REPO_ROOT/upstream/freebuff"
 fi
 UPSTREAM_PREFIX="common/src/constants"
 PINNED_DIR="$REPO_ROOT/backend/internal/registry/testdata/upstream"

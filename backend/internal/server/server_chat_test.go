@@ -231,7 +231,7 @@ func TestChatSessionSupersededRefundRejoins(t *testing.T) {
 		_, _ = w.Write([]byte("data: " + chunk("cmpl-test", 1234567890, `"choices":[{"delta":{"content":"ok"},"index":0}]`) + "\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}
-	// Default config: CHAT_AUTO_RETRY off — the refund rejoin is not gated on it.
+	// Fail-fast is the only policy: the refund rejoin below is not gated on any knob.
 	ts, _ := newTestServer(t, nil, mock)
 
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)

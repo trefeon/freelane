@@ -66,3 +66,70 @@ copy naming SG as Tier-1 is stale (fixed 2026-09-27 in `server/errors.go`,
    served; withdrawn copy names the upstream default (GLM 5.3 Flash).
 5. Prices/off-peak: the wire `prices` map is the sole cost source —
    charge-once at session start; pool counters bucket on the Pacific day.
+
+## 5. Free-tier gate — proxy bug vs upstream refusal (folded from FREE-TIER-GATE.md)
+
+Verified live 2026-09-28/29/30 against the real freebuff.com / codebuff.com
+legs; shapes only. Companion probe: `scripts/free-tier-gate-probe.py`
+(FROZEN — dry-run default, `--spend` bills the hour; every future gate
+question goes through `scripts/chat-tools-probe.py` +
+`scripts/live-pool-smoke.py`). Mint tokens with `scripts/device-login.py
+start|poll`; per-turn wire order lives in `docs/UPSTREAM.md` §2.
+
+### 5.1 `/api/v1/me` is paid-only — never a free-tier health gate
+
+- `GET /api/v1/me?fields=id,email` with a healthy free CLI `authToken`
+  returns **401 `Invalid API key or user not found`**; the same token gets
+  **200** on `GET /api/v1/freebuff/streak` and `GET
+  /api/v1/freebuff/session`. A `401-on-/me => INVALID` classifier mislabels
+  healthy free accounts — the authoritative free-tier reachability probe is
+  `GET /api/v1/freebuff/session` (200 with session status + balance).
+  Code: `backend/internal/upstream/tokenhealth.go`.
+
+### 5.2 Chat envelope gate (the 503 root cause)
+
+Upstream returns **503 `The model is temporarily unavailable`** when the chat
+body lacks the official CLI shape. The gate keys on **tool DEFINITIONS
+ONLY** (2026-09-30 bisect: OMP-tools+neutral-system 503 vs
+official-tools+full-77KB-OMP-system 200). Passing shape: the 16 canonical
+CLI tool definitions with FULL schemas + `end_turn` pin; codebuff metadata
+(`run_id`, `trace_session_id`, 13-char `client_id`,
+`freebuff_instance_id`, `freebuff_multi_session: "1"`, `surface: "cli"`,
+`cost_mode: "free"`, string `llm_step_number`); `{"data_collection":
+"deny"}`; `stream: true`. OMP/pi requests ride floor-only (16 canonical +
+`end_turn`) with response reshape — rules in
+`docs/decisions/tool-name-translation.md`.
+
+### 5.3 Concurrency: slotLimit 1, seat billed by the hour
+
+Limited tier is strictly slot-bound 1: a 1-hour purchase seat
+(`desktopPurchases`) locks to the admitted model until `expiresAt`;
+admitting a *different* model returns **409 `purchase_capacity`**;
+re-admitting the same model on its `holderInstanceId` costs 0. Every
+admission bills the hour from the daily Freebucks balance — probes default
+to dry-run (stop before admission); pass `--spend` explicitly, `--release`
+to DELETE afterwards.
+
+### 5.4 Troubleshooting map
+
+| Proxy symptom | Meaning | Action |
+|---|---|---|
+| 502 `upstream_unavailable` + `upstream auth rejected 401 Invalid API key` on admission | Stale/expired token | `scripts/device-login.py start\|poll` or `scripts/gen-freebuff-token.sh` for a fresh token |
+| 503 `waiting_room_queued` wrapping upstream 503 `model temporarily unavailable` | Envelope gate tripped (§5.2) | Check canonical 16-tool FULL schemas + `end_turn` pin + metadata keys |
+| 409 `purchase_capacity` | Seat held by another model purchase (§5.3) | Wait until `nextExpiryAt` or keep using the held seat |
+| Upstream 428 `waiting_room_required` | Session expired or waiting room required | Admit or re-admit the session |
+
+### 5.5 Probe modes (`scripts/free-tier-gate-probe.py`, frozen)
+
+- `health` (default, free): session GET + streak GET — proves reachability
+  before blaming the proxy. `health` 401 = dead token.
+- `login` (free): device-code `start|poll` mirror — distinguishes expired
+  token from gate regression.
+- `admit` (billed, `--spend`): admission + START + minimal chat + FINISH +
+  DELETE. `admit` 409 = slot held (§5.3).
+- Golden signals: `health` 200 + `admit` 200 + chat 200 with the §5.2 shape
+  means the fault is proxy-side.
+
+Opsec: never paste `Bearer`/`authToken` values, user uuids, or emails into
+logs, issues, or chat; capture bodies stay redacted.
+

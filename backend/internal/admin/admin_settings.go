@@ -1,0 +1,405 @@
+package admin
+
+import (
+	"encoding/json"
+	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/dashboard"
+	"math"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// DB settings overlay endpoints (unified-store): per-key UI-persisted knobs
+// in SQLite that ARE runtime truth. The .env file is boot seed only: never
+// written by these endpoints, never re-read on this path.
+//
+//	GET  /admin/api/settings       effective values + source tier per key
+//	POST /admin/api/settings       {key, value}: validate, persist overlay, swap mem
+//	DELETE /admin/api/settings/:key drop the overlay row (falls back to seed/default)
+//
+// Every mutation writes the overlay row AND swaps the live mem snapshot
+// synchronously via applyReloadedConfig (sync applier, never a reloader):
+// no loadConfig per mutation, no reload fan-out, no changed_keys diffing.
+// The overlay delta persists behind through the WAL spill (no sync disk on
+// the request path). RestartOnly catalog keys report restart_only so the
+// UI can say "saved, needs a restart" honestly.
+
+// settingsEntry is one GET /admin/api/settings row (dashboard.SettingsEntry):
+// the effective display value plus the precedence tier that provides it.
+type settingsEntry = dashboard.SettingsEntry
+
+// settingsRows reads the raw DB settings dump (key -> raw value). A nil
+// store or a read failure degrades to empty (file/env/default only);
+// mutations 503 instead (a write must not silently land nowhere).
+func (a *adminHandlers) settingsRows() map[string]string {
+	if a.settings == nil {
+		return map[string]string{}
+	}
+	rows, err := a.settings.ListSettings()
+	if err != nil {
+		a.logfunc().Warn("settings overlay unreadable; serving file/env/default", "err", err)
+		return map[string]string{}
+	}
+	return rows
+}
+
+// settingsOverlay reads the live DB overlay (canonical key -> raw value).
+// A nil store or a read failure degrades to empty (file/env/default only);
+// mutations 503 instead (a write must not silently land nowhere).
+func (a *adminHandlers) settingsOverlay() map[string]string {
+	return config.OverlayFromRows(a.settingsRows())
+}
+
+// migrateStatusInfo builds the boot smart-migration report for the settings
+// payload from the store's in-memory Open report plus the already-fetched
+// settings rows (marker presence): read-cheap, no per-request migration
+// work and no extra DB round trip beyond the rows the handler already
+// reads. Nil with a nil store (live-only boots carry no migration facts).
+func (a *adminHandlers) migrateStatusInfo(rows map[string]string) *dashboard.MigrateStatusInfo {
+	if a.settings == nil {
+		return nil
+	}
+	ms := a.settings.MigrateStatus()
+	_, marker := rows[config.MigrationMarkerRow]
+	applied := ms.Applied
+	if applied == nil {
+		applied = []int{}
+	}
+	return &dashboard.MigrateStatusInfo{
+		FromVersion: ms.FromVersion,
+		ToVersion:   ms.ToVersion,
+		Applied:     applied,
+		Fresh:       ms.Fresh,
+		Marker:      marker,
+		Noop:        ms.Noop && marker,
+	}
+}
+
+// loadConfig is the explicit-reload path only (POST /admin/reload, the
+// break-glass POST /admin/config, and pre-restart validation): built-in
+// defaults < JSON -config < .env < DB overlay < process env. Mutations
+// NEVER call it — they derive the new snapshot from mem via
+// config.ApplyOverlay (no disk) and swap via applyReloadedConfig.
+func (a *adminHandlers) LoadConfig() (config.Config, error) {
+	return config.LoadOpts(a.configPath, config.LoadOptions{Overlay: a.settingsOverlay()})
+}
+
+func (a *adminHandlers) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	// A nil store keeps the gateway live on file/env/default only (mutations
+	// 503): say so with degraded:true so the UI can banner the read-only
+	// state honestly. Status stays 200 with the full catalog — every row
+	// still reports its effective value and tier.
+	degraded := a.settings == nil
+	// One rows fetch feeds both the overlay and the migrate report (marker
+	// presence): no extra DB round trip beyond what the overlay already did.
+	rows := a.settingsRows()
+	overlay := config.OverlayFromRows(rows)
+	cfg := a.cfgLoad()
+	sources := config.SettingSources(a.configPath, overlay)
+	values := make(map[string]config.DataEntry, len(config.Catalog()))
+	for _, entry := range cfg.Data() {
+		values[entry.Key] = entry
+	}
+	entries := make([]settingsEntry, 0, len(config.Catalog()))
+	for _, def := range config.Catalog() {
+		source := sources[def.Key]
+		if source == "" {
+			source = "default"
+		}
+		val := values[def.Key].Value
+		if source == "db" && !def.Secret {
+			// Echo-stable display for saved rows: report the operator's
+			// saved literal instead of the Go-normalized effective form.
+			// Duration knobs normalize on load (time.Duration.String
+			// rewrites "60s" as "1m0s"), which the dashboard cannot
+			// round-trip: the Pool Strategy badge would read Custom and
+			// the row would re-POST the echo, diverging display from
+			// server until a second tap. The literal is validated at
+			// write and equals the effective value semantically. Bool
+			// spellings still normalize to true/false so toggles keep
+			// one display form. Secret defs are exempt: the raw overlay
+			// literal is the credential itself, so they keep the masked
+			// Data() rendering (counts / set-unset words), never the echo.
+			if raw, ok := overlay[def.Key]; ok {
+				raw = strings.TrimSpace(raw)
+				if raw != "" {
+					if def.Kind == "bool" {
+						val = overlayBoolDisplay(raw)
+					} else {
+						val = raw
+					}
+				}
+			}
+		}
+		entries = append(entries, settingsEntry{
+			Key:         def.Key,
+			Value:       val,
+			Source:      source,
+			RestartOnly: def.RestartOnly,
+			Secret:      def.Secret,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(dashboard.SettingsListResponse{Degraded: degraded, Settings: entries, Migrate: a.migrateStatusInfo(rows)})
+}
+
+func (a *adminHandlers) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
+	if a.settings == nil {
+		a.dash.RenderResult(w, http.StatusServiceUnavailable, false,
+			"Settings store unavailable — the dashboard runs live-only (the DB failed to open at boot).", "settings_unavailable")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	var req dashboard.SettingsPostRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "Invalid JSON body (want {key, value}).", "bad_request")
+		return
+	}
+	key := config.NormalizeSettingKey(req.Key)
+	// AUTH_TOKENS and ADMIN_TOKEN have dedicated mutation endpoints that
+	// converge the overlay alongside the other layers they touch: the Tokens
+	// page and mode switch reconcile the live pool and the presence marker,
+	// Change-password refreshes the session cookie and forces
+	// require-login. A direct knob write would bypass that reconciliation
+	// (the pool adopts additions but never removals), so it 400s with a
+	// pointer instead of persisting a row the pool cannot honor.
+	if key == "AUTH_TOKENS" {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "AUTH_TOKENS is managed on the Pool page and mode switch, not as a knob (the pool needs reconciling).", "invalid_setting")
+		return
+	}
+	if key == "ADMIN_TOKEN" {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "ADMIN_TOKEN is changed via Change password, not as a knob (the session cookie needs refreshing).", "invalid_setting")
+		return
+	}
+	// ADMIN_FORCE_SECURE_COOKIES is .env-only by owner decision: the cookie
+	// reader consults the process environment with a .env fallback on every
+	// request and never the overlay, so a saved row would sit inert while
+	// looking live. It stays hidden from the instant-save UI (Hidden in the
+	// catalog) and a direct knob write 400s with a pointer, like the other
+	// dedicated-surface keys above.
+	if key == "ADMIN_FORCE_SECURE_COOKIES" {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "ADMIN_FORCE_SECURE_COOKIES is set in the environment or .env file, not as a knob (the cookie reader never consults the overlay).", "invalid_setting")
+		return
+	}
+	// SESSION_STATE_FILE, SESSION_PERSIST, LOG_FILE, HTTP_READ_TIMEOUT, and
+	// AUTO_DISCOVER_TOKEN are env-only by the data-architecture decision:
+	// the readers consult the process environment (with a .env fallback
+	// where the loader wires one) and never the overlay, so a saved row
+	// would sit inert while looking live. Like ADMIN_FORCE_SECURE_COOKIES
+	// above, a direct knob write 400s with a pointer instead of persisting
+	// an inert row; pre-existing rows go inert via the settings-block gate
+	// (config.IsSettingsBlocked) and are clearable with DELETE :key.
+	if config.IsSettingsBlocked(key) {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, key+" is set in the environment or .env file, not as a knob (the reader never consults the overlay).", "invalid_setting")
+		return
+	}
+	val, ok := settingsValueString(req.Value)
+	if !ok {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "Value must be a string, number, or boolean.", "bad_value")
+		return
+	}
+	// Numeric coercion for int keys: JSON numbers decode as float64. An
+	// integral float is exactly the int the caller meant (3.0 -> "3"); a
+	// non-integral float can never parse as an int, so reject it here with
+	// a message that names the number instead of falling through to the
+	// generic "must be an integer" shape error below.
+	if f, isNum := req.Value.(float64); isNum {
+		if def, known := config.LookupSetting(key); known && def.Kind == "int" {
+			if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+				a.dash.RenderResult(w, http.StatusBadRequest, false,
+					fmt.Sprintf("%s must be an integer, got non-integral number %s", key,
+						strconv.FormatFloat(f, 'f', -1, 64)), "invalid_setting")
+				return
+			}
+			// Within the exact-integer float64 range the conversion is
+			// lossless; beyond it keep the decimal expansion so the int
+			// gate below still rejects what cannot be an int.
+			if f >= -9007199254740992 && f <= 9007199254740992 {
+				val = strconv.FormatInt(int64(f), 10)
+			}
+		}
+	}
+	if err := config.ValidateSettingValue(key, val); err != nil {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, err.Error(), "invalid_setting")
+		return
+	}
+
+	a.adminSaveMu.Lock()
+	defer a.adminSaveMu.Unlock()
+
+	// PIN_MODEL write-time migration: legacy "0:model" slot entries resolve
+	// once against the CURRENT pool order and persist as stable account
+	// keys, so a later quarantine reindex cannot retarget them. Entries the
+	// pool cannot resolve yet (unknown identity) persist verbatim for the
+	// read-time migration; malformed values already 400d above.
+	if key == "PIN_MODEL" && a.pool != nil {
+		if rewritten, translated, rerr := a.pool.RewritePinValue(strings.TrimSpace(val)); rerr == nil && rewritten != "" && rewritten != strings.TrimSpace(val) {
+			a.logfunc().Info("dashboard setting PIN_MODEL migrated to stable account keys", "translated", translated)
+			val = rewritten
+		}
+	}
+
+	// Sync applier (unified-store): derive the candidate snapshot from mem
+	// (no disk: no .env/JSON re-read), so a bad duration/enum 400s here
+	// instead of persisting a row that can never apply. The overlay delta
+	// persists behind through the WAL spill; the mem swap below is the
+	// synchronous visibility point (I1).
+	newCfg, err := config.ApplyOverlay(*a.cfgLoad(), map[string]string{key: strings.TrimSpace(val)}, nil)
+	if err != nil {
+		a.logfunc().Warn("dashboard setting rejected", "key", key, "err", err)
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "Setting rejected: "+err.Error(), "invalid_setting")
+		return
+	}
+	a.EnqueueSettingsSpill(map[string]string{config.OverlayRowKey(key): strings.TrimSpace(val)}, nil)
+	a.ApplyReloadedConfig(&newCfg)
+	a.logfunc().Info("dashboard setting saved and applied", "remote", remoteHost(r), "key", key)
+
+	def, _ := config.LookupSetting(key)
+	restartOnly := []string{}
+	message := key + " saved and applied live."
+	code := "setting_saved"
+	if def.RestartOnly {
+		restartOnly = []string{key}
+		message = key + " saved. It applies after restart."
+		code = "setting_restart_only"
+	}
+	// Env-shadow honesty: the process environment beats the overlay, so a
+	// saved row for an env-pinned key changes nothing until the process env
+	// is unset. Check mem (process env, no disk) and say so instead of
+	// implying the save took effect.
+	if isEnvPinned(key) {
+		message += " Overridden by process env: the effective value still comes from the environment."
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(dashboard.SettingsPostResponse{
+		Code:        code,
+		Message:     message,
+		OK:          true,
+		RestartOnly: restartOnly,
+	})
+}
+
+func (a *adminHandlers) handleSettingsDelete(w http.ResponseWriter, r *http.Request) {
+	if a.settings == nil {
+		a.dash.RenderResult(w, http.StatusServiceUnavailable, false,
+			"Settings store unavailable — the dashboard runs live-only (the DB failed to open at boot).", "settings_unavailable")
+		return
+	}
+	key := config.NormalizeSettingKey(r.PathValue("key"))
+	if key == "" {
+		a.dash.RenderResult(w, http.StatusBadRequest, false, "Setting key is required.", "bad_request")
+		return
+	}
+	if _, known := config.LookupSetting(key); !known {
+		a.dash.RenderResult(w, http.StatusNotFound, false, "Unknown setting "+key+".", "unknown_setting")
+		return
+	}
+
+	a.adminSaveMu.Lock()
+	defer a.adminSaveMu.Unlock()
+
+	if _, ok, err := a.settings.GetSetting(config.OverlayRowKey(key)); err != nil {
+		a.dash.RenderResult(w, http.StatusInternalServerError, false, "Failed to read setting: "+err.Error(), "persist_failed")
+		return
+	} else if !ok {
+		a.dash.RenderResult(w, http.StatusNotFound, false, "No saved value for "+key+" (nothing to reset).", "no_override")
+		return
+	}
+	// Sync applier (unified-store): derive from mem (no disk). Deleting
+	// the row falls back to the boot seed/default; the process env still
+	// wins when pinned. The delete persists behind through the WAL spill.
+	newCfg, err := config.ApplyOverlay(*a.cfgLoad(), nil, []string{key})
+	if err != nil {
+		a.logfunc().Warn("dashboard setting reset failed", "key", key, "err", err)
+		a.dash.RenderResult(w, http.StatusInternalServerError, false, "Failed to reload configuration: "+err.Error(), "reload_failed")
+		return
+	}
+	a.EnqueueSettingsSpill(nil, []string{config.OverlayRowKey(key)})
+	a.ApplyReloadedConfig(&newCfg)
+	source := "default"
+	if isEnvPinned(key) {
+		source = "environment"
+	}
+	a.logfunc().Info("dashboard setting override reset", "remote", remoteHost(r), "key", key, "source", source)
+	a.dash.RenderResult(w, http.StatusOK, true,
+		"Saved value for "+key+" removed — effective value now comes from "+source+".", "setting_reset")
+}
+
+// settingsValueString coerces the POSTed value to its raw overlay string.
+// The SPA always sends strings; numbers/booleans are accepted so scripted
+// clients need no string-wrapping ritual. Objects/arrays and null reject.
+func settingsValueString(v any) (string, bool) {
+	switch t := v.(type) {
+	case nil:
+		return "", false
+	case string:
+		return t, true
+	case bool:
+		return strconv.FormatBool(t), true
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64), true
+	default:
+		return "", false
+	}
+}
+
+// overlayBoolDisplay normalizes a saved bool literal to the "true"/"false"
+// display form. The loader accepts 1/true/yes/on spellings (see
+// ValidateSettingValue), and rows are validated at write, so the literal
+// always parses — this keeps the GET display contract byte-identical for
+// bool rows while duration/text rows echo their saved literal.
+func overlayBoolDisplay(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return "true"
+	default:
+		return "false"
+	}
+}
+
+// settingsOverlayNote names the DB-overridden keys for the break-glass
+// full-file save response: the file write succeeded, but those keys keep
+// their DB value until the overlay row is deleted. Empty when no overlay
+// exists, so the classic save message is byte-identical without a store.
+func (a *adminHandlers) settingsOverlayNote() string {
+	overlay := a.settingsOverlay()
+	if len(overlay) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(overlay))
+	for k := range overlay {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return " Saved values still take precedence for: " + strings.Join(keys, ", ") +
+		" (DELETE /admin/api/settings/:key to reset)."
+}
+
+// isEnvPinned reports whether the process environment decides key's
+// effective value (unified-store mem check, no disk): explicit env beats the
+// overlay. AUTH_TOKENS counts on presence alone (even empty), matching the
+// loader; ACTING_USER_ID also honors the legacy USER_ID alias. Every other
+// key needs a non-blank value. Mirrors SettingSources' env tier without the
+// file reads.
+func isEnvPinned(key string) bool {
+	switch key {
+	case "AUTH_TOKENS":
+		_, ok := os.LookupEnv(key)
+		return ok
+	case "ACTING_USER_ID":
+		if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+		if v, ok := os.LookupEnv("USER_ID"); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+		return false
+	default:
+		v, ok := os.LookupEnv(key)
+		return ok && strings.TrimSpace(v) != ""
+	}
+}

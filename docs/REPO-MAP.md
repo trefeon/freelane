@@ -1,8 +1,9 @@
 # REPO-MAP — full structure guide
 
 Where everything lives and how a request flows. Commands live in `AGENTS.md` §3
-(not repeated here); decisions in `docs/decisions/`; upstream port status in
-`docs/UPSTREAM-PORT-QUEUE.md`. All paths repo-relative, verified against main.
+(not repeated here); decisions in `docs/decisions/`; upstream surface, wire
+order, pin procedure and port ledger in `docs/UPSTREAM.md`. All paths
+repo-relative, verified against main.
 
 ## What this is
 
@@ -16,10 +17,6 @@ Health probe: `GET /healthz` → 200.
 (`backend/internal/config/config.go:335-336`); `API_KEYS` gates pool access
 (401 otherwise). There are no bridge/hybrid/relay paths
 (`backend/internal/config/config_pooled_test.go:8-9`).
-> Stale-pointer warning: `AGENTS.md` §1 still describes pooled/bridge/hybrid
-> modes — that section predates the pool-only removal
-> (`docs/decisions/pool-only-removal.md`). Test names containing "hybrid"
-> (e.g. `server_pooled_test.go`) are historic labels for pooled behavior.
 
 ## Backend (`backend/`)
 
@@ -78,18 +75,18 @@ Types: `src/lib/api/openapi.d.ts` (generated — see `cmd/openapi-emit`).
 | Path | Job |
 |---|---|
 | `scripts/check-upstream.sh` | Canonical parity check (pins vs live clone) |
-| `scripts/drift-exact.sh` | Export-level MODEL/PRICE/WIRE report |
-| `scripts/review-wire-drift.sh`, `drift-tui.sh` | Classify drift (classify BEFORE refreshing baseline) |
+| `scripts/review-wire-drift.sh` | Single drift classifier: default TSV mode + `--exact` export-level MODEL/PRICE/WIRE JSON report |
+| `scripts/drift-tui.sh` | Picker wireframe signal (classify BEFORE refreshing baseline) |
 | `scripts/sync-upstream.sh` | Registry sync (6 files + parity + tests) |
 | `scripts/repin-all.sh` | Atomic dual-pin bump (pins move together, never alone) |
-| `scripts/extract-tool-calls.sh` | Regenerate convert corpus fixture |
-| `scripts/vendor-version.txt` + `wirefacts` snapshots | Dual pins (see port queue doc) |
-| `scripts/install.sh` / `install.ps1`, `gen-token.*` | Install + token helpers |
-| `.github/workflows/ci.yml` | `test` + `frontend` jobs (path-filtered) |
-| `lint.yml` / `codeql.yml` / `dependency-review.yml` | `golangci`, `analyze`, dependency review |
+| `scripts/gen-freebuff-token.sh` | Headless-OAuth token mint (sole shell) |
+| `scripts/vendor-version.txt` + `wirefacts` snapshots | Dual pins (see upstream doc) |
+| `scripts/install.sh` / `install.ps1` (+`install.cmd` shim) | Install + token helpers (pooled-only, no bridge branches) |
+| `.github/workflows/ci.yml` | `changes` + `test` + `frontend` (build + dist freshness) + `lint` jobs, path-filtered |
+| `e2e.yml` / `dependency-review.yml` | SPA e2e (main/tags/dispatch), dependency review |
 | `upstream-drift.yml` | 12h cron: version_gate → drift → registry/port/notices/dashboard PRs, serial, never auto-merge |
-| `release.yml` | `v*` tags → GoReleaser + SLSA → GHCR |
-| `Taskfile.yml` (+ `Makefile` mirror) | Canonical runner (`verify`, `test:fast`, `test:pool/server/e2e`) |
+| `release.yml` | `v*` tags → shared verify → GoReleaser + SLSA → GHCR |
+| `Taskfile.yml` | Canonical runner (`verify`, `test:fast`, `test:pool/server/e2e`) |
 | `Dockerfile`, `docker-compose.yml` | Multi-stage build (`VERSION` ldflag), `db_data` volume + bind |
 | `.env.example` | Knob documentation (placeholders only; real keys never tracked) |
 
@@ -97,7 +94,7 @@ Types: `src/lib/api/openapi.d.ts` (generated — see `cmd/openapi-emit`).
 
 Env defaults < JSON < `.env` < DB overlay < process env (precedence), moving
 toward unified-store (mem-authoritative, DB-persisted, `.env`-seed-only) —
-see `docs/decisions/data-architecture.md` + `unified-store.md`. Runtime DB:
+see `docs/decisions/data-architecture.md` (unified-store addendum). Runtime DB:
 `DB_PATH` else `./data/freebuff.db`; prod volume `db_data`
 (`/var/lib/docker/volumes/freebuff-proxy_db_data/_data`, root-owned —
 online snapshots via `sqlite3 .backup`, host reads only after clean stop

@@ -1,15 +1,14 @@
 package server
 
 import (
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/store"
 )
 
 // attachShadowStore threads a temp settings store into a server built without
@@ -23,7 +22,7 @@ func attachShadowStore(t *testing.T, s *Server) *store.Store {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	s.hist = st
-	s.admin.settings = st
+	s.admin.AttachStore(st)
 	return st
 }
 
@@ -77,10 +76,10 @@ func TestRequireLoginConvergesOverlay(t *testing.T) {
 		t.Fatalf("require-login toggle status = %d, want 200 (stale overlay converges): %s", rec.Code, rec.Body.String())
 	}
 	// Mem swapped synchronously; the row lands behind through the spill.
-	if s.admin.cfgLoad().RequireLogin() {
+	if s.admin.CurrentConfig().RequireLogin() {
 		t.Error("effective RequireLogin still true after toggle to false")
 	}
-	s.admin.flushSettingsSpill()
+	s.admin.FlushSettingsSpill()
 	if v, _, _ := st.GetSetting(config.OverlayRowKey("DASHBOARD_REQUIRE_LOGIN")); v != "false" {
 		t.Errorf("overlay DASHBOARD_REQUIRE_LOGIN = %q, want converged %q", v, "false")
 	}
@@ -106,10 +105,10 @@ func TestChangePasswordConvergesAdminTokenOverlay(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("change-password status = %d, want 200 (stale overlay converges): %s", rec.Code, rec.Body.String())
 	}
-	if got := s.admin.cfgLoad().AdminToken; got != "rotatedPass789" {
+	if got := s.admin.CurrentConfig().AdminToken; got != "rotatedPass789" {
 		t.Error("effective ADMIN_TOKEN not rotated")
 	}
-	s.admin.flushSettingsSpill()
+	s.admin.FlushSettingsSpill()
 	if v, _, _ := st.GetSetting(config.OverlayRowKey("ADMIN_TOKEN")); v != "rotatedPass789" {
 		t.Error("overlay ADMIN_TOKEN not converged to the new credential")
 	}

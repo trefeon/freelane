@@ -14,10 +14,11 @@ Machine-readable rules for agents working in this repo. Human overview lives in
 - Svelte 5 dashboard (`frontend/`, `freebuff-proxy-dashboard`) embedded via
   `go:embed` (`backend/internal/dashboard/assets_embed.go`) and served at `/admin`.
   Health probe: `GET /healthz` → 200.
-- Modes (`backend/internal/config/config.go:HybridBridgeMode/EffectiveMode`):
-  pooled (`AUTH_TOKENS` set + `BRIDGE_ENABLED=0`), bridge (`AUTH_TOKENS`
-  empty, per-request client token), hybrid (default when `AUTH_TOKENS` set:
-  `API_KEYS` credential uses the pool, any other credential relays as bridge).
+- Pooled-only (`backend/internal/config/config.go:EffectiveMode` always
+  returns `"pooled"`): `AUTH_TOKENS` holds the upstream pool token(s);
+  `API_KEYS` is an optional client-credential gate (401 otherwise). Empty
+  `AUTH_TOKENS` serves errors — there are no bridge/hybrid/relay paths
+  (see `docs/decisions/pool-only-removal.md`).
 - Upstream credits meter (wire fields: `freebucks*`): the wire `prices` map is
   the sole cost source; charge-once at session start; 1h sessions; `DELETE`
   refund. The daily refill follows the reset the session payload advertises
@@ -49,11 +50,14 @@ Machine-readable rules for agents working in this repo. Human overview lives in
   `backend/internal/dashboard/dist` is what the binary serves.
 - The gitignored upstream vendor clone (live checkout) — never commit; the exact path lives in `scripts/check-upstream.sh`. Source of truth for all wire/registry/model work. Keep freshly fetched to `origin/main` before starting; pins live in `backend/internal/wirefacts/testdata/wire/snapshots.json` (`upstream_sha`) + `scripts/vendor-version.txt`, verified by `scripts/check-upstream.sh`.
 - `scripts/` — `sync-upstream.sh`, `check-upstream.sh` (canonical parity check),
-  `review-wire-drift.sh`, `drift-exact.sh` (exact export-level MODEL/PRICE/WIRE report),
-  `drift-tui.sh` (picker wireframe per tier: rows/order/fields + refresh checklist).
-- `.github/workflows/` — `ci.yml` (jobs `test`, `frontend`), `lint.yml` (job
-  `golangci`), `codeql.yml` (job `analyze`), `dependency-review.yml`,
-  `upstream-drift.yml`, `release.yml`.
+  `review-wire-drift.sh` (single classifier: default TSV mode plus `--exact`
+  export-level MODEL/PRICE/WIRE JSON report), `drift-tui.sh` (picker wireframe
+  per tier: rows/order/fields + refresh checklist).
+- `.github/workflows/` — `ci.yml` (jobs `changes`, `test`, `frontend`,
+  `lint`), `e2e.yml` (SPA e2e on main/tags/dispatch),
+  `dependency-review.yml`, `upstream-drift.yml`, `release.yml`.
+  CodeQL is off (no GHAS on this repo): no `codeql.yml` until the owner
+  enables scanning.
 
 ## 3. Commands
 
@@ -70,12 +74,12 @@ go test -v ./backend/internal/<pkg>/...    # e.g. ./backend/internal/pool/...
 go vet ./backend/internal/<pkg>/...
 
 # Upstream Parity / Wire Drift: instant export-level check
-bash scripts/drift-exact.sh
+bash scripts/review-wire-drift.sh --exact
 
-# Client tool-name corpus: regenerate the fixture from the gitignored
-# reference/ corpus, then run the sweep (wire-unique + grammar-legal +
-# exact client-name restore per harness)
-bash scripts/extract-tool-calls.sh && go test ./backend/internal/convert/ -run Corpus -v
+# Client tool-name corpus: the convert sweep runs from the committed fixture
+# (the corpus generator was retired 2026-10-05; see
+# `docs/decisions/tool-name-translation.md`)
+go test ./backend/internal/convert/ -run Corpus -v
 
 # Config validation
 go test ./backend/internal/config/...
@@ -170,12 +174,12 @@ dotenv → static → live → SSE hash → store refresh.
    (`open-repin-pr`, `scripts/repin-all.sh --bot <live-version>`) fires only
    on a confirmed bump with no open drift/port/notices/dashboard PR and
    (for functional drift) a merged wire-port PR for the version; it advances
-   both pins in one commit, embeds the impact map + pin-jump classification
-   in the PR body, and never auto-merges. Merge order stays wire → registry
-   → dashboard → re-pin, one green merge before the next.
+   both pins in one commit, embeds the pin-jump classification in the PR body,
+   and never auto-merges. Merge order stays wire → registry → dashboard →
+   re-pin, one green merge before the next.
 7. Upstream-first: start any wire/registry/model work by updating the gitignored upstream vendor clone to latest `origin/main` (`git -C upstream/freebuff fetch origin main`, checkout `origin/main`). Nothing gates or pre-approves this update. If it moved past the recorded pins, classify with `check-upstream.sh` + `review-wire-drift.sh` and carry any port/re-pin through the drift PR flow.
 8. Subagent worktrees & fast lanes: many subagents share ONE tree (one checkout + branch) when editing the same domain — same feature area, disjoint files or tightly-coupled edits, with hub coordination before touching shared files. Split to one-worktree-per-agent only when domains differ or clobber risk is real. In multi-agent parallel lanes touching frontend/, the integrating lane rebuilds + commits dist LAST; parallel lanes NEVER rebuild dist concurrently (stale-bundle races).
-9. Domain-gated CI: CI uses path filtering (`dorny/paths-filter`). PRs modifying only frontend bypass backend race tests, CodeQL, and Go lint in ~3 seconds. PRs modifying only backend bypass Playwright e2e in ~3 seconds. Docs PRs bypass all heavy suites. Always keep PR changes tightly scoped to the domain.
+9. Domain-gated CI: CI uses path filtering (`dorny/paths-filter`, one `changes` job feeding job-level `if`s). PRs modifying only frontend bypass backend race tests and Go lint in ~3 seconds; PRs modifying only backend bypass the frontend build in ~3 seconds. SPA e2e is off the PR path (build + dist-freshness diff gates PRs; e2e runs on main/tags/dispatch). Docs PRs bypass all heavy suites. Always keep PR changes tightly scoped to the domain.
 10. Rotating server-suite flake triage: a FAIL set that passes solo is the known pre-existing Windows-host flake — solo-rerun the failing tests, then run the full suite on a pristine `/tmp` worktree at HEAD; rotating-set + pristine-FAIL = note-and-move-on, CI Linux is authority (see §5 flake policy).
 
 ## 5. Budgets and freezes (as observed)

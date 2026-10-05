@@ -3,74 +3,14 @@ package server
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"strings"
-	"time"
-
 	"freebuff-proxy/backend/internal/convert"
 	"freebuff-proxy/backend/internal/pool"
 	"freebuff-proxy/backend/internal/session"
 	"freebuff-proxy/backend/internal/upstream"
+	"io"
+	"net/http"
+	"strings"
 )
-
-// chatAutoRetry bounds for CHAT_AUTO_RETRY (opt-in in-request retry so
-// transient refusals resolve to 200 instead of interrupting clients):
-// at most 3 retries within 120s total; a 429 is honored only when upstream
-// names a window of 90s or less (30m sliding-window refusals surface, never
-// waited out); waiting-room queue waits never exceed 30s; run-invalid
-// retries immediately against a fresh run.
-const (
-	chatAutoRetryMax     = 3
-	chatAutoRetryBudget  = 120 * time.Second
-	chatAutoRetryRateCap = 90 * time.Second
-	chatAutoRetryWaitCap = 30 * time.Second
-	chatAutoRetryWaitDef = 10 * time.Second
-)
-
-// autoRetryWait reports how long to wait before re-attempting a refused
-// chat, or false when the refusal is terminal and must surface. The
-// transient shapes retry: short-window 429s, run-invalid (fresh run, no
-// wait), and waiting-room queue holds. A refunded-purchase 409
-// session_superseded ("purchase was refunded...", e.g. after a waiting-room
-// 503 consumed the hold) also retries with no wait: no competing instance
-// holds the seat, so the already-invalidated session re-admits fresh on the
-// next attempt. A takeover 409 (no refund wording) stays terminal — stealing
-// the seat back risks ping-pong with the live holder. Everything else —
-// 400s, 401, bans, consent, credits, session-ending 428 — is terminal.
-func autoRetryWait(err error) (time.Duration, bool) {
-	var rle *upstream.RateLimitError
-	if errors.As(err, &rle) {
-		if rle.RetryAfter <= 0 || rle.RetryAfter > chatAutoRetryRateCap {
-			return 0, false
-		}
-		return rle.RetryAfter, true
-	}
-	if errors.Is(err, upstream.ErrRunInvalid) {
-		return 0, true
-	}
-	var wre *upstream.WaitingRoomError
-	if errors.As(err, &wre) {
-		wait := wre.RetryAfter
-		if wait <= 0 {
-			wait = chatAutoRetryWaitDef
-		}
-		if wait > chatAutoRetryWaitCap {
-			return 0, false
-		}
-		return wait, true
-	}
-	var sse *upstream.SessionSupersededError
-	if errors.As(err, &sse) {
-		// Refund wording only: "This model purchase was refunded. Start a
-		// new session to try again." No holder to fight, safe to rejoin.
-		if refundedSuperseded(err) {
-			return 0, true
-		}
-		return 0, false
-	}
-	return 0, false
-}
 
 // refundedSuperseded reports whether err is the refunded-purchase 409
 // session_superseded ("This model purchase was refunded. Start a new session
@@ -150,65 +90,31 @@ func (b pooledBackend) FinishRun(ctx context.Context, lease *pool.Lease) {
 	b.p.FinishLeaseRun(ctx, lease)
 }
 
-// chatAttempt runs one chat through the pool with opt-in auto-retry
-// (CHAT_AUTO_RETRY): transient refusals re-attempt in-request until 200 so
-// clients never see them, bounded to chatAutoRetryMax retries within
-// chatAutoRetryBudget; terminal refusals surface on the first attempt.
-// Retries happen before any response byte is written, so streaming and
-// non-streaming callers share the shield. When the knob is off this is
-// fail-fast with ONE documented exception: a refunded purchase 409
-// (session_superseded + refund wording) retries exactly once — the turn was
-// never billed, no competing instance holds the seat, and chatAttemptOnce
-// already invalidated the dead session, so the retry re-admits on a fresh
-// row (cost if wrong: one extra Acquire+Chat per refunded 409, bounded,
-// never a loop). A takeover 409 (live holder) still surfaces immediately.
-// Coordinator ruling (b), 2026-10-04: keep behavior, pin by test — gating
-// it behind autoRetry would change user-visible error behavior (a policy
-// change this track forbids).
-func (s *Server) chatAttempt(ctx context.Context, model string, normalized []byte, st *chatTraceState, backend chatBackend, autoRetry bool) (io.ReadCloser, *pool.Lease, error) {
-	if !autoRetry {
-		up, lease, err := s.chatAttemptOnce(ctx, model, normalized, st, backend)
-		if err == nil || !refundedSuperseded(err) {
-			return up, lease, err
-		}
-		// Refunded purchase (409 session_superseded, refund wording): the
-		// seat is gone and NO competing instance holds it, so rejoin fresh
-		// exactly once even with auto-retry off — chatAttemptOnce already
-		// invalidated the dead session, so the retry re-admits on a new row.
-		// Bounded: one extra upstream attempt per request, never a loop. A
-		// takeover 409 (live holder) is excluded by refundedSuperseded and
-		// still surfaces immediately.
-		st.retried = true
-		return s.chatAttemptOnce(ctx, model, normalized, st, backend)
+// chatAttempt runs one chat through the pool, fail-fast: gate refusals
+// (waiting-room, capacity, superseded, run-refusal, rate limits) never
+// retry in-request — the turn fails, the poll resyncs, and the client's
+// next attempt rides a fresh row. ONE documented exception: a refunded
+// purchase 409 (session_superseded + refund wording) retries exactly once —
+// the turn was never billed, no competing instance holds the seat, and
+// chatAttemptOnce already invalidated the dead session, so the retry
+// re-admits on a fresh row (cost if wrong: one extra Acquire+Chat per
+// refunded 409, bounded, never a loop). A takeover 409 (live holder)
+// still surfaces immediately.
+// Coordinator ruling (b), 2026-10-04: keep behavior, pin by test.
+func (s *Server) chatAttempt(ctx context.Context, model string, normalized []byte, st *chatTraceState, backend chatBackend) (io.ReadCloser, *pool.Lease, error) {
+	up, lease, err := s.chatAttemptOnce(ctx, model, normalized, st, backend)
+	if err == nil || !refundedSuperseded(err) {
+		return up, lease, err
 	}
-	deadline := time.Now().Add(chatAutoRetryBudget)
-	var up io.ReadCloser
-	var lease *pool.Lease
-	var err error
-	for n := 0; ; n++ {
-		up, lease, err = s.chatAttemptOnce(ctx, model, normalized, st, backend)
-		if err == nil {
-			return up, lease, nil
-		}
-		wait, ok := autoRetryWait(err)
-		if !ok || n >= chatAutoRetryMax || ctx.Err() != nil {
-			return nil, nil, err
-		}
-		if wait > 0 {
-			st.retried = true
-			st.backoffMs += wait.Milliseconds()
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, nil, err
-			case <-timer.C:
-			}
-		}
-		if time.Now().After(deadline) {
-			return nil, nil, err
-		}
-	}
+	// Refunded purchase (409 session_superseded, refund wording): the
+	// seat is gone and NO competing instance holds it, so rejoin fresh
+	// exactly once — chatAttemptOnce already invalidated the dead
+	// session, so the retry re-admits on a new row. Bounded: one extra
+	// upstream attempt per request, never a loop. A takeover 409 (live
+	// holder) is excluded by refundedSuperseded and still surfaces
+	// immediately.
+	st.retried = true
+	return s.chatAttemptOnce(ctx, model, normalized, st, backend)
 }
 
 // chatAttemptOnce runs one chat through the leased token and surfaces the
@@ -222,9 +128,9 @@ func (s *Server) chatAttempt(ctx context.Context, model string, normalized []byt
 // (run-invalid excepted: the run is dead upstream, so Invalidate drops it
 // without FINISH) and releasing the lease, with cache invalidation for dead
 // sessions/runs and a ban cooldown+quarantine for terminal bans so the
-// account stops serving. The auto-retry wrapper above re-invokes this for
-// transient refusals; a dead run is invalidated here so the retry's acquire
-// mints fresh. The acquire/chat/invalidate/cooldown hooks are behind the
+// account stops serving. A dead run is invalidated here so a refunded-
+// purchase retry's acquire mints fresh. The acquire/chat/invalidate/
+// cooldown hooks are behind the
 // chatBackend interface. 429 quota, ip_capped and country blocks surface
 // with no cooldown write: admission owns those refusals, not the chat path.
 func (s *Server) chatAttemptOnce(ctx context.Context, model string, normalized []byte, st *chatTraceState, backend chatBackend) (io.ReadCloser, *pool.Lease, error) {
@@ -374,8 +280,7 @@ func (s *Server) chatAttemptOnce(ctx context.Context, model string, normalized [
 		// instance) is wedged upstream — it polls active yet refuses every
 		// chat — so drop the cached session for a fresh admission instead
 		// of reusing the dead row forever. The 503 still surfaces for this
-		// turn; the recovery lands on the retry (in-request under
-		// CHAT_AUTO_RETRY, otherwise the client's next attempt).
+		// turn; the recovery lands on the client's next attempt.
 		failTurn()
 		release()
 		if lease.NoteWaitingRoomQueue() {

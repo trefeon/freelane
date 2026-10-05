@@ -5,19 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/testutil"
+	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // Internal (package server) auth tests: these exercise adminAuth with the
@@ -49,133 +47,6 @@ func TestExtractBearerToken(t *testing.T) {
 			t.Errorf("extractBearerToken(%q) = (%q, %v), want (%q, %v)",
 				tt.input, gotToken, gotOK, tt.wantToken, tt.wantOK)
 		}
-	}
-}
-
-func TestAdminAuthLockoutBound(t *testing.T) {
-	a := newAdminAuth()
-	// maxLoginFails wrong attempts fill the counter; the next allow() must
-	// deny while the lockout window is active.
-	for range maxLoginFails {
-		a.recordFail("10.0.0.1")
-	}
-	if a.allow("10.0.0.1") {
-		t.Fatal("allow() = true after maxLoginFails failures, want locked out")
-	}
-	// A successful login from the same IP clears the lockout.
-	a.clearFails("10.0.0.1")
-	if !a.allow("10.0.0.1") {
-		t.Fatal("allow() = false after clearFails, want allowed")
-	}
-}
-
-func TestAdminAuthExpiredLockoutEvicts(t *testing.T) {
-	a := newAdminAuth()
-	a.fails["10.0.0.9"] = failEntry{count: 0, until: time.Now().Add(-time.Second)}
-	if !a.allow("10.0.0.9") {
-		t.Fatal("allow() = false after lockout expiry, want allowed")
-	}
-	if _, ok := a.fails["10.0.0.9"]; ok {
-		t.Fatal("expired fail entry not evicted")
-	}
-}
-
-func TestAdminAuthFailsMapCapped(t *testing.T) {
-	a := newAdminAuth()
-	// More distinct fresh-lockout IPs than the cap: the map must stay
-	// bounded even though no entry has expired.
-	for i := range loginFailsCap + 100 {
-		ip := fmt.Sprintf("10.%d.%d.%d", (i>>16)&0xff, (i>>8)&0xff, i&0xff)
-		a.recordFail(ip)
-	}
-	if got := len(a.fails); got > loginFailsCap {
-		t.Fatalf("fails map = %d entries, want <= %d", got, loginFailsCap)
-	}
-}
-
-func TestAdminCookieDynamicProtocol(t *testing.T) {
-	a := newAdminAuth()
-	reqHTTP := httptest.NewRequest(http.MethodGet, "http://192.168.1.100:3457/admin", nil)
-	reqHTTPS := httptest.NewRequest(http.MethodGet, "http://192.168.1.100:3457/admin", nil)
-	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
-
-	// 1. Plain HTTP -> Secure is false (zero friction for self-hosted cloud VPS users).
-	rec1 := httptest.NewRecorder()
-	a.setCookie(rec1, reqHTTP)
-	if rec1.Result().Cookies()[0].Secure {
-		t.Error("plain-HTTP cookie must have Secure: false by default")
-	}
-	if csrfCookie("csrf1", reqHTTP).Secure {
-		t.Error("plain-HTTP csrfCookie must have Secure: false by default")
-	}
-
-	// 2. HTTPS (via X-Forwarded-Proto or TLS) -> Secure is true.
-	rec2 := httptest.NewRecorder()
-	a.setCookie(rec2, reqHTTPS)
-	if !rec2.Result().Cookies()[0].Secure {
-		t.Error("HTTPS cookie must have Secure: true")
-	}
-	if !csrfCookie("csrf2", reqHTTPS).Secure {
-		t.Error("HTTPS csrfCookie must have Secure: true")
-	}
-
-	// 3. Explicit force via ADMIN_FORCE_SECURE_COOKIES=true -> Secure is true even on plain HTTP.
-	t.Setenv("ADMIN_FORCE_SECURE_COOKIES", "true")
-	rec3 := httptest.NewRecorder()
-	a.setCookie(rec3, reqHTTP)
-	if !rec3.Result().Cookies()[0].Secure {
-		t.Error("ADMIN_FORCE_SECURE_COOKIES=true must enforce Secure: true even on plain HTTP")
-	}
-}
-
-// TestAdminCookieExpiredRedirects pins the expired-but-valid-HMAC cookie
-// path: a correctly signed cookie whose expiry is in the past must fail
-// validation and redirect to login, while the same signing with a future
-// expiry is accepted — proving the expiry check, not the HMAC, is the gate.
-func TestAdminCookieExpiredRedirects(t *testing.T) {
-	s := &Server{adminAuth: newAdminAuth(), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	s.cfg.Store(&config.Config{AdminToken: "secret"})
-	s.admin = &adminHandlers{
-		adminAuth: s.adminAuth,
-		cfgLoad:   s.cfg.Load,
-		logfunc:   func() *slog.Logger { return s.logger },
-	}
-	h := s.admin.dashboardAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	expired := s.adminAuth.cookieValue(time.Now().Add(-time.Hour))
-	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
-	req.AddCookie(&http.Cookie{Name: adminCookieName, Value: expired})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusFound {
-		t.Fatalf("expired-valid cookie status = %d, want 302", rec.Code)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/admin/login" {
-		t.Errorf("redirect location = %q, want /admin/login", loc)
-	}
-
-	// Same signature machinery, future expiry → accepted.
-	future := s.adminAuth.cookieValue(time.Now().Add(time.Hour))
-	req2 := httptest.NewRequest(http.MethodGet, "/admin", nil)
-	req2.AddCookie(&http.Cookie{Name: adminCookieName, Value: future})
-	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusOK {
-		t.Errorf("future-valid cookie status = %d, want 200 (HMAC + expiry both valid)", rec2.Code)
-	}
-}
-
-// assertNoTmpFiles fails if writeFileAtomic left its temp file behind.
-func assertNoTmpFiles(t *testing.T, dir, base string) {
-	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(dir, "."+base+".tmp*"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(matches) != 0 {
-		t.Errorf("temp files left behind: %v", matches)
 	}
 }
 

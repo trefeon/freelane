@@ -1,13 +1,11 @@
 package server
 
 // LB-7 pin (coordinator ruling (b), 2026-10-04): the refunded-purchase 409
-// path retries EXACTLY ONCE even with autoRetry off — keep behavior, pin by
-// test. Rationale: the turn was never billed (refund wording), so the single
-// retry does not violate spend safety; gating it would change user-visible
-// error behavior (a policy change this track forbids). Cost if wrong: one
-// extra Acquire+Chat per refunded 409 with the knob off — bounded, never a
-// loop. A takeover 409 (live holder, no refund wording) still surfaces
-// immediately with exactly one Chat.
+// path retries EXACTLY ONCE — keep behavior, pin by test. Rationale: the
+// turn was never billed (refund wording), so the single retry does not
+// violate spend safety. Cost if wrong: one extra Acquire+Chat per refunded
+// 409 — bounded, never a loop. A takeover 409 (live holder, no refund
+// wording) still surfaces immediately with exactly one Chat.
 
 import (
 	"context"
@@ -30,7 +28,7 @@ func takeoverSupersededErr() *upstream.SessionSupersededError {
 	return &upstream.SessionSupersededError{Status: 409, Body: `{"error":"session_superseded","message":"Session was superseded by another client."}`}
 }
 
-func TestChatAttemptRefundedRetriesOnceKnobOff(t *testing.T) {
+func TestChatAttemptRefundedRetriesOnce(t *testing.T) {
 	runA := &runs.Run{RunID: "run-1", TraceSessionID: "trace-1", ClientID: "client-1", AgentID: "agent-1"}
 	lease := &pool.Lease{Token: 0, Model: "deepseek/deepseek-v4-flash", AgentID: "agent-1", Run: runA, SessionInstanceID: "inst-1"}
 	acquires, chats := 0, 0
@@ -51,9 +49,9 @@ func TestChatAttemptRefundedRetriesOnceKnobOff(t *testing.T) {
 		invalidate: func(l *pool.Lease) {},
 		supersede:  func(l *pool.Lease) {},
 	}
-	up, _, err := s.chatAttempt(context.Background(), "deepseek/deepseek-v4-flash", []byte(`{}`), &chatTraceState{reqID: "req-refund"}, backend, false)
+	up, _, err := s.chatAttempt(context.Background(), "deepseek/deepseek-v4-flash", []byte(`{}`), &chatTraceState{reqID: "req-refund"}, backend)
 	if err != nil {
-		t.Fatalf("refunded 409 (knob off) = %v, want success after exactly one retry", err)
+		t.Fatalf("refunded 409 = %v, want success after exactly one retry", err)
 	}
 	if up != nil {
 		_ = up.Close()
@@ -66,7 +64,7 @@ func TestChatAttemptRefundedRetriesOnceKnobOff(t *testing.T) {
 	}
 }
 
-func TestChatAttemptTakeoverSurfacesImmediatelyKnobOff(t *testing.T) {
+func TestChatAttemptTakeoverSurfacesImmediately(t *testing.T) {
 	runA := &runs.Run{RunID: "run-1", TraceSessionID: "trace-1", ClientID: "client-1", AgentID: "agent-1"}
 	lease := &pool.Lease{Token: 0, Model: "deepseek/deepseek-v4-flash", AgentID: "agent-1", Run: runA, SessionInstanceID: "inst-1"}
 	acquires, chats := 0, 0
@@ -84,10 +82,10 @@ func TestChatAttemptTakeoverSurfacesImmediatelyKnobOff(t *testing.T) {
 		invalidate: func(l *pool.Lease) {},
 		supersede:  func(l *pool.Lease) {},
 	}
-	_, _, err := s.chatAttempt(context.Background(), "deepseek/deepseek-v4-flash", []byte(`{}`), &chatTraceState{reqID: "req-takeover"}, backend, false)
+	_, _, err := s.chatAttempt(context.Background(), "deepseek/deepseek-v4-flash", []byte(`{}`), &chatTraceState{reqID: "req-takeover"}, backend)
 	var sse *upstream.SessionSupersededError
 	if !errors.As(err, &sse) {
-		t.Fatalf("takeover 409 (knob off) = %v, want SessionSupersededError immediately", err)
+		t.Fatalf("takeover 409 = %v, want SessionSupersededError immediately", err)
 	}
 	if chats != 1 || acquires != 1 {
 		t.Errorf("chats/acquires = %d/%d, want 1/1 (no retry on takeover)", chats, acquires)

@@ -58,13 +58,12 @@ park-on-the-first-full-lane discipline (`scaleoutFrom`),
 
 - Reusing a warm lane costs 0 additional Freebucks: the model's 1-hour
   purchase seat is charged once at admission and every turn inside the window
-  on the same `holderInstanceId` is free (`docs/FREE-TIER-GATE.md:69-70`).
+  on the same `holderInstanceId` is free (`docs/TIERS.md` §5.3).
   A later warm lane therefore serves at zero marginal cost.
 - Admitting on an earlier cold lane is free **only if** that account already
   holds the model's seat. If it does not, the extra admission buys a fresh
   seat: on `deepseek/deepseek-v4-flash` that is 15 Freebucks/hr peak (10
-  off-peak) per account (`docs/FREE-TIER-GATE.md:72`,
-  `docs/FREE-TIER-GATE.md:535`). Spreading work across every account can
+  off-peak) per account (`docs/TIERS.md` §5.3). Spreading work across every account can
   therefore multiply seat purchases instead of reusing one.
 - So the tradeoff is operator-specific: ordered placement favors earlier
   accounts (deterministic drains, one account at a time actually used, less

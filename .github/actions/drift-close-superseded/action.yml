@@ -1,0 +1,54 @@
+name: drift-close-superseded
+description: Shared close-superseded for upstream-drift PR jobs — one rolling PR per wrapper version. Titles carrying the new version are kept (per-version skip); other open PRs under the same title family are closed and their branches deleted.
+inputs:
+  title-prefixes:
+    description: Newline-separated title prefixes identifying this PR family.
+    required: true
+  branch-prefix:
+    description: Branch prefix for this family (the current SHA branch is kept).
+    required: true
+  upstream-sha:
+    description: Full upstream SHA (short + full branch forms are kept).
+    required: true
+  new-version:
+    description: Live wrapper version (titles carrying it are kept).
+    required: true
+  close-comment:
+    description: Comment posted on closed superseded PRs.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Close superseded PRs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TITLE_PREFIXES: ${{ inputs.title-prefixes }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        UPSTREAM_SHA: ${{ inputs.upstream-sha }}
+        NEW_VER: ${{ inputs.new-version }}
+        CLOSE_COMMENT: ${{ inputs.close-comment }}
+      run: |
+        # One rolling PR per wrapper version: titles carrying the new version
+        # are kept (per-version skip); other open PRs under the same title
+        # family are closed and their branches deleted. TITLE_PREFIXES is
+        # newline-separated (empty lines ignored).
+        gh pr list --state open --json number,title,headRefName \
+        | jq -c --arg prefixes "$TITLE_PREFIXES" '
+            ($prefixes | split("\n") | map(select(length > 0))) as $p
+            | .[] | select(.title as $t | $p | any(. as $x | $t | startswith($x)))
+            | {number, title, branch: .headRefName}' \
+        | while read -r pr; do
+            num=$(echo "$pr" | jq -r .number)
+            title=$(echo "$pr" | jq -r .title)
+            branch=$(echo "$pr" | jq -r .branch)
+            if [ -n "$NEW_VER" ] && printf '%s' "$title" | grep -Fq "$NEW_VER"; then
+              echo "Keeping #$num (matches version $NEW_VER); not superseded."
+              continue
+            fi
+            case "$branch" in
+              "$BRANCH_PREFIX-${UPSTREAM_SHA:0:7}"|"$BRANCH_PREFIX-${UPSTREAM_SHA}") ;;
+              *) gh pr close "$num" --comment "$CLOSE_COMMENT" \
+                   && git push origin --delete "$branch" || true ;;
+            esac
+          done

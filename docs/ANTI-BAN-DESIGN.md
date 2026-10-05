@@ -1,8 +1,8 @@
 # ANTI-BAN design — what keeps accounts alive through this proxy
 
 Threat model first, then the controls. Every claim cites code or observed
-wire behavior. Companion: `docs/CLI-WIRE-TRACE.md` (what genuine clients do),
-`docs/UPSTREAM-PORT-QUEUE.md` (accepted gaps and why).
+wire behavior. Companion: `docs/UPSTREAM.md` §2 (what genuine clients do)
+and §3 (accepted gaps and why).
 
 ## 1. What the server detects (evidence)
 
@@ -53,7 +53,7 @@ wire behavior. Companion: `docs/CLI-WIRE-TRACE.md` (what genuine clients do),
 | 1 | Fanout | One seat per account: single active premium session bound; slots pace bursts; superseded stays terminal, never ping-pong | `pool/`, `session/session_poll.go:118`, `upstream/session.go` takeover-absent |
 | 2 | Churn | Admission POSTs never transport-retry; `model_unavailable` window cache (no 409 churn); poll cadence = CLI 30s±20%, backoff 20s→300s | `upstream/client_chat.go` R5 guard, `session/model_unavailable.go`, `pool/pool_lifecycle.go:26-47` |
 | 3 | Sharing | One proxy per account set, ever. No concurrent proxies, no token reuse across hosts | Operational rule (memory: vps-us exclusively) |
-| 4 | Wire mismatch | Byte-parity headers/UAs/envelope/fingerprint-shape at tip; verbatim loginUrl; Bearer-only agent-runs | `upstream/*`, `wirefacts/*`, `docs/CLI-WIRE-TRACE.md` |
+| 4 | Wire mismatch | Byte-parity headers/UAs/envelope/fingerprint-shape at tip; verbatim loginUrl; Bearer-only agent-runs | `upstream/*`, `wirefacts/*`, `docs/UPSTREAM.md` §2 |
 | 5 | Fraud-shaped rows | Never fire click/ack/pixel/offer without the UI event; honest-values-only auction/impression | `upstream/ads*.go`, tests `TestAuctionBodyPinsHonestSignals` |
 | 6 | Dead accounts | Quarantine on terminal states (`banned`, `account_suspended`, `country_blocked`); pool skips quarantined | `pool/` quarantine, `upstream/classify.go:36-46,160` |
 | 7 | Egress | Residential/US egress; `SAFE_MODE=true` anti-ban preset; `COST_MODE=free` | `.env.example`, operational rule |

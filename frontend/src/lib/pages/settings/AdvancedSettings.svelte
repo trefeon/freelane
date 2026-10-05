@@ -10,8 +10,6 @@
   import SettingsRow from "../../components/SettingsRow.svelte";
   import ToggleSwitch from "../../components/ToggleSwitch.svelte";
   import DbOverrideSave from "../../components/DbOverrideSave.svelte";
-  import NumberStepper from "../../components/NumberStepper.svelte";
-  import DurationPicker from "../../components/DurationPicker.svelte";
   import { SlidersHorizontal } from "@lucide/svelte";
   import { tr } from "../../i18n.js";
   import { parseEnv } from "../../utils/env.js";
@@ -337,6 +335,17 @@
               first={isFirst}
               label={labelFor(entry.key)}
               description={entry.description ?? ""}
+              control={entry.kind === "int"
+                ? "stepper"
+                : isDurationKey(entry)
+                  ? "duration"
+                  : null}
+              controlValue={val(entry.key, entry)}
+              controlAriaLabel={entry.key}
+              controlPlaceholder={entry.default ?? ""}
+              controlPresets={DURATION_PRESETS}
+              controlBoxed={false}
+              onControlInput={(v) => onField(entry.key, v)}
             >
               {#snippet badge()}
                 <code
@@ -384,21 +393,6 @@
                     <option value={opt}>{opt}</option>
                   {/each}
                 </select>
-              {:else if entry.kind === "int"}
-                <NumberStepper
-                  value={val(entry.key, entry)}
-                  ariaLabel={entry.key}
-                  placeholder={entry.default ?? ""}
-                  oninput={(v) => onField(entry.key, v)}
-                />
-              {:else if isDurationKey(entry)}
-                <DurationPicker
-                  value={val(entry.key, entry)}
-                  presets={DURATION_PRESETS}
-                  ariaLabel={entry.key}
-                  placeholder={entry.default ?? ""}
-                  oninput={(v) => onField(entry.key, v)}
-                />
               {:else if entry.key === "SESSION_TIMEZONE"}
                 <input
                   type="text"

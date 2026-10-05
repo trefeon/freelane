@@ -2,7 +2,6 @@
   import SettingsCard from "../../components/SettingsCard.svelte";
   import SettingsRow from "../../components/SettingsRow.svelte";
   import DbOverrideSave from "../../components/DbOverrideSave.svelte";
-  import NumberStepper from "../../components/NumberStepper.svelte";
   import { Activity } from "@lucide/svelte";
   import { tr } from "../../i18n.js";
   import { parseEnv } from "../../utils/env.js";
@@ -126,6 +125,17 @@
           last={visibleKeys[visibleKeys.length - 1] === "RATE_LIMIT_PER_IP"}
           label={$tr(RL_IP_LABEL)}
           description={$tr(RL_IP_DESC)}
+          control="stepper"
+          controlValue={rateLimitPerIp}
+          controlMin={0}
+          controlStep={1}
+          controlAriaLabel="RATE_LIMIT_PER_IP"
+          controlPlaceholder="0"
+          onControlInput={(v) => {
+            const val = v.trim();
+            onField("RATE_LIMIT_PER_IP", val === "" ? "0" : val);
+          }}
+          hint={$tr(RL_IP_HINT)}
         >
           {#snippet badge()}
             <code
@@ -149,23 +159,6 @@
               {degraded}
             />
           {/snippet}
-
-          <div class="w-full sm:w-56">
-            <NumberStepper
-              value={rateLimitPerIp}
-              min={0}
-              step={1}
-              ariaLabel="RATE_LIMIT_PER_IP"
-              placeholder="0"
-              oninput={(v) => {
-                const val = v.trim();
-                onField("RATE_LIMIT_PER_IP", val === "" ? "0" : val);
-              }}
-            />
-            <p class="text-[10px] text-[var(--fp-dim)] mt-1">
-              {$tr(RL_IP_HINT)}
-            </p>
-          </div>
         </SettingsRow>
       {/if}
     {/if}

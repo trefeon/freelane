@@ -350,3 +350,119 @@ func windowFromRaw(w rawFreebucksWindow) FreebucksWindow {
 	}
 	return out
 }
+
+// SessionUpgradeHint mirrors the upstream upgradeHint wire shape
+// (common/src/types/freebuff-session.ts:323-326).
+type SessionUpgradeHint struct {
+	URL     string `json:"url"`
+	Message string `json:"message"`
+}
+
+// SessionReferral mirrors the upstream FreebuffReferralInfo wire block.
+type SessionReferral struct {
+	Code                    string
+	ReferrerName            string
+	QualifiedCount          int
+	WeeklySessionsRemaining int
+	ResetAt                 time.Time
+	GithubLinked            bool
+}
+
+// SessionStanding is the upstream account standing block (issue #96): the
+// pre-join/session response's "standing" field. NextLevelAt is parsed with
+// parseFlexTime; zero when the server omits it.
+//
+// CappedBy/CappedReason name the trust cap holding the account at its level
+// (e.g. third_party_client, anonymous_network — upstream/freebuff
+// freebuff-trust.ts FreebuffStandingInfo), Blurb is the human explanation,
+// and NextSteps are the earn-back actions upstream suggests (issue #140).
+type SessionStanding struct {
+	Level        string
+	Label        string
+	Score        float64
+	NextLevelAt  time.Time
+	NextLevel    string
+	CappedBy     string
+	CappedReason string
+	Blurb        string
+	NextSteps    []StandingNextStep
+}
+
+// StandingNextStep is one suggested trust-earning action
+// (FreebuffTrustNextStep, freebuff-trust.ts:415-422).
+type StandingNextStep struct {
+	ID     string
+	Label  string
+	Detail string
+	Points float64
+	Href   string
+}
+
+// rawReferral mirrors the session response's "referral" block
+// (FreebuffReferralInfo in reference/common/src/types/freebuff-session.ts).
+// weeklySessionsRemaining arrives fractional on the wire (e.g. 3.7) and is
+// truncated to whole sessions at parse: the proxy counts complete sessions.
+type rawReferral struct {
+	Code                    string  `json:"code"`
+	ReferrerName            string  `json:"referrerName"`
+	QualifiedCount          int     `json:"qualifiedCount"`
+	WeeklySessionsRemaining float64 `json:"weeklySessionsRemaining"`
+	ResetAt                 any     `json:"resetAt"`
+	GithubLinked            bool    `json:"githubLinked"`
+}
+
+// rawStanding mirrors the session response's "standing" block (issue #96).
+// nextLevelAt is parsed with parseFlexTime.
+type rawStanding struct {
+	Level        string            `json:"level"`
+	Label        string            `json:"label"`
+	Score        float64           `json:"score"`
+	NextLevelAt  any               `json:"nextLevelAt"`
+	NextLevel    string            `json:"nextLevel"`
+	CappedBy     string            `json:"cappedBy"`
+	CappedReason string            `json:"cappedReason"`
+	Blurb        string            `json:"blurb"`
+	NextSteps    []rawStandingStep `json:"nextSteps"`
+}
+
+// rawStandingStep mirrors one FreebuffTrustNextStep on the wire.
+type rawStandingStep struct {
+	ID     string  `json:"id"`
+	Label  string  `json:"label"`
+	Detail string  `json:"detail"`
+	Points float64 `json:"points"`
+	Href   string  `json:"href"`
+}
+
+// ModelQuota is one model's live session quota from the upstream
+// rateLimitsByModel map, per the official CLI wire shape
+// (upstream/freebuff/common/src/types/freebuff-session.ts).
+// Entitlement holds the per-period breakdown (base/referral/streak/promo;
+// promo is omitted by default) that sums to Limit when the server emits it.
+type ModelQuota struct {
+	Model       string
+	Limit       float64
+	RecentCount float64
+	ResetAt     time.Time
+	Period      string // "pacific_day" | "pacific_week" | "pacific_month" (empty when absent)
+	// Pool / PoolLabel group models that share one session-quota pool on
+	// the wire (FreebuffSessionRateLimit). Pool is opaque — group by it, never
+	// match on its value; PoolLabel is the server-authored display string.
+	Pool        string
+	PoolLabel   string
+	Entitlement map[string]float64
+}
+
+// rawModelQuota mirrors one rateLimitsByModel entry on the wire. resetAt is
+// parsed with parseFlexTime (RFC3339, unix seconds, or unix ms); windowHours
+// (deprecated) is deliberately not surfaced.
+type rawModelQuota struct {
+	Model                string             `json:"model"`
+	Limit                float64            `json:"limit"`
+	RecentCount          float64            `json:"recentCount"`
+	Period               string             `json:"period"`
+	ResetAt              any                `json:"resetAt"`
+	Pool                 string             `json:"pool"`
+	PoolLabel            string             `json:"poolLabel"`
+	EntitlementBreakdown map[string]float64 `json:"entitlementBreakdown"`
+}

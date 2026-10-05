@@ -1,11 +1,12 @@
-// Mode helpers shared by the serve path and the main flag dispatcher:
+// Mode helpers shared by the serve path and the flag dispatchers:
 // signal set, console-hold, log-level resolution, exe-adjacent .env warning,
 // admin cleartext warning, and the per-mode exclusivity warning.
 //
-// The per-mode logic lives in sibling subpackages (setup, update, service,
-// doctor, port, refreshtoken, validate); main.go is a thin flag parser that
-// dispatches to whichever mode is selected and maps the returned exit code to
-// os.Exit.
+// The diagnostic per-mode logic lives in sibling subpackages (doctor, port);
+// operator one-offs (setup, update, service, refreshtoken) live behind
+// backend/cmd/freebuff-ops. Each main.go is a thin flag parser that
+// dispatches to whichever mode is selected and maps the returned exit code
+// to os.Exit.
 package cli
 
 import (
@@ -24,14 +25,13 @@ import (
 	// minimal images (alpine:3.20 has no /usr/share/zoneinfo) and Windows
 	// hosts without the timezone registry entries. Without this, Pacific
 	// resets fall back to a month-based approximation.
-	_ "time/tzdata"
-
 	"freebuff-proxy/backend/internal/cli/port"
-	"freebuff-proxy/backend/internal/clicreds"
 	"freebuff-proxy/backend/internal/pool"
 	"freebuff-proxy/backend/internal/registry"
-	history "freebuff-proxy/backend/internal/store"
 	"freebuff-proxy/backend/internal/telemetry"
+	_ "time/tzdata"
+
+	history "freebuff-proxy/backend/internal/store"
 )
 
 // stderrIsCharDevice reports whether stderr is a character device (an
@@ -108,9 +108,9 @@ func holdForExitIfConsole() {
 }
 
 // ModeFlagsExclusiveWarning returns the warning printed when 2+ of the
-// mutually-exclusive mode flags (-doctor/-update/-setup/-test-token/
-// -validate-tokens/-install-service/-uninstall-service/-service-status)
-// are set; "" when at most one is set (only the first flag then runs).
+// mutually-exclusive mode flags are set; "" when at most one is set (only
+// the first flag then runs). The message names no flags: the serve binary
+// and freebuff-ops expose different mode sets.
 func ModeFlagsExclusiveWarning(flags ...bool) string {
 	n := 0
 	for _, set := range flags {
@@ -121,7 +121,7 @@ func ModeFlagsExclusiveWarning(flags ...bool) string {
 	if n <= 1 {
 		return ""
 	}
-	return "freebuff-proxy: warning: -doctor, -update, -setup, -test-token, -validate-tokens, -install-service, -uninstall-service and -service-status are mutually exclusive; only the first will run"
+	return "freebuff-proxy: warning: mode flags are mutually exclusive; only the first will run"
 }
 
 // resolveLogLevel applies the effective log-level precedence: a set
@@ -199,17 +199,6 @@ func logRegistryRefresh(ctx context.Context, logger *slog.Logger, reg *registry.
 	if err := reg.Refresh(ctx); err != nil {
 		logger.Warn("registry refresh failed; keeping previous state", "err", err)
 	}
-}
-
-// cliOwnerFilePath returns the freebuff-instance-owner.json path (issue #97)
-// — the shared CLI config dir (clicreds.ConfigDir), matching the credentials
-// file the auto-discoverer reads.
-func cliOwnerFilePath() (string, error) {
-	dir, err := clicreds.ConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "freebuff-instance-owner.json"), nil
 }
 
 // printPortInUseHint writes the actionable port-conflict message to stderr.

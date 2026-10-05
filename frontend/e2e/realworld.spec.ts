@@ -1,15 +1,14 @@
 import { test, expect } from "@playwright/test";
-import { loadFixtures, mockDashboard } from "./mocks.js";
+import { loadRealworldFixtures, mockDashboard } from "./mocks.js";
 
 // Real-world pack: every fixture carries production-shaped data (bans,
 // locks, cooldowns, freebucks, streaks, traffic counters, peak pricing) so
 // each page proves it renders the full backend contract.
-const RW = "e2e/fixtures-realworld";
 const admin = (hash: string) => `http://127.0.0.1:4173/admin/#${hash}`;
 
 test.describe("real-world data", () => {
   test("overview: KPIs, both notices, peak window", async ({ page }) => {
-    const f = loadFixtures(RW);
+    const f = loadRealworldFixtures();
     // Pin the peak window relative to now: the static fixture date would
     // otherwise age the live countdown into fallback text on later runs.
     const notices = JSON.parse(JSON.stringify(f.notices));
@@ -35,7 +34,7 @@ test.describe("real-world data", () => {
   test("peak badge ticks live instead of freezing at the fetch value", async ({
     page,
   }) => {
-    const f = loadFixtures(RW);
+    const f = loadRealworldFixtures();
     const notices = JSON.parse(JSON.stringify(f.notices));
     // Live-shaped row: window ends 75s out so the badge must count down.
     notices.peak_hours.next_window_at = new Date(
@@ -52,7 +51,7 @@ test.describe("real-world data", () => {
   });
 
   test("tokens: every account state", async ({ page }) => {
-    const f = loadFixtures(RW);
+    const f = loadRealworldFixtures();
     // Pin the banned account's cooldown 30d out: the static fixture date
     // would otherwise age past "Nd" into "expiring" and break the countdown
     // assert on later runs.
@@ -91,7 +90,7 @@ test.describe("real-world data", () => {
   });
 
   test("tokens: spawn posts the picked model as JSON", async ({ page }) => {
-    await mockDashboard(page, loadFixtures(RW));
+    await mockDashboard(page, loadRealworldFixtures());
     let posted: unknown = null;
     await page.route("**/admin/tokens/*/session", async (route) => {
       try {
@@ -140,7 +139,7 @@ test.describe("real-world data", () => {
   test("quota: compact account rows plus shared reset strip", async ({
     page,
   }) => {
-    await mockDashboard(page, loadFixtures(RW));
+    await mockDashboard(page, loadRealworldFixtures());
     await page.goto(admin("tokens"));
     await page.getByRole("button", { name: "Allowances" }).click();
     await expect(
@@ -177,7 +176,7 @@ test.describe("real-world data", () => {
   test("quota: models tab shows ids plus priced Freebucks suffix", async ({
     page,
   }) => {
-    const f = loadFixtures(RW);
+    const f = loadRealworldFixtures();
     const tokens = JSON.parse(JSON.stringify(f.tokens));
     const list = tokens.tokens ?? tokens;
     const first = Array.isArray(list) ? list[0] : tokens;
@@ -201,7 +200,7 @@ test.describe("real-world data", () => {
   test("models/logs/traces/metrics render production rows", async ({
     page,
   }) => {
-    await mockDashboard(page, loadFixtures(RW));
+    await mockDashboard(page, loadRealworldFixtures());
     await page.goto(admin("plans"));
     await page.getByRole("button", { name: "Catalog" }).click();
     // Vendor-catalog copy tracks the tier catalog (the Labor-Day promo
@@ -249,7 +248,7 @@ test.describe("real-world data", () => {
   });
 
   test("pool renders traffic caps", async ({ page }) => {
-    await mockDashboard(page, loadFixtures(RW));
+    await mockDashboard(page, loadRealworldFixtures());
     await page.goto(admin("tokens"));
     // Pool controls moved behind the Controls tab.
     await page.getByRole("button", { name: "Strategy" }).click();
@@ -288,7 +287,7 @@ test.describe("real-world data", () => {
     // The desktop Usage cell is deleted; the per-token cooldown countdown
     // now renders only in the mobile card's usage block.
     await page.setViewportSize({ width: 390, height: 844 });
-    const f = loadFixtures(RW);
+    const f = loadRealworldFixtures();
     const tokens = JSON.parse(JSON.stringify(f.tokens));
     const list = tokens.tokens ?? tokens;
     const banned = (Array.isArray(list) ? list : []).find(

@@ -7,7 +7,6 @@
   import Alert from "../components/Alert.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import AccessSecurityCard from "./settings/AccessSecurityCard.svelte";
-  import CommandCenterCard from "../components/CommandCenterCard.svelte";
   import HiddenKeysCard from "./settings/HiddenKeysCard.svelte";
   import GatewaySettings from "./settings/GatewaySettings.svelte";
   import AdvancedSettings from "./settings/AdvancedSettings.svelte";
@@ -237,7 +236,4 @@
     onMatchCount={(n) => (hiddenMatches = n)}
     degraded={$settingsDegraded}
   />
-
-  <!-- 8. Command Center (Lifecycle, updates & rollback) -->
-  <CommandCenterCard />
 </PageShell>

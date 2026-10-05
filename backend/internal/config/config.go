@@ -59,8 +59,7 @@ type Config struct {
 	// (default true, env-only): the process environment alone decides; a DB
 	// overlay row is inert (SettingsBlockedKeys).
 	// When false, an empty AUTH_TOKENS pool stays empty and
-	// the CLI-credential discovery hook never fires; ADOPT_CLI_SESSION can
-	// still opt into discovery on its own.
+	// the CLI-credential discovery hook never fires.
 	AutoDiscoverToken bool
 	TLSFingerprint    string // "" (plain Go transport) | chrome120 | chrome126 | safari17 | safari18 | firefox120 | firefox128 | edge126 | random | auto
 	// UpstreamEgressProxy pins the network path every upstream call egresses
@@ -108,7 +107,6 @@ type Config struct {
 	// values reject the config.
 	PinModel         map[string]string
 	TransientRetries int    // max additional attempts after a transient failure: transport on a fresh connection, transient upstream queues in place same-session (0 = disabled; default 3)
-	ChatAutoRetry    bool   // retry transient chat refusals in-request until 200: short-window 429s (honored, never >90s), run-invalid (fresh run), waiting-room (never >30s); bounded to 3 retries / 120s total; terminal refusals (400/401/ban/consent/credits) always surface immediately (default false). Refunded-purchase 409 session_superseded rejoins fresh ONCE regardless of this knob (refundedSuperseded); takeover 409s stay terminal
 	SessionPersist   bool   // true = persist session state to disk so restart resumes unexpired sessions (SESSION_PERSIST)
 	SessionStateFile string // path to the session state file (SESSION_STATE_FILE; default .freebuff-session-state.json)
 	// SessionTimezone is the IANA zone the gateway declares on session reads
@@ -169,15 +167,6 @@ type Config struct {
 	// FALLBACK_MODEL) and session-quota re-routing (QUOTA_FALLBACK_MODELS)
 	// are gone. A queued request surfaces 503 waiting_room_queued and quota
 	// exhaustion surfaces an honest 429 — no automatic re-routing.
-	// AdoptCLISession, when enabled (ADOPT_CLI_SESSION=false default),
-	// makes the proxy behave like the official CLI for a single account:
-	// with AUTH_TOKENS empty the token is sourced from
-	// ~/.config/manicode/credentials.json (same file AUTO_DISCOVER_TOKEN
-	// reads) and every session manager adopts the CLI's ACTIVE session
-	// instance from freebuff-instance-owner.json (re-read before each
-	// refresh); while the CLI process is alive a competing session is
-	// never created (issue #97).
-	AdoptCLISession bool
 	// MaturityEnabled is the global kill-switch for streak-maturity automation
 	// (MATURITY_ENABLED; default true). When false, no maturity touch ever
 	// fires. When true, touches run live (admit → one minimal turn →
@@ -195,23 +184,6 @@ type Config struct {
 	// streak reaches its target stops getting touches (automation disables
 	// itself; enrollment never locks).
 	MaturityTargetDays int
-	// QuotaAutoProbe is the master switch for the activity-aware quota
-	// prober (QUOTA_AUTO_PROBE; default true): a busy pool probes every
-	// QuotaProbeActiveInterval, a warming pool every 5m, an idle pool once
-	// plus the QuotaProbeIdleHeartbeat heartbeat. False restores
-	// pre-scheduler behavior (manual probes only).
-	QuotaAutoProbe bool
-	// QuotaProbeActiveInterval is how often each pooled token is
-	// quota-probed while the pool is busy (traffic <2m ago;
-	// QUOTA_PROBE_ACTIVE_INTERVAL; default 60s). Zero-tolerant like
-	// BURST_WINDOW: empty or non-positive values fall back to the default.
-	QuotaProbeActiveInterval time.Duration
-	// QuotaProbeIdleHeartbeat is how often each pooled token is
-	// quota-probed while the pool sits idle (no traffic for 15m+;
-	// QUOTA_PROBE_IDLE_HEARTBEAT; default 30m, also the ceiling for
-	// 429-backoff doubling). Zero-tolerant like BURST_WINDOW: empty or
-	// non-positive values fall back to the default.
-	QuotaProbeIdleHeartbeat time.Duration
 	// SmartProbeEnabled is the master switch for the smart zero-cost quota
 	// prober (SMART_PROBE_ENABLED; default true): activity-triggered
 	// (lease grant, successful chat, 429 refusal) plus reset-instant
@@ -229,11 +201,6 @@ type Config struct {
 	// activity or a reset instant. False restores the strict trigger-only
 	// contract (idle accounts see zero traffic). Applies live on reload.
 	SmartProbeBootstrap bool
-	// WaitingRoomChain, when enabled (WAITING_ROOM_CHAIN=false default),
-	// fires the reference ad-chain + streak requests before the next
-	// session create after an upstream 428 waiting_room_required (issue
-	// #94(b), gated stub — best-effort, never blocks the request).
-	WaitingRoomChain bool
 	// RateLimitPerIP / RateLimitBurst cap client request rates per source IP
 	// (issue #137): RATE_LIMIT_PER_IP default 0 (disabled; e.g. 20 req/s);
 	// RATE_LIMIT_BURST default 0 (defaults to 2 * RateLimitPerIP).
@@ -362,7 +329,6 @@ const (
 	DefaultLogTableRetention = 168 * time.Hour
 )
 
-// IsDefaultAdminToken reports whether AdminToken matches the factory default credentials ("123456").
 // EgressProxyURL returns the parsed UPSTREAM_EGRESS_PROXY, or nil for the
 // direct path. Validate has already checked the value, so a parse failure or
 // a host-less URL here means a hand-built Config (tests) bypassed it: callers

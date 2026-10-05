@@ -4,21 +4,15 @@ import {
   Cpu,
   Settings as SettingsIcon,
   ScrollText,
-  FlaskConical,
-  AlertTriangle,
-  Megaphone,
 } from "@lucide/svelte";
 import Overview from "./pages/Overview.svelte";
 import Tokens from "./pages/Tokens.svelte";
 import Plans from "./pages/Plans.svelte";
 import Activity from "./pages/Activity.svelte";
-import Ads from "./pages/Ads.svelte";
 import Settings from "./pages/Settings.svelte";
-import DevTools from "./pages/DevTools.svelte";
-import Review from "./pages/Review.svelte";
 
 // Single source of truth for the dashboard page set (issue #290, dashboard
-// IA Phase 2: 11 page ids collapsed to 6). Both the sidebar's tab list
+// IA Phase 2: 11 page ids collapsed to 5). Both the sidebar's tab list
 // (lib/Sidebar.svelte) and App.svelte's page mount derive from this array,
 // so a page added here appears consistently everywhere.
 //
@@ -27,14 +21,12 @@ import Review from "./pages/Review.svelte";
 //   component  the page component to mount
 //   label      sidebar label (optional for deep-link-only pages)
 //   icon       sidebar icon (optional - sidebar items always carry one)
-//   gate       optional gate key; the Sidebar filters 'devtools' behind the
-//              DEVTOOLS_ENABLED env predicate (utils/devtools.js)
 //   inSidebar  false for pages reachable by URL but not listed in the sidebar
 //
 // Removed pages redirect via LEGACY_PAGE_REDIRECTS below (consumed by
 // App.svelte): setup -> overview, maturity -> tokens/warming,
 // quota+models -> plans, logs+metrics+traces -> activity,
-// playground -> devtools, config -> settings.
+// playground/devtools/review/ads -> overview, config -> settings.
 export const NAV_ITEMS = [
   {
     id: "overview",
@@ -45,33 +37,11 @@ export const NAV_ITEMS = [
   { id: "tokens", component: Tokens, label: "Accounts", icon: Users },
   { id: "plans", component: Plans, label: "Models", icon: Cpu },
   { id: "activity", component: Activity, label: "Logs", icon: ScrollText },
-  { id: "ads", component: Ads, label: "Ads", icon: Megaphone },
   {
     id: "settings",
     component: Settings,
     label: "Settings",
     icon: SettingsIcon,
-  },
-  // Dev Tools - agent-only manual testing surface, hidden from the sidebar
-  // (inSidebar:false) but still mounted by App.svelte via pageComponentFor,
-  // so #devtools deep-link keeps working. Gate stays as the second lock.
-  {
-    id: "devtools",
-    component: DevTools,
-    label: "Dev Tools",
-    icon: FlaskConical,
-    gate: "devtools",
-    inSidebar: false,
-  },
-  // REVIEW TEMP - agent-only click-through surface, hidden from the sidebar
-  // (inSidebar:false) but still mounted by App.svelte via pageComponentFor,
-  // so #review deep-link keeps working. WILL BE DELETED.
-  {
-    id: "review",
-    component: Review,
-    label: "REVIEW-TEMP",
-    icon: AlertTriangle,
-    inSidebar: false,
   },
 ];
 
@@ -93,7 +63,10 @@ export const LEGACY_PAGE_REDIRECTS = {
   metrics: { page: "activity", tab: "metrics" },
   traces: { page: "activity", tab: "traces" },
   team: { page: "activity", tab: "keys" },
-  playground: "devtools",
+  playground: "overview",
+  devtools: "overview",
+  review: "overview",
+  ads: "overview",
   config: "settings",
 };
 

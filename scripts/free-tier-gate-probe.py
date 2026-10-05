@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Direct-vs-proxy free-tier gate probe (stdlib only).
 
+FROZEN (2026-10-05): kept runnable, not extended. Every future gate question
+goes through scripts/chat-tools-probe.py + scripts/live-pool-smoke.py; this
+file stays as the deep one-off tool. Do not add modes.
+
 Purpose: isolate proxy bugs from upstream free-tier refusals by replaying
 the verified upstream wire chain directly (like the genuine CLI) and, in
 proxy mode, the same turn through the local gateway. Compare the two legs
@@ -37,10 +41,8 @@ Exit codes:
   3  HELD -- upstream 409: seat held (purchase_capacity / in_use); nothing spent
   4  GATE -- upstream 503 gate refusal on chat; see the printed checklist
 
-Wire references: docs/LIVE-CAPTURE.md (per-turn chain, redirect + UA rules),
-docs/MITM-CAPTURE.md (rig), docs/CLI-WIRE-TRACE.md (admission headers, chat
-and agent-runs shapes), docs/UPSTREAM-CLI.md (session modes, agent maps),
-docs/UPSTREAM-PORT-QUEUE.md (port status).
+Wire references: docs/UPSTREAM.md (wire order, pin procedure, port status),
+docs/TIERS.md (free-tier gate: envelope shape, slot discipline, troubleshooting).
 """
 
 import argparse

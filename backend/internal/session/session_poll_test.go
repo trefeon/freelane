@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"freebuff-proxy/backend/internal/testutil"
+	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // TestPoll404Recreates verifies a poll 404 is treated as ended (recreate
@@ -260,8 +259,7 @@ func TestPollDropsRowOnWaitingRoomRequired(t *testing.T) {
 		t.Errorf("status = %q, want empty (cached row dropped on 428)", snap.Status)
 	}
 
-	// The next EnsureSession re-admits fresh (the pool fires the
-	// WAITING_ROOM_CHAIN before the create).
+	// The next EnsureSession re-admits fresh.
 	if _, err := mgr.EnsureSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}

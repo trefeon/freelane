@@ -29,9 +29,10 @@
 #  reuses any open PR whose title already carries the new version
 #  (per-version skip, never duplicate).
 #
-#  Wire drift is additionally classified by scripts/review-wire-drift.sh and
-#  scripts/drift-exact.sh: COMMENT-ONLY (docs) vs NOTICE (notice copy) vs
-#  FUNCTIONAL (needs a Go-side port).
+#  Wire drift is additionally classified by scripts/review-wire-drift.sh
+#  (default TSV mode; --exact for the export-level MODEL/PRICE/WIRE JSON):
+#  COMMENT-ONLY (docs) vs NOTICE (notice copy) vs FUNCTIONAL (needs a
+#  Go-side port).
 #  1. **Registry pin drift** (the 6 files in backend/internal/registry/testdata/upstream/):
 #     auto-open a PR that runs sync-upstream so the change lands in front of a
 #     human reviewer. Idempotent: reruns reuse the open PR carrying the new
@@ -60,9 +61,8 @@
 #     (scripts/vendor-version.txt + snapshots.json upstream_sha/vendor_version)
 #     to the live wrapper version in ONE atomic commit via
 #     `repin-all.sh --bot <live-version>`, re-runs the pinned verify, and
-#     opens a single per-version re-pin PR whose body embeds the impact map
-#     plus the pin-jump classification. Never auto-merge; the re-pin PR
-#     merges last (wire -> registry -> dashboard -> re-pin).
+#     opens a single per-version re-pin PR whose body embeds the pin-jump
+#     classification. Never auto-merge; the re-pin PR merges last.
 # NOTE: all five PR-opening jobs need Settings -> Actions -> General ->
 # "Allow GitHub Actions to create and approve pull requests".
 name: upstream-drift
@@ -73,16 +73,16 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Wrapper version to check (e.g. 0.0.178); empty polls npm.'
+        description: "Wrapper version to check (e.g. 0.0.178); empty polls npm."
         required: false
-        default: ''
+        default: ""
   schedule:
     # Every 12h (05:17 and 17:17 UTC): the upstream public-sync bot lands
     # batches near-daily. Each run diffs checkpoint -> HEAD, where the
     # checkpoint is the committed pin (snapshots.json upstream_sha), so the
     # report always covers last-recorded ver -> current ver with nothing
     # missed between runs. Close-superseded steps keep one rolling PR per wrapper version.
-    - cron: '17 5,17 * * *'
+    - cron: "17 5,17 * * *"
 
 permissions:
   contents: write
@@ -254,7 +254,6 @@ jobs:
       tui_announce: ${{ steps.tui.outputs.tui_announce }}
       tui_refresh: ${{ steps.tui.outputs.tui_refresh }}
       old_sha: ${{ steps.exact.outputs.old_sha }}
-      impact_announce: ${{ steps.impact.outputs.impact_announce }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -310,8 +309,8 @@ jobs:
           # Export-level MODEL/PRICE/WIRE report, old pin -> new upstream SHA.
           # Exit 1 means action needed; never fail the job on it.
           rc=0
-          bash scripts/drift-exact.sh "" "${{ steps.report.outputs.upstream_sha }}" || rc=$?
-          echo "drift-exact.sh exit code: $rc"
+          bash scripts/review-wire-drift.sh --exact "" "${{ steps.report.outputs.upstream_sha }}" || rc=$?
+          echo "review-wire-drift.sh --exact exit code: $rc"
           {
             echo "exact_action=$(jq -r .summary.action_needed "$EXACT_REPORT")"
             echo "exact_functional=$(jq -r .summary.functional_files "$EXACT_REPORT")"
@@ -348,23 +347,6 @@ jobs:
             jq -r '.refresh[]' "$TUI_REPORT"
             echo "EOF"
           } >>"$GITHUB_OUTPUT"
-
-      - name: Run export impact mapping
-        id: impact
-        env:
-          IMPACT_REPORT: ${{ runner.temp }}/impact.json
-        run: |
-          # Export->consumer map over the exact-report JSON.
-          # Exit 1 means impact entries exist; never fail the job on it.
-          rc=0
-          bash scripts/drift-impact.sh "${{ runner.temp }}/exact.json" || rc=$?
-          echo "drift-impact.sh exit code: $rc"
-          {
-            echo "impact_announce<<EOF"
-            jq -r '.announce[]' "$IMPACT_REPORT"
-            echo "EOF"
-          } >>"$GITHUB_OUTPUT"
-
       - name: Post step summary
         if: always()
         env:
@@ -387,7 +369,7 @@ jobs:
           cat "$DRIFT_REPORT" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Exact drift (scripts/drift-exact.sh)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Exact drift (scripts/review-wire-drift.sh --exact)" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           if [ -f "$EXACT_REPORT" ]; then
             echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -456,20 +438,10 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Check out fresh branch
-        env:
-          BRANCH_NAME: chore/upstream-drift-${{ needs.drift.outputs.upstream_sha }}
-        run: |
-          if git ls-remote --heads origin "$BRANCH_NAME" | grep -q "$BRANCH_NAME"; then
-            git checkout -B "$BRANCH_NAME" origin/"$BRANCH_NAME"
-          else
-            git checkout -b "$BRANCH_NAME"
-          fi
+      - name: Set up branch
+        uses: ./.github/actions/drift-setup
+        with:
+          branch-name: chore/upstream-drift-${{ needs.drift.outputs.upstream_sha }}
 
       - name: Run sync-upstream
         env:
@@ -511,32 +483,14 @@ jobs:
           git push -u origin HEAD
 
       - name: Close superseded sync PRs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
-          NEW_VER: ${{ needs.version_gate.outputs.live_version }}
-        run: |
-          # One rolling sync PR per wrapper version; an older open PR for a
-          # different version is stale the moment a newer version exists.
-          # Titles carrying the new version are kept (per-version skip);
-          # legacy titles without a version fall back to the SHA branch check.
-          gh pr list --state open --json number,title,headRefName \
-            --jq '.[] | select(.title | startswith("chore(registry): sync")) | {number, title, branch: .headRefName}' \
-          | jq -c . \
-          | while read -r pr; do
-              num=$(echo "$pr" | jq -r .number)
-              title=$(echo "$pr" | jq -r .title)
-              branch=$(echo "$pr" | jq -r .branch)
-              if [ -n "$NEW_VER" ] && printf '%s' "$title" | grep -Fq "$NEW_VER"; then
-                echo "Keeping #$num (matches version $NEW_VER); not superseded."
-                continue
-              fi
-              case "$branch" in
-                chore/upstream-drift-"${UPSTREAM_SHA:0:7}"|chore/upstream-drift-"${UPSTREAM_SHA}") ;;
-                *) gh pr close "$num" --comment "Superseded by upstream ${UPSTREAM_SHA:0:7} ($NEW_VER); a fresh sync PR covers the current pin state." \
-                     && git push origin --delete "$branch" || true ;;
-              esac
-            done
+        uses: ./.github/actions/drift-close-superseded
+        with:
+          title-prefixes: |
+            chore(registry): sync
+          branch-prefix: chore/upstream-drift
+          upstream-sha: ${{ needs.drift.outputs.upstream_sha }}
+          new-version: ${{ needs.version_gate.outputs.live_version }}
+          close-comment: ${{ format('Superseded by upstream {0} ({1}); a fresh sync PR covers the current pin state.', needs.drift.outputs.upstream_sha, needs.version_gate.outputs.live_version) }}
 
       - name: Open or update PR
         env:
@@ -569,7 +523,7 @@ jobs:
           - Registry pins (auto-synced in this PR) feed the wire prices map.
           - Regenerate the catalog: go run ./backend/cmd/wiregen -upstream $UPSTREAM_SHA.
 
-          ## Exact model/price changes (scripts/drift-exact.sh)
+          ## Exact model/price changes (scripts/review-wire-drift.sh --exact)
 
           $EXACT_ANNOUNCE
 
@@ -596,18 +550,13 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Clone upstream reference
+      - name: Set up branch and clone
+        uses: ./.github/actions/drift-setup
+        with:
+          branch-name: chore/upstream-wire-${{ needs.drift.outputs.upstream_sha }}
+          clone-reference: "true"
         env:
           FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
-        run: |
-          mkdir -p "$FREEBUFF_REFERENCE_DIR"
-          git clone --depth 50 https://github.com/CodebuffAI/freebuff.git "$FREEBUFF_REFERENCE_DIR"
-          git -C "$FREEBUFF_REFERENCE_DIR" fetch --unshallow || true
 
       - name: Classify wire drift
         id: classify
@@ -621,18 +570,6 @@ jobs:
           echo "$out"
           echo "EOF"
           } >>"$GITHUB_OUTPUT"
-
-      - name: Check out fresh branch
-        env:
-          BRANCH_NAME: chore/upstream-wire-${{ needs.drift.outputs.upstream_sha }}
-        run: |
-          if git ls-remote --heads origin "$BRANCH_NAME" | grep -q "$BRANCH_NAME"; then
-            git checkout -B "$BRANCH_NAME" origin/"$BRANCH_NAME"
-          else
-            git checkout -b "$BRANCH_NAME"
-          fi
-
-      - name: Refresh baseline and write drift report
         env:
           FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
           UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
@@ -705,7 +642,6 @@ jobs:
           CLASSIFICATION: ${{ steps.classify.outputs.classification }}
           EXACT_FUNCTIONAL: ${{ needs.drift.outputs.exact_functional }}
           EXACT_ANNOUNCE: ${{ needs.drift.outputs.exact_announce }}
-          IMPACT_ANNOUNCE: ${{ needs.drift.outputs.impact_announce }}
           TUI_ANNOUNCE: ${{ needs.drift.outputs.tui_announce }}
         run: |
           short="${UPSTREAM_SHA:0:7}"
@@ -729,10 +665,6 @@ jobs:
           ## Backend impact: port the FUNCTIONAL hunks below (Go-side + test)
 
           $EXACT_ANNOUNCE
-
-          ## Export impact map (scripts/drift-impact.sh)
-
-          $IMPACT_ANNOUNCE
 
           ## Frontend impact: picker rows/copy (scripts/drift-tui.sh)
 
@@ -772,34 +704,19 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Set up branch and clone
+        uses: ./.github/actions/drift-setup
+        with:
+          branch-name: chore/upstream-notices-${{ needs.drift.outputs.upstream_sha }}
+          clone-reference: "true"
+        env:
+          FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: false
-
-      - name: Clone upstream reference
-        env:
-          FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
-        run: |
-          mkdir -p "$FREEBUFF_REFERENCE_DIR"
-          git clone --depth 50 https://github.com/CodebuffAI/freebuff.git "$FREEBUFF_REFERENCE_DIR"
-          git -C "$FREEBUFF_REFERENCE_DIR" fetch --unshallow || true
-
-      - name: Check out fresh branch
-        env:
-          BRANCH_NAME: chore/upstream-notices-${{ needs.drift.outputs.upstream_sha }}
-        run: |
-          if git ls-remote --heads origin "$BRANCH_NAME" | grep -q "$BRANCH_NAME"; then
-            git checkout -B "$BRANCH_NAME" origin/"$BRANCH_NAME"
-          else
-            git checkout -b "$BRANCH_NAME"
-          fi
 
       - name: Re-pin notice copy (repin-all.sh steps 2-5)
         env:
@@ -839,37 +756,20 @@ jobs:
               -m "Upstream SHA: ${sha}" \
               -m "Drift summary:" \
               -m "${{ needs.drift.outputs.drift_summary }}" \
-              -m "Notice rewords (scripts/drift-exact.sh):" \
+              -m "Notice rewords (scripts/review-wire-drift.sh --exact):" \
               -m "${{ needs.drift.outputs.exact_announce }}"
           fi
           git push -u origin HEAD
 
       - name: Close superseded notices PRs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
-          NEW_VER: ${{ needs.version_gate.outputs.live_version }}
-        run: |
-          # One rolling notices PR per wrapper version; titles carrying the
-          # new version are kept (per-version skip), legacy titles fall back
-          # to the SHA branch check.
-          gh pr list --state open --json number,title,headRefName \
-            --jq '.[] | select(.title | startswith("chore(wire): re-pin notice copy to vendor")) | {number, title, branch: .headRefName}' \
-          | jq -c . \
-          | while read -r pr; do
-              num=$(echo "$pr" | jq -r .number)
-              title=$(echo "$pr" | jq -r .title)
-              branch=$(echo "$pr" | jq -r .branch)
-              if [ -n "$NEW_VER" ] && printf '%s' "$title" | grep -Fq "$NEW_VER"; then
-                echo "Keeping #$num (matches version $NEW_VER); not superseded."
-                continue
-              fi
-              case "$branch" in
-                chore/upstream-notices-"${UPSTREAM_SHA:0:7}"|chore/upstream-notices-"${UPSTREAM_SHA}") ;;
-                *) gh pr close "$num" --comment "Superseded by upstream ${UPSTREAM_SHA:0:7} ($NEW_VER); a fresh notices re-pin PR covers the current pin state." \
-                     && git push origin --delete "$branch" || true ;;
-              esac
-            done
+        uses: ./.github/actions/drift-close-superseded
+        with:
+          title-prefixes: |
+            chore(wire): re-pin notice copy to vendor
+          branch-prefix: chore/upstream-notices
+          upstream-sha: ${{ needs.drift.outputs.upstream_sha }}
+          new-version: ${{ needs.version_gate.outputs.live_version }}
+          close-comment: ${{ format('Superseded by upstream {0} ({1}); a fresh notices re-pin PR covers the current pin state.', needs.drift.outputs.upstream_sha, needs.version_gate.outputs.live_version) }}
 
       - name: Open or update PR
         env:
@@ -896,7 +796,7 @@ jobs:
 
           $DRIFT_SUMMARY
 
-          ## Notice rewords (scripts/drift-exact.sh, NOTICE rows only)
+          ## Notice rewords (scripts/review-wire-drift.sh --exact, NOTICE rows only)
 
           $EXACT_ANNOUNCE
 
@@ -939,24 +839,19 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Set up branch and clone
+        uses: ./.github/actions/drift-setup
+        with:
+          branch-name: chore/upstream-repin-${{ needs.drift.outputs.upstream_sha }}
+          clone-reference: "true"
+        env:
+          FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: false
-
-      - name: Clone upstream reference
-        env:
-          FREEBUFF_REFERENCE_DIR: ${{ runner.temp }}/freebuff-ref
-        run: |
-          mkdir -p "$FREEBUFF_REFERENCE_DIR"
-          git clone --depth 50 https://github.com/CodebuffAI/freebuff.git "$FREEBUFF_REFERENCE_DIR"
-          git -C "$FREEBUFF_REFERENCE_DIR" fetch --unshallow || true
 
       - name: Check re-pin interlocks
         id: locks
@@ -1006,17 +901,6 @@ jobs:
               echo "Clear: no open drift PRs; functional clearance satisfied for \`$NEW_VER\`."
             fi
           } >>"$GITHUB_STEP_SUMMARY"
-
-      - name: Check out fresh branch
-        if: steps.locks.outputs.blocked == ''
-        env:
-          BRANCH_NAME: chore/upstream-repin-${{ needs.drift.outputs.upstream_sha }}
-        run: |
-          if git ls-remote --heads origin "$BRANCH_NAME" | grep -q "$BRANCH_NAME"; then
-            git checkout -B "$BRANCH_NAME" origin/"$BRANCH_NAME"
-          else
-            git checkout -b "$BRANCH_NAME"
-          fi
 
       - name: Run auto re-pin (repin-all.sh --bot)
         if: steps.locks.outputs.blocked == ''
@@ -1072,31 +956,14 @@ jobs:
 
       - name: Close superseded re-pin PRs
         if: steps.locks.outputs.blocked == '' && steps.commit.outputs.skip_pr != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
-          NEW_VER: ${{ needs.version_gate.outputs.live_version }}
-        run: |
-          # One rolling re-pin PR per wrapper version; titles carrying the
-          # new version are kept (per-version skip), older ones are stale
-          # the moment a newer version exists.
-          gh pr list --state open --json number,title,headRefName \
-            --jq '.[] | select(.title | startswith("chore(wire): re-pin to vendor")) | {number, title, branch: .headRefName}' \
-          | jq -c . \
-          | while read -r pr; do
-              num=$(echo "$pr" | jq -r .number)
-              title=$(echo "$pr" | jq -r .title)
-              branch=$(echo "$pr" | jq -r .branch)
-              if [ -n "$NEW_VER" ] && printf '%s' "$title" | grep -Fq "$NEW_VER"; then
-                echo "Keeping #$num (matches version $NEW_VER); not superseded."
-                continue
-              fi
-              case "$branch" in
-                chore/upstream-repin-"${UPSTREAM_SHA:0:7}"|chore/upstream-repin-"${UPSTREAM_SHA}") ;;
-                *) gh pr close "$num" --comment "Superseded by upstream ${UPSTREAM_SHA:0:7} ($NEW_VER); a fresh re-pin PR covers the current pin state." \
-                     && git push origin --delete "$branch" || true ;;
-              esac
-            done
+        uses: ./.github/actions/drift-close-superseded
+        with:
+          title-prefixes: |
+            chore(wire): re-pin to vendor
+          branch-prefix: chore/upstream-repin
+          upstream-sha: ${{ needs.drift.outputs.upstream_sha }}
+          new-version: ${{ needs.version_gate.outputs.live_version }}
+          close-comment: ${{ format('Superseded by upstream {0} ({1}); a fresh re-pin PR covers the current pin state.', needs.drift.outputs.upstream_sha, needs.version_gate.outputs.live_version) }}
 
       - name: Open or update PR
         if: steps.locks.outputs.blocked == '' && steps.commit.outputs.skip_pr != 'true'
@@ -1108,7 +975,6 @@ jobs:
           NEW_VER: ${{ needs.version_gate.outputs.live_version }}
           DRIFT_SUMMARY: ${{ needs.drift.outputs.drift_summary }}
           EXACT_ANNOUNCE: ${{ needs.drift.outputs.exact_announce }}
-          IMPACT_ANNOUNCE: ${{ needs.drift.outputs.impact_announce }}
           REPIN_CLASSIFY: ${{ steps.repin.outputs.repin_classify }}
         run: |
           short="${UPSTREAM_SHA:0:7}"
@@ -1130,13 +996,9 @@ jobs:
           $REPIN_CLASSIFY
           \`\`\`
 
-          ## Exact model/price changes (scripts/drift-exact.sh)
+          ## Exact model/price changes (scripts/review-wire-drift.sh --exact)
 
           $EXACT_ANNOUNCE
-
-          ## Export impact map (scripts/drift-impact.sh)
-
-          $IMPACT_ANNOUNCE
 
           Verified: dual pins advanced atomically (scripts/vendor-version.txt plus snapshots.json upstream_sha/vendor_version), wiregen regen, check-upstream.sh $UPSTREAM_SHA exit 0, wirefacts plus TestFallbackParityWithPinnedUpstream green.
           Never auto-merge: the owner merges after green gates.
@@ -1163,50 +1025,20 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Close superseded drift-data PRs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
-          NEW_VER: ${{ needs.version_gate.outputs.live_version }}
-        run: |
-          # Mirror of the registry job's close-superseded: one rolling PR per
-          # wrapper version; titles carrying the new version are kept
-          # (per-version skip), legacy titles fall back to the SHA check.
-          gh pr list --state open --json number,title,headRefName \
-            --jq '.[] | select(.title | startswith("chore(dashboard): refresh upstream-drift embed to vendor")) | {number, title, branch: .headRefName}' \
-          | jq -c . \
-          | while read -r pr; do
-              num=$(echo "$pr" | jq -r .number)
-              title=$(echo "$pr" | jq -r .title)
-              branch=$(echo "$pr" | jq -r .branch)
-              if [ -n "$NEW_VER" ] && printf '%s' "$title" | grep -Fq "$NEW_VER"; then
-                echo "Keeping #$num (matches version $NEW_VER); not superseded."
-                continue
-              fi
-              case "$branch" in
-                chore/upstream-drift-data-"${UPSTREAM_SHA:0:7}"|chore/upstream-drift-data-"${UPSTREAM_SHA}") ;;
-                *) gh pr close "$num" --comment "Superseded by upstream ${UPSTREAM_SHA:0:7} ($NEW_VER); a fresh drift-data PR covers the current embed." \
-                     && git push origin --delete "$branch" || true ;;
-              esac
-            done
+        uses: ./.github/actions/drift-close-superseded
+        with:
+          title-prefixes: |
+            chore(dashboard): refresh upstream-drift embed to vendor
+          branch-prefix: chore/upstream-drift-data
+          upstream-sha: ${{ needs.drift.outputs.upstream_sha }}
+          new-version: ${{ needs.version_gate.outputs.live_version }}
+          close-comment: ${{ format('Superseded by upstream {0} ({1}); a fresh drift-data PR covers the current embed.', needs.drift.outputs.upstream_sha, needs.version_gate.outputs.live_version) }}
 
       - name: Check out data branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHA: ${{ needs.drift.outputs.upstream_sha }}
-        run: |
-          # Switch branches BEFORE refreshing drift.json: the refresh dirties
-          # the worktree, and switching after would abort on local changes.
-          BRANCH="chore/upstream-drift-data-${UPSTREAM_SHA:0:7}"
-          if git ls-remote --heads origin "$BRANCH" | grep -q "$BRANCH"; then
-            git checkout -B "$BRANCH" origin/"$BRANCH"
-          else
-            git checkout -b "$BRANCH"
-          fi
+        uses: ./.github/actions/drift-setup
+        with:
+          branch-name: chore/upstream-drift-data-${{ needs.drift.outputs.upstream_sha }}
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

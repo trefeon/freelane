@@ -14,7 +14,7 @@ import {
   configureQueueDefaults,
   getQueueDefaults,
   resetQueueDefaults,
-} from "./queueDefaults.js";
+} from "./poolStrategy.js";
 
 // Contract sweep: parsePinEntries / distinctPinModels / predictNextAccount
 // were deleted — the PIN list is canonicalized backend-side (pins/pins_error
@@ -22,7 +22,7 @@ import {
 // /admin/api/pool/next-account. What stays is the badge math over
 // gateway-owned defaults, plus the LB-11 misconfiguration guard.
 //
-// LB-11 revisited (CI e2e dashboard.spec.ts:1107 is the binding contract):
+// LB-11 revisited (CI e2e dashboard-settings.spec.ts:1107 is the binding contract):
 // the loader discards unparseable db values and runs Balance defaults, so
 // the badge MUST report the effective posture ("balance"), not "custom".
 // Typo visibility belongs at settings write-time validation, not the badge.

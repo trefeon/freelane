@@ -23,7 +23,7 @@
   import {
     touchOptions as sharedTouchOptions,
     touchLabel,
-  } from "../utils/touchModels.js";
+  } from "../modelOptions.js";
   import { tr } from "../i18n.js";
   import { formatLocalDateTime } from "../utils/format.js";
 
@@ -474,7 +474,7 @@
   onMount(() => {
     recordPageVisit("maturity");
     // Served-model catalog for the touch-model select (shared
-    // utils/touchModels.js, priced labels kept).
+    // modelOptions.js touch helpers, priced labels kept).
     (async () => {
       try {
         const res = await fetchAPI(adminApi.models);

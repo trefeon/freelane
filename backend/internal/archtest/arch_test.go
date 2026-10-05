@@ -13,16 +13,17 @@
 //
 // Rule summary:
 //   - Leaves (config, modelcat, clicreds, egress, notify, phasetiming,
-//     ratelimit, reasoningcache, stealth, tokenestimate, tokenhealth,
+//     ratelimit, reasoningcache, stealth, tokenestimate,
 //     updatecheck): zero internal imports. They own facts; they do not know
 //     about the rest of the system.
 //   - convert: pure JSON transformation. Only modelcat (+ pre-approved
 //     reasoningcache/tokenestimate for the reasoning-restore and token-count
 //     paths, issue #279).
 //   - Middle layers (registry, telemetry, logring, testutil, upstream,
-//     session, runs, pool, dashboard): exactly the edges below. Never upward
-//     into server.
-//   - server: top of the internal stack, imports everything.
+//     session, runs, pool, dashboard, admin): exactly the edges below.
+//     Never upward into server.
+//   - server: top of the internal stack, imports everything (including
+//     admin, which owns the /admin surface moved out of server).
 //   - cmd/*: entrypoints, imports everything.
 //
 // A dependency that is not in this file is not allowed. Extending the matrix
@@ -57,9 +58,7 @@ var allowed = map[string][]string{
 	"internal/phasetiming":    {},
 	"internal/ratelimit":      {},
 	"internal/reasoningcache": {},
-	"internal/stealth":        {},
 	"internal/tokenestimate":  {}, // o200k_base BPE, stdlib only
-	"internal/tokenhealth":    {},
 	"internal/store":          {}, // history backend (ADR-0016); stdlib + sqlite driver only
 	"internal/wirefacts":      {}, // Wave D codegen foundation: verbatim upstream snapshots, stdlib only
 
@@ -120,9 +119,22 @@ var allowed = map[string][]string{
 		"internal/upstream",
 		"internal/store", // history query service (ADR-0016)
 	},
+	"internal/admin": { // admin/dashboard surface moved out of server (gateway purge)
+		"internal/config",
+		"internal/dashboard",
+		"internal/egress",      // diag + region result plumbing
+		"internal/modelcat",    // smoke probe-model selection
+		"internal/phasetiming", // smoke/playground chat phase timing
+		"internal/pool",
+		"internal/ratelimit",
+		"internal/registry",
+		"internal/store", // settings overlay + page state
+		"internal/upstream",
+	},
 
 	// ---- layer 5+: top of the stack ----
 	"internal/server": { // orchestration point; imports everything below
+		"internal/admin",
 		"internal/config",
 		"internal/convert",
 		"internal/dashboard",
@@ -162,14 +174,13 @@ var allowed = map[string][]string{
 	"internal/cli/setup":   {},
 	"internal/cli/update":  {},
 	"internal/cli/service": {},
-	"internal/cli/doctor": { // -doctor diagnostics
+	"internal/cli/doctor": { // -doctor/-test-token/-validate-tokens diagnostics
 		"internal/config",
 		"internal/egress",
 		"internal/registry",
 		"internal/upstream",
 	},
 	"internal/cli/refreshtoken": {"internal/config", "internal/upstream"},
-	"internal/cli/validate":     {"internal/config", "internal/upstream"},
 }
 
 func normalize(p string) string {

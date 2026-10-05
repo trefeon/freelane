@@ -36,7 +36,30 @@
     savePageState,
     pageStateNotice,
   } from "../stores/pageState.js";
-  import { loadPageSize, savePageSize } from "../utils/pageSize.js";
+  // Global page-size memory (folded from utils/pageSize.js — the pager
+  // below is its only consumer): one key shared by all tables.
+  const PAGE_SIZE_KEY = "fp-page-size";
+  const PAGE_SIZE_OPTIONS = [10, 50, 100];
+  const DEFAULT_PAGE_SIZE = 10;
+  function loadPageSize() {
+    try {
+      const raw = window?.localStorage?.getItem(PAGE_SIZE_KEY);
+      const n = Number(raw);
+      if (Number.isInteger(n) && PAGE_SIZE_OPTIONS.includes(n)) return n;
+    } catch {
+      // Storage unavailable (private mode, SSR) — default stands.
+    }
+    return DEFAULT_PAGE_SIZE;
+  }
+  function savePageSize(n) {
+    try {
+      if (Number.isInteger(n) && PAGE_SIZE_OPTIONS.includes(n)) {
+        window?.localStorage?.setItem(PAGE_SIZE_KEY, String(n));
+      }
+    } catch {
+      // Storage unavailable — the pager just forgets on nav.
+    }
+  }
   import { readPageHash, scheduleHashUpdate } from "../utils/tableUrlState.js";
 
   let {

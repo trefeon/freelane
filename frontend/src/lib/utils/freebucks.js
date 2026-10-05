@@ -310,7 +310,7 @@ export function freebucksDisplayModel(token, nowMs = Date.now()) {
   const dailyLeft = wireNum(daily?.remaining);
   // Gap-fill only — the served figures stay authoritative. Older payloads
   // send `remaining` without `spent`; the daily window's own meter mirrors
-  // this in FreebucksQuotaBar.
+  // this in the AllowancesPanel meter.
   const dailySpent =
     wireNum(daily?.spent) ??
     (dailyLimit != null && dailyLeft != null

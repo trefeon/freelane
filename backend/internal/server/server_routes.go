@@ -3,188 +3,11 @@ package server
 import (
 	"context"
 	"fmt"
-	"freebuff-proxy/backend/internal/dashboard"
-	"io/fs"
 	"math"
 	"net/http"
 	"strings"
 	"time"
 )
-
-// registerAdminRoutes mounts every dashboard.AdminRoutes row on the mux.
-// Each row's Auth level selects the wrapping middleware stack it has always
-// carried (see dashboard.AdminRoute for the level semantics); POST and
-// DELETE rows are additionally wired through the CSRF gate. A row whose
-// Path has no handler mapping panics — the table and the mapper ship as
-// one commit.
-func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
-	for _, r := range dashboard.AdminRoutes {
-		h := s.adminHandler(r)
-		// POST, PUT, and DELETE rows mutate state through the session cookie,
-		// so all three carry the CSRF gate (GET rows are reads; the gate
-		// itself skips GET/HEAD anyway).
-		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete {
-			h = s.admin.adminCSRF(h)
-		}
-		switch r.Auth {
-		case dashboard.AuthNone:
-			// No auth wrapper: login page, logout, static assets.
-		case dashboard.AuthDashboard:
-			h = s.admin.dashboardAuth(h)
-		case dashboard.AuthSensitive:
-			h = s.admin.adminSensitive(h)
-			h = s.admin.dashboardAuth(h)
-		case dashboard.AuthAdminToken:
-			h = s.admin.adminSensitive(h)
-			h = s.requireAdminToken(h)
-		default:
-			panic("server: unknown admin auth level " + r.Auth)
-		}
-		mux.Handle(r.Method+" "+r.Path, h)
-	}
-}
-
-// adminHandler resolves one AdminRoutes row to its handler implementation,
-// before auth wrapping. Unmapped paths panic: a table row without an
-// implementation is a build invariant violation.
-func (s *Server) adminHandler(r dashboard.AdminRoute) http.Handler {
-	switch r.Method + " " + r.Path {
-	case "POST /admin/reload":
-		return http.HandlerFunc(s.admin.handleReload)
-	case "GET /admin/login":
-		return http.HandlerFunc(s.admin.handleAdminLogin)
-	case "POST /admin/login":
-		return http.HandlerFunc(s.admin.handleAdminLogin)
-	case "POST /admin/logout":
-		return http.HandlerFunc(s.admin.handleAdminLogout)
-	case "GET /admin/api/overview":
-		return s.dash.APIHandler("overview")
-	case "GET /admin/api/tokens":
-		return s.dash.APIHandler("tokens")
-	case "GET /admin/api/events":
-		return http.HandlerFunc(s.dash.HandleEvents)
-	case "GET /admin/api/probe-status":
-		return s.dash.APIHandler("probe-status")
-	case "GET /admin/api/models":
-		return s.dash.APIHandler("models")
-	case "GET /admin/api/traces":
-		return s.dash.APIHandler("traces")
-	case "GET /admin/api/setup":
-		return s.dash.APIHandler("setup")
-	case "GET /admin/api/config":
-		return s.dash.APIHandler("config")
-	case "GET /admin/api/config/meta":
-		return http.HandlerFunc(s.dash.APIConfigMeta)
-	case "GET /admin/api/settings":
-		return http.HandlerFunc(s.admin.handleSettingsGet)
-	case "POST /admin/api/settings":
-		return http.HandlerFunc(s.admin.handleSettingsPost)
-	case "DELETE /admin/api/settings/{key}":
-		return http.HandlerFunc(s.admin.handleSettingsDelete)
-	case "GET /admin/api/pages/{id}":
-		return http.HandlerFunc(s.admin.handlePageStateGet)
-	case "PUT /admin/api/pages/{id}":
-		return http.HandlerFunc(s.admin.handlePageStatePut)
-	case "GET /admin/api/logs":
-		return s.dash.APIHandler("logs")
-	case "GET /admin/api/quota/history":
-		return s.dash.APIHandler("quota/history")
-	case "GET /admin/api/maturity/history":
-		return s.dash.APIHandler("maturity/history")
-	case "GET /admin/api/logs/history":
-		return s.dash.APIHandler("logs/history")
-	case "GET /admin/api/logs/rollup":
-		return http.HandlerFunc(s.dash.APILogsRollup)
-	case "GET /admin/api/logs/export":
-		return http.HandlerFunc(s.dash.APILogsExport)
-	case "POST /admin/api/logs/import":
-		return http.HandlerFunc(s.dash.APILogsImport)
-	case "GET /admin/api/activity/rollup":
-		return http.HandlerFunc(s.dash.APIActivityRollup)
-	case "GET /admin/api/activity/top":
-		return http.HandlerFunc(s.dash.APIActivityTop)
-	case "GET /admin/api/metrics":
-		return s.dash.APIHandler("metrics")
-	case "GET /admin/api/usage":
-		return s.dash.APIHandler("usage")
-	case "GET /admin/api/version":
-		return http.HandlerFunc(s.dash.APIVersion)
-	case "GET /admin/api/auth/status":
-		return http.HandlerFunc(s.admin.handleAdminAuthStatus)
-	case "GET /admin/api/notices":
-		return s.dash.APIHandler("notices")
-	case "GET /admin/api/ads/summary":
-		return s.dash.APIHandler("ads/summary")
-	case "GET /admin/api/ads/legs":
-		return s.dash.APIHandler("ads/legs")
-	case "GET /admin/api/pool/next-account":
-		return http.HandlerFunc(s.dash.APINextAccount)
-	case "GET /admin/api/config/defaults":
-		return http.HandlerFunc(s.dash.APIConfigDefaults)
-	case "GET /admin", "GET /admin/", "GET /admin/tokens", "GET /admin/models", "GET /admin/traces",
-		"GET /admin/setup", "GET /admin/config", "GET /admin/logs", "GET /admin/metrics":
-		// SPA shell routes: the gateway serves the Svelte app directly.
-		return http.HandlerFunc(s.dash.ServeSPA)
-	case "GET /admin/playground":
-		// Server-side DEVTOOLS_ENABLED gate: the playground shell is a
-		// Dev Tools page; a direct GET must 404 when the knob is off.
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !s.cfg.Load().DevToolsEnabled {
-				s.dash.RenderResult(w, http.StatusNotFound, false, "dev tools are disabled — set DEVTOOLS_ENABLED=true to enable the playground", "devtools_disabled")
-				return
-			}
-			s.dash.ServeSPA(w, r)
-		})
-	case "POST /admin/playground/chat":
-		return http.HandlerFunc(s.admin.handlePlaygroundChat)
-	case "POST /admin/login/start":
-		return http.HandlerFunc(s.admin.handleLoginStart)
-	case "GET /admin/login/status":
-		return http.HandlerFunc(s.admin.handleLoginStatus)
-	case "POST /admin/config":
-		return http.HandlerFunc(s.admin.handleConfigSave)
-	case "POST /admin/tokens/{id}/unlock":
-		return http.HandlerFunc(s.admin.handleTokenUnlock)
-	case "POST /admin/tokens/{id}/lock":
-		return http.HandlerFunc(s.admin.handleTokenLock)
-	case "POST /admin/tokens/{id}/unlock-lock":
-		return http.HandlerFunc(s.admin.handleTokenUnlockLock)
-	case "POST /admin/tokens/{id}/finish":
-		return http.HandlerFunc(s.admin.handleTokenFinish)
-	case "POST /admin/tokens/{id}/drop-session":
-		return http.HandlerFunc(s.admin.handleTokenDropSession)
-	case "POST /admin/tokens/{id}/refund-refresh":
-		return http.HandlerFunc(s.admin.handleTokenRefundRefresh)
-	case "POST /admin/tokens/{id}/test":
-		return http.HandlerFunc(s.admin.handleTokenTest)
-	case "POST /admin/tokens/test-all":
-		return http.HandlerFunc(s.admin.handleTokensTestAll)
-	case "POST /admin/tokens/streak-touch":
-		return http.HandlerFunc(s.admin.handleTokensStreakTouch)
-	case "POST /admin/tokens/{id}/session":
-		return http.HandlerFunc(s.admin.handleTokenSpawnSession)
-	case "POST /admin/tokens/add":
-		return http.HandlerFunc(s.admin.handleTokenAdd)
-	case "POST /admin/tokens/remove":
-		return http.HandlerFunc(s.admin.handleTokenRemove)
-	case "POST /admin/tokens/swap":
-		return http.HandlerFunc(s.admin.handleTokenSwap)
-	case "POST /admin/diag":
-		return http.HandlerFunc(s.admin.handleDiag)
-	case "POST /admin/api/change-password":
-		return http.HandlerFunc(s.admin.handleAdminChangePassword)
-	case "POST /admin/api/require-login":
-		return http.HandlerFunc(s.admin.handleAdminRequireLogin)
-	case "POST /admin/smoke":
-		return http.HandlerFunc(s.admin.handleSmoke)
-	case "POST /admin/restart":
-		return http.HandlerFunc(s.admin.handleAdminRestart)
-	case "GET /admin/assets/":
-		return noDirListing(http.StripPrefix("/admin/assets/", http.FileServerFS(mustSubFS(dashboard.DistFS(), "assets"))))
-	default:
-		panic("server: no admin handler for " + r.Method + " " + r.Path)
-	}
-}
 
 // handleRoot answers GET /: 302 to /admin when the dashboard is enabled, 404
 // otherwise. The exact-root pattern leaves every other path on the ServeMux
@@ -207,7 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	if s.cfg.Load().DashboardEnabled {
-		s.registerAdminRoutes(mux)
+		s.admin.RegisterAdminRoutes(mux, s.dash, s.cfg.Load, s.requireAdminToken)
 	}
 	// CORS middleware wraps the whole route table: it answers OPTIONS
 	// preflights on the /v1/* API surface with 204 and stamps the allow
@@ -312,27 +135,4 @@ func (s *Server) Handler() http.Handler {
 	// responses are exempted inside by Content-Type gate; HEAD and
 	// no-body statuses are skipped.
 	return gzipMiddleware(h)
-}
-
-// mustSubFS returns the named subtree of an embed.FS. The directory is
-// embedded at compile time, so a missing subtree is an invariant violation,
-// not a runtime condition.
-func mustSubFS(fsys fs.FS, dir string) fs.FS {
-	sub, err := fs.Sub(fsys, dir)
-	if err != nil {
-		panic("dashboard: embedded subtree missing: " + err.Error())
-	}
-	return sub
-}
-
-// noDirListing rejects directory requests so FileServerFS never renders an
-// index listing of the embedded assets.
-func noDirListing(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/") {
-			http.NotFound(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

@@ -16,12 +16,7 @@
 package server
 
 import (
-	"log/slog"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
-
+	"freebuff-proxy/backend/internal/admin"
 	"freebuff-proxy/backend/internal/config"
 	"freebuff-proxy/backend/internal/convert"
 	"freebuff-proxy/backend/internal/dashboard"
@@ -35,6 +30,11 @@ import (
 	"freebuff-proxy/backend/internal/tokenestimate"
 	"freebuff-proxy/backend/internal/updatecheck"
 	"freebuff-proxy/backend/internal/upstream"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 const (
@@ -63,9 +63,11 @@ type Server struct {
 	// hist is the dashboard history store (nil = live-only views). Threaded
 	// into the dashboard at construction; closed via Close on shutdown.
 	hist *store.Store
-	// adminAuth guards the dashboard: a stateless HMAC-signed session cookie
-	// issued against ADMIN_TOKEN, plus a per-IP login rate limiter.
-	adminAuth *adminAuth
+	// admin owns the /admin surface (issue #250, package admin): the admin
+	// handlers are methods on *admin.adminHandlers, not *Server, so the API
+	// surface and the admin/dashboard surface do not share one mutable god
+	// struct. The cookie signer lives inside it (built by NewHandlers).
+	admin *admin.Handlers
 	// configPath is the -config JSON path ("" when none); reloads re-apply it
 	// so JSON overrides survive dashboard saves and /admin/reload.
 	configPath string
@@ -83,10 +85,9 @@ type Server struct {
 	// tokenEstimator counts tokens locally for /v1/messages/count_tokens
 	// (nil only if the embedded codec failed to initialize at startup).
 	tokenEstimator *tokenestimate.Estimator
-	// loginFlows is the in-flight login-flow registry keyed by flow id
-	// (fingerprint): start POSTs /api/auth/cli/code, status polls it until
-	// the authToken lands (then AddToken + persist).
-	loginFlows map[string]*loginFlow
+	// loginFlows now lives in package admin (built by NewHandlers): start
+	// POSTs /api/auth/cli/code, status polls it until the authToken lands
+	// (then AddToken + persist).
 	// reasoningCache caches reasoning content and signatures for tool calls across turns.
 	reasoningCache *reasoningcache.Cache
 	// rateLimiter caps client request rates per source IP (issue #137).
@@ -107,11 +108,6 @@ type Server struct {
 	// warnedTimezone is the last invalid SESSION_TIMEZONE value warned about,
 	// so a dashboard save (or a reload with the same bad value) warns once.
 	warnedTimezone atomic.Pointer[string]
-
-	// admin owns the /admin surface (issue #250): the admin handlers are
-	// methods on *adminHandlers, not *Server, so the API surface and the
-	// admin surface do not share one mutable god struct.
-	admin *adminHandlers
 
 	// gates are the per-Server access-log quiescence gates (issue #252):
 	// previously process-global, now owned per instance so two Servers do
@@ -299,7 +295,7 @@ func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.
 	if logger == nil {
 		logger = slog.Default()
 	}
-	s := &Server{pool: p, reg: reg, logger: logger, started: time.Now(), configPath: configPath, loginFlows: make(map[string]*loginFlow), logs: logs, gates: newAccessGates()}
+	s := &Server{pool: p, reg: reg, logger: logger, started: time.Now(), configPath: configPath, logs: logs, gates: newAccessGates()}
 	s.applyConfig(cfg)
 	s.rateLimiter = ratelimit.New(cfg.RateLimitPerIP, cfg.RateLimitBurst, 10000)
 	// The token estimator shares one o200k_base codec process-wide, so
@@ -329,28 +325,27 @@ func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.
 			p.SetHistorySink(s.dash)
 		}
 	}
-	s.adminAuth = newAdminAuth()
-	s.admin = &adminHandlers{
-		logfunc:        func() *slog.Logger { return s.logger },
-		pool:           p,
-		reg:            reg,
-		cfgLoad:        s.cfg.Load,
-		cfgStore:       s.applyConfig,
-		configPath:     configPath,
-		settings:       s.hist,
-		adminAuth:      s.adminAuth,
-		loginFlows:     s.loginFlows,
-		authClientFunc: func() *upstream.Client { return s.authClient },
-		rateLimiter:    s.rateLimiter,
-		handleChat:     s.handleChat,
-		egressResult: func() (egress.Result, bool) {
+	s.admin = admin.NewHandlers(admin.Deps{
+		Logfunc:    func() *slog.Logger { return s.logger },
+		Pool:       p,
+		Reg:        reg,
+		CfgLoad:    s.cfg.Load,
+		CfgStore:   s.applyConfig,
+		ConfigPath: configPath,
+		Settings:   s.hist,
+		AuthClientFunc: func() *upstream.Client {
+			return s.authClient
+		},
+		RateLimiter: s.rateLimiter,
+		HandleChat:  s.handleChat,
+		EgressResult: func() (egress.Result, bool) {
 			t := s.egressTracker.Load()
 			if t == nil {
 				return egress.Result{}, false
 			}
 			return t.Result()
 		},
-	}
+	})
 	s.reasoningCache = reasoningcache.New(10000, 2*time.Hour)
 	return s
 }
@@ -358,14 +353,14 @@ func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.
 // FlushSettingsSpill drains the settings WAL spill: every overlay delta
 // enqueued before it returns applied. Tests asserting persisted rows call
 // this after a mutation (production never needs it — Close drains).
-func (s *Server) FlushSettingsSpill() { s.admin.flushSettingsSpill() }
+func (s *Server) FlushSettingsSpill() { s.admin.FlushSettingsSpill() }
 
 // Close flushes and releases server-owned resources: the settings spill
 // first (so the last overlay deltas land before the store closes), then
 // the dashboard history consumer and store. Safe to call on a server built
 // without WithHistory.
 func (s *Server) Close() error {
-	s.admin.closeSettingsSpill()
+	s.admin.CloseSettingsSpill()
 	if s.dash != nil {
 		return s.dash.Close()
 	}

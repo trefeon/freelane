@@ -184,7 +184,7 @@ func TestCanonicalKeysCoverAllOfficialTools(t *testing.T) {
 
 func TestIsHollowSignatureTool(t *testing.T) {
 	t.Run("injected end_turn reads hollow", func(t *testing.T) {
-		// The exact shape injectEndTurnTool appends (schemacache_endturn.go):
+		// The exact shape injectEndTurnTool appends (schemacache_store.go):
 		// the hollow definition the vendor comment names — one hollow
 		// definition with an empty schema and a one-line description never
 		// shipped. Pinned so any future injection edit re-proves its

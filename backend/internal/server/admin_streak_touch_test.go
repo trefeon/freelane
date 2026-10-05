@@ -1,6 +1,7 @@
 package server
 
 import (
+	"freebuff-proxy/backend/internal/admin"
 	"freebuff-proxy/backend/internal/dashboard"
 	"net/http"
 	"net/http/httptest"
@@ -33,9 +34,10 @@ func TestStreakTouchRoutePinned(t *testing.T) {
 		t.Errorf("streak-touch auth = %q, want %q", found.Auth, dashboard.AuthSensitive)
 	}
 
-	s := &Server{}
+	a := admin.NewHandlers(admin.Deps{})
 	mux := http.NewServeMux()
-	s.registerAdminRoutes(mux) // panics when adminHandler has no case for the row
+	noop := func(h http.Handler) http.HandlerFunc { return h.ServeHTTP }
+	a.RegisterAdminRoutes(mux, nil, nil, noop) // panics when routeHandler has no case for the row
 	req := httptest.NewRequest(http.MethodDelete, "/admin/tokens/streak-touch", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

@@ -1,5 +1,6 @@
-// Package doctor implements the -doctor and -test-token modes: environment
-// and configuration diagnostics plus a zero-cost token probe.
+// Package doctor implements the -doctor, -test-token, and -validate-tokens
+// modes: environment and configuration diagnostics plus zero-cost and
+// non-mutating token probes.
 package doctor
 
 import (
@@ -7,17 +8,16 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/egress"
+	"freebuff-proxy/backend/internal/registry"
+	"freebuff-proxy/backend/internal/upstream"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/egress"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // egressRegionRow renders the doctor's egress region line from the direct

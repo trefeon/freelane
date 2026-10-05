@@ -162,37 +162,20 @@ func repoRoot(t *testing.T) string {
 // committed units are versioned samples; this test asserts the field parity
 // (cwd, binary path, log destinations) that MUST hold:
 //
-//   - launchdPlist's contract (WorkingDirectory, ProgramArguments, /tmp log
-//     paths, label) must equal scripts/com.freebuff-proxy.plist for the
-//     sample's binary path, so a manually installed LaunchAgent resolves
-//     ./.env next to the binary instead of starting with cwd=/" (the config
-//     "vanishes" trap).
 //   - systemdUserUnit and scripts/freebuff-proxy.service are intentionally
 //     DIFFERENT platform models and this test pins that divergence as
 //     deliberate: the builder is the --user unit (exe-dir cwd, WantedBy=
 //     default.target); the committed sample is the system unit (/var/lib/
 //     freebuff-proxy, dedicated system user, WantedBy=multi-user.target).
+//
+// The launchd side has no committed sample (scripts plist cut; the macOS
+// flow renders it at install time): launchdPlist's contract stays pinned by
+// TestLaunchdPlist above.
 func TestCommittedServiceUnitsMatchBuilders(t *testing.T) {
 	root := repoRoot(t)
 
-	// --- launchd: exact parity with the builder ---------------------------
 	bin := "/usr/local/bin/freebuff-proxy"
 	dir := "/usr/local/bin"
-	plistPath := filepath.Join(root, "scripts", "com.freebuff-proxy.plist")
-	want := launchdPlist(bin, dir)
-	got, err := os.ReadFile(plistPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", plistPath, err)
-	}
-	if !strings.EqualFold(strings.TrimRight(string(got), "\r\n"), strings.TrimRight(want, "\r\n")) {
-		t.Errorf("committed %s does not match launchdPlist(%q, %q).\nwant:\n%s\ngot:\n%s",
-			plistPath, bin, dir, want, got)
-	}
-	for _, key := range []string{"<key>WorkingDirectory</key>", "<string>/usr/local/bin</string>", "<key>StandardOutPath</key>", "<key>StandardErrorPath</key>"} {
-		if !strings.Contains(string(got), key) {
-			t.Errorf("committed plist missing %s", key)
-		}
-	}
 
 	// --- systemd: intentional divergence pinned ---------------------------
 	sysUnit := readFile(t, filepath.Join(root, "scripts", "freebuff-proxy.service"))

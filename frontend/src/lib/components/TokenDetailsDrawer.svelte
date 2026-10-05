@@ -36,7 +36,7 @@
    * TokenDetailsDrawer — expanded details for one pooled token: the
    * account-standing block and the empty-state message. The live session
    * countdown and its Drop Session kill switch render in the status cell
-   * (TokenCard + TokenCardMobile), not here — the drawer stays for
+   * (TokenCard row/card), not here — the drawer stays for
    * pins/spawn/refresh, not session kill.
    *
    * @prop {object} token — dashboard tokenCard payload

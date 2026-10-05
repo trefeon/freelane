@@ -200,12 +200,6 @@ func (l *spendLedger) addInZone(tokens int64, now time.Time, zone string) {
 	l.monthUsed, l.monthStart = rollBucketInZone(l.monthUsed, l.monthStart, "month", now, tokens, zone)
 }
 
-// rollBucket adds tokens to one period bucket, resetting it first when the
-// window rolled over (start == 0 or PeriodEnd passed).
-func rollBucket(used, start int64, period string, now time.Time, tokens int64) (int64, int64) {
-	return rollBucketInZone(used, start, period, now, tokens, "")
-}
-
 // rollBucketInZone is rollBucket in the account reset zone.
 func rollBucketInZone(used, start int64, period string, now time.Time, tokens int64, zone string) (int64, int64) {
 	if needsRolloverInZone(start, period, now, zone) {

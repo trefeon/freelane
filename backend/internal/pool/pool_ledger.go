@@ -48,11 +48,6 @@ func (l *AccountLedger) usageCount(now time.Time) int {
 	return len(l.usage)
 }
 
-// recordSpend adds tokens to the ledger's spend bucket as of now.
-func (l *AccountLedger) recordSpend(tokens int64, now time.Time) {
-	l.recordSpendInZone(tokens, now, "")
-}
-
 // recordSpendInZone adds tokens in the account reset zone's buckets.
 func (l *AccountLedger) recordSpendInZone(tokens int64, now time.Time, zone string) {
 	l.spend.addInZone(tokens, now, zone)

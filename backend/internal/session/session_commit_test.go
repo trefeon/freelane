@@ -11,29 +11,6 @@ import (
 	"time"
 )
 
-// newReviewFixManager builds a manager wired to a temp-file store, mirroring
-// newPersistTestManager, for the review-2026-08-31 regression tests. The
-// mock upstream is only there so Shutdown's EndSession has somewhere to
-// talk to; the tests never drive admission.
-func newReviewFixManager(t *testing.T) (*Manager, *Store, string) {
-	t.Helper()
-	mock := testutil.NewMock()
-	t.Cleanup(mock.Close)
-	client, err := upstream.New("tok", &config.Config{
-		UpstreamBaseURL:    mock.URL(),
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RotationInterval:   6 * time.Hour,
-		RegistryRefresh:    6 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := NewStore(filepath.Join(t.TempDir(), "state.json"))
-	mgr := NewManagerWithStore(client, store)
-	return mgr, store, client.TokenKey()
-}
-
 // reviewFixActiveState returns an active cached state bound to instanceID,
 // usable immediately (expiry an hour out).
 func reviewFixActiveState(instanceID string) *cachedState {

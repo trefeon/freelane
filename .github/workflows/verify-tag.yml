@@ -1,0 +1,75 @@
+# Shared tag-gate verification, called by release.yml via workflow_call.
+# Tag pushes bypass branch/PR-triggered CI, so tags re-run the hermetic
+# suite unfiltered before anything publishes: gofmt, build, race tests,
+# modules verify, golangci-lint, plus the SPA build + bundle freshness.
+name: verify-tag
+
+on:
+  workflow_call:
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Format
+        run: test -z "$(gofmt -l backend)"
+
+      - name: Build
+        run: go build ./backend/...
+
+      - name: Test (race detector)
+        run: env -u AUTH_TOKENS -u ADMIN_TOKEN go test -race -timeout 10m ./backend/...
+
+      - name: Verify modules
+        run: go mod verify
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.12
+
+  frontend:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+        working-directory: frontend
+
+      - run: npm run check
+        working-directory: frontend
+
+      - run: npm run lint
+        working-directory: frontend
+
+      - run: npm run format:check
+        working-directory: frontend
+
+      - run: npm run build
+        working-directory: frontend
+
+      - name: Verify committed dashboard bundle is fresh
+        run: git diff --exit-code -- backend/internal/dashboard/dist

@@ -28,7 +28,7 @@ import (
 //
 // Live-gate verdict ownership: whether the #729 wire trips the CURRENT
 // upstream gate is pinned by LaneA's cf_worker_signals_test.go (living mirror
-// of detectCfWorker in convert/cf_worker_signals.go: the proxy egress sends
+// of detectCfWorker in convert/signals.go: the proxy egress sends
 // no cf-worker header, so ProxyCfWorkerEgressVerdict reads CLEAR). This file
 // pins translation only and duplicates no gate verdict.
 //

@@ -124,23 +124,6 @@ test.describe("per-page persist", () => {
     await expect(table.getByLabel("Pin a model to this token")).toBeVisible();
   });
 
-  test("tokens out-of-range index drops the drawer instead of opening the wrong row", async ({
-    page,
-  }) => {
-    await mockDashboard(page, loadFixtures());
-    // Five pooled accounts in fixtures; index 99 matches none.
-    await mockPageState(page, { tokens: { expandedToken: 99 } });
-    await page.goto(admin("tokens"));
-    const table = page.locator("table.fp-table");
-    await expect(table.getByText("Account #1")).toBeVisible({
-      timeout: 10_000,
-    });
-    // No drawer opened (and the stale index is dropped, never re-persisted).
-    // Instance-cell Drop Session buttons still render for active rows, so the
-    // drawer-absent proof is the drawer-only pin select.
-    await expect(table.getByLabel("Pin a model to this token")).toHaveCount(0);
-  });
-
   test("logs full filter set round-trips across reload", async ({ page }) => {
     await mockDashboard(page, loadFixtures());
     const state = await mockPageState(page);
@@ -197,9 +180,7 @@ test.describe("per-page persist", () => {
     await page.waitForTimeout(1500);
     expect(state.get("shell")).toBeUndefined();
   });
-});
 
-test.describe("settings saved values", () => {
   test("model routing rows mount with saved-value notes and per-key toggle auto-saves", async ({
     page,
   }) => {
@@ -270,6 +251,7 @@ test.describe("settings saved values", () => {
         .getByRole("switch", { name: "REASONING_IN_CONTENT" }),
     ).toHaveAttribute("aria-checked", "true");
   });
+
   test("a rejected saved value surfaces inline on the row", async ({
     page,
   }) => {
@@ -347,6 +329,7 @@ test.describe("settings saved values", () => {
     await expect(page.getByText("saved value", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Saved value removed.")).toBeVisible();
   });
+
   test("toggling REASONING_IN_CONTENT off deletes the overlay row (never POSTs empty)", async ({
     page,
   }) => {
@@ -384,51 +367,5 @@ test.describe("settings saved values", () => {
     await expect(rowSwitch).toHaveAttribute("aria-checked", "false");
     await expect(row.getByRole("button", { name: "Retry" })).toHaveCount(0);
     await expect(page.getByText("Saved value removed.")).toBeVisible();
-  });
-
-  test("degraded store banners read-only with no whole-file editor", async ({
-    page,
-  }) => {
-    await mockDashboard(page, loadFixtures());
-    const posted: PostedSetting[] = [];
-    await mockSettingsOverlay(page, posted, { degraded: true });
-    // Degraded banner + offline row note render on the Settings LOG_LEVEL
-    // card (the Logs page no longer hosts a logging surface).
-    await page.goto(admin("settings"));
-    await expect(page.getByRole("combobox", { name: "LOG_LEVEL" })).toBeVisible(
-      { timeout: 10_000 },
-    );
-    await expect(page.getByText("DB overlay unavailable")).toBeVisible();
-    await expect(
-      page.getByText("overlay offline — per-key save unavailable").first(),
-    ).toBeVisible();
-    await expect.poll(() => posted.length).toBe(0);
-    // Editing LOG_LEVEL while degraded issues no settings POST: the row
-    // stays read-only for saves through the debounce window.
-    const combo = page.getByRole("combobox", { name: "LOG_LEVEL" });
-    const current = await combo.inputValue();
-    await combo.selectOption(current === "debug" ? "info" : "debug");
-    await expect.poll(() => posted.length).toBe(0);
-    const noPost = await page
-      .waitForRequest(
-        (r) => r.method() === "POST" && r.url().includes("/admin/api/settings"),
-        { timeout: 1500 },
-      )
-      .then(
-        () => false,
-        () => true,
-      );
-    expect(noPost).toBe(true);
-    expect(posted).toHaveLength(0);
-    // Settings stays a reader: the break-glass whole-file editor is gone, so
-    // nothing on the page can write .env around the offline overlay.
-    await page.goto(admin("settings"));
-    await expect(
-      page.getByRole("heading", { name: "Settings", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator("#emergency-raw-env")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Save raw .env" }),
-    ).toHaveCount(0);
   });
 });

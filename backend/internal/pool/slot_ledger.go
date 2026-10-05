@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/session"
 	"freebuff-proxy/backend/internal/upstream"
 	"sync/atomic"
 	"time"
@@ -342,4 +343,233 @@ func slotQueueRateLimit(qerr *slotQueueExhaustedError, model string, cap int, li
 func slotIsQueueExhausted(err error) bool {
 	var qerr *slotQueueExhaustedError
 	return errors.As(err, &qerr)
+}
+
+// spillOrder computes the strict index order for one Acquire pass over the
+// caller's snapshot (loaded once in Acquire): the order is built against
+// the same snapshot the spill walk indexes, so an AddToken racing the call
+// can never make the walk index past its own snapshot.
+func (p *Pool) spillOrder(toks *[]*tokenEntry, model string) ([]int, []rateLimitEntry) {
+	cfg := p.cfg.Load()
+	eligible := func(idx int) bool {
+		tok := (*toks)[idx]
+		if tok.locked.Load() {
+			return false
+		}
+		// Lift-aware quarantine: an expired temporary ban rejoins the
+		// order instead of staying excluded until an operator unlocks it.
+		if q := tok.quarantine.Load(); q != nil && !p.clearLiftedQuarantine(tok) {
+			return false
+		}
+		if p.pinnedOut(cfg, tok, idx, model) {
+			tok.pinSkips.Add(1)
+			return false
+		}
+		if capped, _ := freebucksCapped(tok, model); capped {
+			return false
+		}
+		return true
+	}
+
+	var order []int
+	for idx := range *toks {
+		if eligible(idx) {
+			order = append(order, idx)
+		}
+	}
+
+	if len(order) == 0 {
+		// Every lane filtered: fall back to the full index chain so the
+		// spill walk still visits each account once and records its
+		// refusal in the error buckets (ban/rate-limit/pin) instead of
+		// surfacing a context-free generic error.
+		order = make([]int, len(*toks))
+		for i := range order {
+			order[i] = i
+		}
+		return order, nil
+	}
+	// Freebucks-capped lanes excluded above are never visited by the walk,
+	// so their rate-limit reasons must ride back with the order: when every
+	// lane is capped the pool surfaces a real 429 with the earliest window
+	// reset instead of a generic combined error.
+	inOrder := make(map[int]struct{}, len(order))
+	for _, idx := range order {
+		inOrder[idx] = struct{}{}
+	}
+	var quotaLimited []rateLimitEntry
+	for idx := range *toks {
+		if _, ok := inOrder[idx]; ok {
+			continue
+		}
+		if capped, _ := freebucksCapped((*toks)[idx], model); capped {
+			quotaLimited = appendRateLimitEntry(quotaLimited, freebucksLimitError((*toks)[idx], model), idx)
+		}
+	}
+	return order, quotaLimited
+}
+
+// bestWaitingRoom picks the queue entry with the lowest position; ties break
+// on the lowest queue depth (PRD §3: best-waiting-room-position selection).
+func bestWaitingRoom(entries []*session.WaitingRoomError) *session.WaitingRoomError {
+	best := entries[0]
+	for _, candidate := range entries[1:] {
+		if betterWait(candidate, best) {
+			best = candidate
+		}
+	}
+	return best
+}
+
+// betterWait reports whether a outranks b. Positions <= 0 mean "unknown" and
+// rank below any known position (mirrors freebuff2api-quorinex).
+func betterWait(a, b *session.WaitingRoomError) bool {
+	if b == nil {
+		return true
+	}
+	if a.Position <= 0 {
+		return false
+	}
+	if b.Position <= 0 {
+		return true
+	}
+	if a.Position != b.Position {
+		return a.Position < b.Position
+	}
+	return a.QueueDepth < b.QueueDepth
+}
+
+// spillChain tracks one Acquire's walk across lanes: how many spill hops
+// it took against MAX_SPILL_ACCOUNTS and the last lane-exhausted signal
+// for the end-of-chain surface.
+type spillChain struct {
+	model string
+	max   int // MAX_SPILL_ACCOUNTS; <=0 = unbounded
+	hops  int // spill hops taken so far
+	err   *slotQueueExhaustedError
+	cap   int
+}
+
+// newSpillChain starts the lane walk for one Acquire of model.
+func newSpillChain(cfg *config.Config, model string) *spillChain {
+	max := 0
+	if cfg != nil {
+		max = cfg.MaxSpillAccounts
+	}
+	return &spillChain{model: model, max: max}
+}
+
+// note records one lane spilling (slots full, queue budget elapsed) and
+// reports whether the walk may continue to the next lane. Hops beyond
+// MAX_SPILL_ACCOUNTS stop the walk: the caller surfaces exhausted().
+func (s *spillChain) note(qerr *slotQueueExhaustedError, cap int) bool {
+	s.err = qerr
+	s.cap = cap
+	s.hops++
+	return s.max <= 0 || s.hops <= s.max
+}
+
+// exhausted surfaces the walk's end: the last lane's signal as the
+// existing 429 rate-limit shape, or nil when no lane spilled (other
+// buckets own the error).
+func (s *spillChain) exhausted() *upstream.RateLimitError {
+	if s.err == nil {
+		return nil
+	}
+	return slotQueueRateLimit(s.err, s.model, s.cap, s.err.Live)
+}
+
+// quotaRequeueNotBefore decides whether a quota 429 is waited out on the
+// same lane: only a short jail is requeued — 0 < RetryAfter <= laneWait,
+// the lane's QUEUE_WAIT budget, so a request never parks longer than its
+// lane budget for quota. Longer (or windowless) windows degrade to the
+// legacy per-lane record. It returns the instant the lane may be retried:
+// the upstream RetryAfter passed through unchanged.
+func quotaRequeueNotBefore(rle *upstream.RateLimitError, laneWait time.Duration) (time.Time, bool) {
+	if rle == nil || rle.RetryAfter <= 0 || rle.RetryAfter > laneWait {
+		return time.Time{}, false
+	}
+	return time.Now().Add(rle.RetryAfter), true
+}
+
+// seatCounter counts the chat turns that have begun session admission on one
+// account (a pooled token entry) and are about to dispatch,
+// or are already dispatching, upstream work on the account's single session
+// seat.
+//
+// Why it exists: upstream keeps ONE session per account for CLI/web clients —
+// the vendored contract documents freebuff_multi_session as a Desktop-only
+// opt-in (freebuff-models.ts), so EVERY fresh admission (POST
+// /freebuff/session/admission) rewrites the account's active_instance_id. The
+// previously admitted instance's next chat completion is then refused with
+// 409 session_superseded ("Your session ended before this request started"),
+// which the gateway surfaces as 503 + Retry-After (server/errors.go).
+//
+// Ordering is the whole point: the count is taken BEFORE the session
+// admission (admitOnLane) and released only when the lease is
+// released, so any turn that could lose its instance to a rotation is visible
+// to the rotation decision. The runs manager's inflight count cannot serve
+// here: it is incremented AFTER the admission returns the instance id, which
+// leaves a window in which a rotation races a turn that is already holding
+// the old instance.
+//
+// The counter must never go negative (a negative value would open the gate
+// forever and silently restore the bug), so release saturates at zero.
+type seatCounter struct {
+	n atomic.Int64
+}
+
+// acquire marks one turn as begun. Called before the session admission.
+func (s *seatCounter) acquire() {
+	s.n.Add(1)
+}
+
+// release marks one turn as finished (lease release, or a lane that never
+// granted a lease). Saturating: a stray extra release cannot corrupt the
+// count into opening the gate.
+func (s *seatCounter) release() {
+	for {
+		cur := s.n.Load()
+		if cur <= 0 {
+			return
+		}
+		if s.n.CompareAndSwap(cur, cur-1) {
+			return
+		}
+	}
+}
+
+// idle reports whether no turn other than the caller's own holds the seat —
+// the precondition for a pre-emptive re-admit, which rotates the seat and
+// therefore kills anything still in flight on the old instance.
+//
+// The caller counts itself (it acquired before its own admission), so "1" is
+// the caller alone. Callers that do not take a seat (tests, and only tests:
+// every production admission path counts itself) must treat a false result as
+// "defer", never as an error.
+func (s *seatCounter) idle() bool {
+	return s.n.Load() <= 1
+}
+
+// busy reports whether ANY turn currently holds the seat. Unlike idle, it is
+// read by callers that have NOT counted themselves (the ordered-placement
+// arrival scan runs before admitOnLane's acquire), so a positive count means
+// another turn is mid-admission or dispatching. Preference must skip such a
+// lane: admitting on it would rotate the account's single seat out from under
+// that turn (seat.go's whole reason to exist).
+func (s *seatCounter) busy() bool {
+	return s.n.Load() > 0
+}
+
+// releaseSeat drops the seat count held by this lease. Nil-safe; paired with
+// the acquire inside admitOnLane. LeaseRelease and LeaseAbandon are the only
+// release paths, and a lease is released by one of them (a double call is
+// absorbed by the saturating release).
+func (l *Lease) releaseSeat() {
+	if l == nil {
+		return
+	}
+	if l.entry != nil {
+		l.entry.seat.release()
+	}
 }

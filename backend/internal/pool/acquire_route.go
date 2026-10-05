@@ -777,15 +777,6 @@ func (p *Pool) admitOnLane(ws *walkState, idx int, tok *tokenEntry, routeSlot *s
 		return laneResult{outcome: laneNext}
 	}
 	sessionStart := time.Now()
-	// Issue #94(b): WAITING_ROOM_CHAIN gate — when the upstream last
-	// refused this token with 428 waiting_room_required, fire the
-	// reference pre-session ad-chain + streak flow (best-effort, bounded
-	// by the client's own chain timeout) before the next session create
-	// so the admission does not bounce off the same 428 again.
-	if cfg.WaitingRoomChain && tok.client.ConsumeWaitingRoomChain() {
-		p.logger.Debug("pool: firing waiting-room pre-session chain", "token", idx+1, "model", model)
-		tok.client.FireWaitingRoomChain(ctx)
-	}
 	// Lifted-quarantine probe-first: this lane's time-limited quarantine
 	// just lifted (walk-map mark or the entry timestamp that survives
 	// spillOrder's pre-walk clear). Verify liveness with the zero-cost GET

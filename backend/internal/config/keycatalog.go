@@ -146,11 +146,6 @@ var keyCatalog = []KeyDef{
 
 	// ── pool ─────────────────────────────────────────────────────────────
 	{
-		Key: "ADOPT_CLI_SESSION", Group: GroupPool, Kind: "bool", RestartOnly: true, Hidden: true,
-		Default:     "false",
-		Description: `Adopt the upstream CLI's active session (from freebuff-instance-owner.json) instead of creating a new one; with empty AUTH_TOKENS the token is sourced from the CLI credentials file.`,
-	},
-	{
 		Key: "API_KEYS", Group: GroupPool, Kind: "list", Secret: true, Hidden: true,
 		Default:     "",
 		Description: `Comma-separated client keys required for /v1/* (empty = open). Managed in the Overview and Client API Keys section.`,
@@ -280,22 +275,11 @@ var keyCatalog = []KeyDef{
 		Default:     "true",
 		Description: `Master switch for the smart zero-cost quota prober (default true): activity-triggered and reset-instant session-less probes keep parked quota fresh. False restores pre-scheduler behavior (manual probes only). Applies live on reload.`,
 	},
-	{
-		Key: "WAITING_ROOM_CHAIN", Group: GroupPool, Kind: "bool", Hidden: true,
-		Default:     "false",
-		Description: `After an upstream 428 waiting_room_required, fire the reference ad-chain + streak requests before the next session create (best-effort, never blocks).`,
-	},
-
 	// ── upstream ─────────────────────────────────────────────────────────
 	{
 		Key: "CACHE_CONTROL_INJECTION", Group: GroupUpstream, Kind: "bool",
 		Default:     "true",
 		Description: `Add {"type":"ephemeral"} cache_control to the stable context prefix on DeepSeek requests (prompt-cache cost reduction; default on). Set CACHE_CONTROL_INJECTION=false to disable.`,
-	},
-	{
-		Key: "CHAT_AUTO_RETRY", Group: GroupUpstream, Kind: "bool", RestartOnly: true, Hidden: true,
-		Default:     "false",
-		Description: `Retry transient chat refusals in-request until 200 so clients never see them: short-window 429s (honored window, never beyond 90s), run-invalid (fresh run), waiting-room queue (never beyond 30s), refunded-purchase 409 session_superseded (fresh re-admit, no wait; takeover 409s stay terminal); bounded to 3 retries within 120s total; terminal refusals (400/401/ban/consent/credits) always surface immediately.`,
 	},
 	{
 		Key: "COMPRESS_PROMPT", Group: GroupUpstream, Kind: "bool",

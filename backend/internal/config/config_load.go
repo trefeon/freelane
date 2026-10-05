@@ -119,7 +119,6 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	overrideString(&raw.RequestJitter, "REQUEST_JITTER")
 	overrideString(&raw.CLIVersion, "CLI_VERSION")
 	overrideInt(&raw.TransientRetries, "TRANSIENT_RETRIES")
-	overrideBool(&raw.ChatAutoRetry, "CHAT_AUTO_RETRY")
 	overrideBool(&raw.SessionPersist, "SESSION_PERSIST")
 	overrideString(&raw.SessionStateFile, "SESSION_STATE_FILE")
 	overrideBool(&raw.HTTP2Upstream, "HTTP2_UPSTREAM")
@@ -132,13 +131,11 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	overrideBool(&raw.USConsistency, "US_CONSISTENCY")
 	overrideString(&raw.ModelUnavailableCacheTTL, "MODEL_UNAVAILABLE_CACHE_TTL")
 	overrideString(&raw.WebhookURL, "WEBHOOK_URL")
-	overrideBool(&raw.AdoptCLISession, "ADOPT_CLI_SESSION")
 	overrideInt(&raw.SlotsPerAccount, "SLOTS_PER_ACCOUNT")
 	overrideString(&raw.QueueWait, "QUEUE_WAIT")
 	overrideInt(&raw.QueueDepth, "QUEUE_DEPTH")
 	overrideInt(&raw.MaxSpillAccounts, "MAX_SPILL_ACCOUNTS")
 	overrideBool(&raw.PoolOrderedPlacement, "POOL_ORDERED_PLACEMENT")
-	overrideBool(&raw.WaitingRoomChain, "WAITING_ROOM_CHAIN")
 	overrideFloat(&raw.RateLimitPerIP, "RATE_LIMIT_PER_IP")
 	overrideInt(&raw.RateLimitBurst, "RATE_LIMIT_BURST")
 	overrideString(&raw.PinModel, "PIN_MODEL")
@@ -404,7 +401,6 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 		RequestJitter:            requestJitter,
 		CLIVersion:               strings.TrimSpace(raw.CLIVersion),
 		TransientRetries:         transientRetries,
-		ChatAutoRetry:            raw.ChatAutoRetry,
 		SessionPersist:           raw.SessionPersist,
 		SessionStateFile:         strings.TrimSpace(raw.SessionStateFile),
 		RunFinishQueueSize:       runFinishQueueSize,
@@ -421,8 +417,6 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 		QueueDepth:               queueDepth,
 		MaxSpillAccounts:         maxSpillAccounts,
 		PoolOrderedPlacement:     raw.PoolOrderedPlacement,
-		AdoptCLISession:          raw.AdoptCLISession,
-		WaitingRoomChain:         raw.WaitingRoomChain,
 		RateLimitPerIP:           rateLimitPerIP,
 		RateLimitBurst:           rateLimitBurst,
 		DashboardEnabled:         raw.DashboardEnabled,
@@ -439,10 +433,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	}
 	// Auto-discover CLI token if a discovery hook was wired (LoadOpts,
 	// issue #283) AND no AUTH_TOKENS were explicitly configured AND
-	// AUTO_DISCOVER_TOKEN is not disabled. ADOPT_CLI_SESSION (issue #97)
-	// also opts into discovery: the operator explicitly asked to run like
-	// the CLI, so AUTO_DISCOVER_TOKEN=false must not silently leave the
-	// pool empty.
+	// AUTO_DISCOVER_TOKEN is not disabled.
 	// AUTO_DISCOVER_TOKEN is env-only (data-architecture decision): the
 	// process environment alone decides, defaulting to true when unset. A
 	// DB overlay row is inert (SettingsBlockedKeys) — behavior change from
@@ -455,7 +446,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	}
 	cfg.AutoDiscoverToken = autoDiscover
 	if opts.DiscoverCLIToken != nil {
-		if (autoDiscover || cfg.AdoptCLISession) && len(cfg.AuthTokens) == 0 && !raw.AuthTokensSet {
+		if autoDiscover && len(cfg.AuthTokens) == 0 && !raw.AuthTokensSet {
 			if token, email, srcPath, ok := opts.DiscoverCLIToken(); ok {
 				cfg.AuthTokens = []string{token}
 				cfg.DiscoveredSource = srcPath
@@ -590,7 +581,6 @@ func applyMappedValues(raw *rawConfig, get func(string) string) {
 	overrideStringFrom(&raw.RequestJitter, get, "REQUEST_JITTER")
 	overrideStringFrom(&raw.CLIVersion, get, "CLI_VERSION")
 	overrideIntFrom(&raw.TransientRetries, get, "TRANSIENT_RETRIES")
-	overrideBoolFrom(&raw.ChatAutoRetry, get, "CHAT_AUTO_RETRY")
 	overrideBoolFrom(&raw.SessionPersist, get, "SESSION_PERSIST")
 	overrideStringFrom(&raw.SessionStateFile, get, "SESSION_STATE_FILE")
 	overrideBoolFrom(&raw.HTTP2Upstream, get, "HTTP2_UPSTREAM")
@@ -603,13 +593,11 @@ func applyMappedValues(raw *rawConfig, get func(string) string) {
 	overrideStringFrom(&raw.SessionReAdmitLead, get, "SESSION_RE_ADMIT_LEAD")
 	overrideStringFrom(&raw.ModelUnavailableCacheTTL, get, "MODEL_UNAVAILABLE_CACHE_TTL")
 	overrideStringFrom(&raw.WebhookURL, get, "WEBHOOK_URL")
-	overrideBoolFrom(&raw.AdoptCLISession, get, "ADOPT_CLI_SESSION")
 	overrideIntFrom(&raw.SlotsPerAccount, get, "SLOTS_PER_ACCOUNT")
 	overrideStringFrom(&raw.QueueWait, get, "QUEUE_WAIT")
 	overrideIntFrom(&raw.QueueDepth, get, "QUEUE_DEPTH")
 	overrideIntFrom(&raw.MaxSpillAccounts, get, "MAX_SPILL_ACCOUNTS")
 	overrideBoolFrom(&raw.PoolOrderedPlacement, get, "POOL_ORDERED_PLACEMENT")
-	overrideBoolFrom(&raw.WaitingRoomChain, get, "WAITING_ROOM_CHAIN")
 	overrideFloatFrom(&raw.RateLimitPerIP, get, "RATE_LIMIT_PER_IP")
 	overrideIntFrom(&raw.RateLimitBurst, get, "RATE_LIMIT_BURST")
 	overrideBoolFrom(&raw.DashboardEnabled, get, "DASHBOARD_ENABLED")

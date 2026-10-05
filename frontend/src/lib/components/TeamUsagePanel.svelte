@@ -12,7 +12,8 @@
 
   // Per-client API key usage (#604): fed by
   // GET /admin/api/usage?group_by=key → { keys: [...] }.
-  // Same poll cadence as MetricsPanel (mount + shared Refresh-all cursor);
+  // Same poll cadence as the Metrics tab (mount + shared Refresh-all cursor);
+  // (no code dependency on MetricsPanel — sibling panels under Activity).
   // no new SSE event type. Key labels are short hashes only — raw API keys
   // are never displayed or logged. Missing payload shapes render as the
   // empty state, never as fabricated data.

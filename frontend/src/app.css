@@ -1,11 +1,9 @@
 @import "tailwindcss";
+/* Purge: 3 weights only (regular + bold + mono regular). The 500/600
+   grades rendered near-identically and cost ~350KB of shipped fonts. */
 @import "@fontsource/geist/400.css";
-@import "@fontsource/geist/500.css";
-@import "@fontsource/geist/600.css";
 @import "@fontsource/geist/700.css";
 @import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
 
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;

@@ -319,7 +319,7 @@ func NewWithIndex(token string, tokenIndex int, cfg *config.Config) (*Client, er
 	}
 	if c.http2Upstream && (egressProxy == nil || isSocksEgress) {
 		if stealthProf != nil {
-			//nolint:staticcheck // SA1019: stdlib http.Transport cannot dispatch HTTP/2 over *utls.UConn; custom h2t dials with the same utls dialer (see block comment above)
+			// Stealth path: stdlib http.Transport cannot dispatch HTTP/2 over *utls.UConn; custom h2t dials with the same utls dialer (details below).
 			// SOCKS exits ride under the utls dialer: the TCP stream to the
 			// origin is opened through the exit, then the same ClientHello
 			// profile/ALPN handshakes end-to-end over it. Direct and
@@ -329,6 +329,7 @@ func NewWithIndex(token string, tokenIndex int, cfg *config.Config) (*Client, er
 			if isSocksEgress {
 				h2BaseDial = socksBaseDial(egressProxy)
 			}
+			//nolint:staticcheck // SA1019: x/net http2.Transport required — std http.Transport cannot drive HTTP/2 over *utls.UConn.
 			h2t := &http2.Transport{
 				DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
 					return stealth.Dialer(c.dialProfileFor(ctx), h2BaseDial, false, h2ALPN())(ctx, network, addr)

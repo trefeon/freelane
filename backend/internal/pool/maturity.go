@@ -549,3 +549,59 @@ func (p *Pool) ForceMaturityTouch(ctx context.Context, forceAll bool) []Maturity
 	}
 	return results
 }
+
+// preciousKey is one kept session: the pooled entry plus the model its live
+// session is bound to. One account may hold several (one per served model);
+// lanes for different models never share marks.
+type preciousKey struct {
+	entry *tokenEntry
+	model string
+}
+
+// markPrecious records entry's session for model as precious. Called on
+// every granted lease; idempotent.
+func (p *Pool) markPrecious(entry *tokenEntry, model string) {
+	if entry == nil || model == "" {
+		return
+	}
+	p.preciousMu.Lock()
+	defer p.preciousMu.Unlock()
+	if p.precious == nil {
+		p.precious = make(map[preciousKey]struct{})
+	}
+	p.precious[preciousKey{entry: entry, model: model}] = struct{}{}
+}
+
+// unmarkPreciousEntry drops every mark for entry. Called only from entry
+// teardown (drainRemovedToken, RemoveAllTokens) so a retired entry's marks
+// neither leak nor outlive the account.
+func (p *Pool) unmarkPreciousEntry(entry *tokenEntry) {
+	if entry == nil {
+		return
+	}
+	p.preciousMu.Lock()
+	defer p.preciousMu.Unlock()
+	for k := range p.precious {
+		if k.entry == entry {
+			delete(p.precious, k)
+		}
+	}
+}
+
+// keepSession reports whether entry's live session must be kept: the
+// session is bound to a model the entry was marked precious for. Entries
+// with no live session model are never kept (nothing to protect, and the
+// drop is a no-op anyway).
+func (p *Pool) keepSession(entry *tokenEntry) bool {
+	if entry == nil || entry.session == nil {
+		return false
+	}
+	model := entry.session.Snapshot().Model
+	if model == "" {
+		return false
+	}
+	p.preciousMu.Lock()
+	defer p.preciousMu.Unlock()
+	_, ok := p.precious[preciousKey{entry: entry, model: model}]
+	return ok
+}

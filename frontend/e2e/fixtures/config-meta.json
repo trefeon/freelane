@@ -156,17 +156,6 @@
     "description": "Apply the anti-ban preset when a knob is left unset: idle-run rotation 30m, request jitter 200ms. TLS is CLI-faithful (plain Go/Bun baseline; set TLS_FINGERPRINT=auto for browser-evasion on datacenter IPs). Keep on."
   },
   {
-    "key": "ADOPT_CLI_SESSION",
-    "group": "pool",
-    "kind": "bool",
-    "default": "false",
-    "restart_only": true,
-    "secret": false,
-    "essential": false,
-    "hidden": true,
-    "description": "Adopt the upstream CLI's active session (from freebuff-instance-owner.json) instead of creating a new one; with empty AUTH_TOKENS the token is sourced from the CLI credentials file."
-  },
-  {
     "key": "API_KEYS",
     "group": "pool",
     "kind": "list",
@@ -438,17 +427,6 @@
     "description": "Master switch for the smart zero-cost quota prober (default true): activity-triggered and reset-instant session-less probes keep parked quota fresh. False restores pre-scheduler behavior (manual probes only). Applies live on reload."
   },
   {
-    "key": "WAITING_ROOM_CHAIN",
-    "group": "pool",
-    "kind": "bool",
-    "default": "false",
-    "restart_only": false,
-    "secret": false,
-    "essential": false,
-    "hidden": true,
-    "description": "After an upstream 428 waiting_room_required, fire the reference ad-chain + streak requests before the next session create (best-effort, never blocks)."
-  },
-  {
     "key": "CACHE_CONTROL_INJECTION",
     "group": "upstream",
     "kind": "bool",
@@ -457,17 +435,6 @@
     "secret": false,
     "essential": false,
     "description": "Add {\"type\":\"ephemeral\"} cache_control to the stable context prefix on DeepSeek requests (prompt-cache cost reduction; default on). Set CACHE_CONTROL_INJECTION=false to disable."
-  },
-  {
-    "key": "CHAT_AUTO_RETRY",
-    "group": "upstream",
-    "kind": "bool",
-    "default": "false",
-    "restart_only": true,
-    "secret": false,
-    "essential": false,
-    "hidden": true,
-    "description": "Retry transient chat refusals in-request until 200 so clients never see them: short-window 429s (honored window, never beyond 90s), run-invalid (fresh run), waiting-room queue (never beyond 30s), refunded-purchase 409 session_superseded (fresh re-admit, no wait; takeover 409s stay terminal); bounded to 3 retries within 120s total; terminal refusals (400/401/ban/consent/credits) always surface immediately."
   },
   {
     "key": "COMPRESS_PROMPT",

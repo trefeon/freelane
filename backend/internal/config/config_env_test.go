@@ -1,13 +1,12 @@
 package config
 
 import (
+	"freebuff-proxy/backend/internal/clicreds"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/clicreds"
 )
 
 func TestDotenv(t *testing.T) {
@@ -627,7 +626,8 @@ func TestRateLimitConfig(t *testing.T) {
 // TestExcisedKeysTolerated pins the excise contract: saved values for the
 // removed MODEL_ALIASES / FALLBACK_AFTER_MS / FALLBACK_MODEL /
 // QUOTA_FALLBACK_MODELS / LOG_RING_SIZE / LOG_CONSOLE_WINDOW /
-// LOG_TABLE_RETENTION keys are tolerated as unknown keys — the load succeeds
+// LOG_TABLE_RETENTION / CHAT_AUTO_RETRY / ADOPT_CLI_SESSION /
+// WAITING_ROOM_CHAIN keys are tolerated as unknown keys — the load succeeds
 // and the values are ignored (hardcoded behavior applies).
 func TestExcisedKeysTolerated(t *testing.T) {
 	clearEnv(t)
@@ -636,6 +636,9 @@ func TestExcisedKeysTolerated(t *testing.T) {
 	t.Setenv("FALLBACK_AFTER_MS", "2500")
 	t.Setenv("FALLBACK_MODEL", "a=b")
 	t.Setenv("QUOTA_FALLBACK_MODELS", "a=b")
+	t.Setenv("CHAT_AUTO_RETRY", "true")
+	t.Setenv("ADOPT_CLI_SESSION", "true")
+	t.Setenv("WAITING_ROOM_CHAIN", "true")
 	t.Setenv("LOG_RING_SIZE", "2000")
 	t.Setenv("LOG_CONSOLE_WINDOW", "15m")
 	t.Setenv("LOG_TABLE_RETENTION", "48h")

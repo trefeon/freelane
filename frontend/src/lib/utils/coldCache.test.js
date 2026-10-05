@@ -1,6 +1,10 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readColdCache, writeColdCache, clearColdCache } from "./coldCache.js";
+import {
+  readColdCache,
+  writeColdCache,
+  clearColdCache,
+} from "../stores/query.js";
 
 // In-memory localStorage stub (node has none); blocked-storage variants
 // throw on access like private-mode browsers do.

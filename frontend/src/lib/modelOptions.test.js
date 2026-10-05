@@ -6,7 +6,7 @@ import {
   resetModelOptionsCache,
   cheapestFreeOption,
 } from "./modelOptions.js";
-import { touchCandidates, touchOptions } from "./utils/touchModels.js";
+import { touchCandidates, touchOptions } from "./modelOptions.js";
 
 // Tier-catalog shaped rows: served rows pickable, withdrawn and tier-only
 // rows (paid plan, limited trial) listed but never served.

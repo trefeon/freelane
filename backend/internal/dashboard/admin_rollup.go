@@ -16,6 +16,7 @@ package dashboard
 
 import (
 	"encoding/json"
+	"freebuff-proxy/backend/internal/config"
 	"net/http"
 	"sort"
 	"strconv"
@@ -355,4 +356,90 @@ func (d *Dashboard) APIActivityTop(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// --- contract-sweep handlers (Track S, merged from the retired
+// dashboard_contract.go): backend-hint reads over the live snapshot/config.
+
+// APINextAccount serves the head-of-walk hint for ?model= ("" = any-model:
+func (d *Dashboard) APINextAccount(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	model := ""
+	if r != nil && r.URL != nil {
+		model = r.URL.Query().Get("model")
+	}
+	var pins map[string]string
+	if cfg := d.cfg(); cfg != nil {
+		pins = cfg.PinModel
+	}
+	hint, ok := d.pool.NextEligibleForModel(model, pins)
+	if !ok {
+		_ = json.NewEncoder(w).Encode(NextAccountResponse{OK: false, Model: model})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(NextAccountResponse{
+		OK:          true,
+		Index:       hint.Index,
+		Email:       hint.Email,
+		AccountID:   hint.AccountID,
+		Warm:        hint.Warm,
+		PinnedModel: hint.PinnedModel,
+		Model:       model,
+	})
+}
+
+// CanonicalPins returns the server-parsed PIN_MODEL view: the live map in
+// canonical order (legacy slots ascending, then stable keys in byte order
+// — the same order config.FormatPinModel serializes). The loader rejects
+// malformed values at load, so the live map always parses — pinsErr is the
+// forward-compat slot for a future raw literal. Callers that need
+// per-account resolution use the tokenCard.pinned_model field
+// (pool-resolved, account-stable) instead of re-parsing here.
+func (d *Dashboard) CanonicalPins() (pins []PinEntry, pinsErr string) {
+	cfg := d.cfg()
+	if cfg == nil || len(cfg.PinModel) == 0 {
+		return nil, ""
+	}
+	var nums []int
+	var keys []string
+	for k := range cfg.PinModel {
+		if config.IsLegacyPinKey(k) {
+			n, _ := strconv.Atoi(k)
+			nums = append(nums, n)
+		} else {
+			keys = append(keys, k)
+		}
+	}
+	sort.Ints(nums)
+	sort.Strings(keys)
+	for _, n := range nums {
+		k := strconv.Itoa(n)
+		pins = append(pins, PinEntry{Key: k, Model: cfg.PinModel[k]})
+	}
+	for _, k := range keys {
+		pins = append(pins, PinEntry{Key: k, Model: cfg.PinModel[k]})
+	}
+	return pins, ""
+}
+
+func (d *Dashboard) APIConfigDefaults(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	defs := map[string]string{}
+	for _, def := range config.Catalog() {
+		defs[def.Key] = def.Default
+	}
+	_ = json.NewEncoder(w).Encode(struct {
+		ConfigDefaultsResponse
+		Queue QueueDefaults `json:"queue"`
+	}{
+		ConfigDefaultsResponse: ConfigDefaultsResponse{Defaults: defs},
+		Queue: QueueDefaults{
+			QueueWaitSecs:    30,
+			QueueDepth:       16,
+			SlotsPerAccount:  3,
+			MaxSpillAccounts: 0,
+			BalanceMinSecs:   5,
+			BalanceMaxSecs:   300,
+		},
+	})
 }

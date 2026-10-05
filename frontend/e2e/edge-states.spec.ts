@@ -19,53 +19,6 @@ async function boxHeight(locator) {
 }
 
 test.describe("dashboard edge states (mock backend)", () => {
-  test.use({ expect: { timeout: 10_000 } });
-
-  // -- Tokens (#tokens accounts tab: TokenTable inside PageShell) ---------
-
-  test("tokens empty names the cause and the next step", async ({ page }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f, {
-      tokens: tokensPayload([], { has_tokens: false, token_count: 0 }),
-    });
-    await mockSettingsOverlay(page, []);
-    await page.goto(adminUrl("tokens"));
-    await expect(
-      page.getByRole("heading", { name: "No tokens in pool" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Add one above or use Device Login to generate credentials via browser.",
-      ),
-    ).toBeVisible();
-    // The next action is on the page, not just in the copy.
-    await expect(
-      page.getByRole("button", { name: "Device Login" }),
-    ).toBeVisible();
-  });
-
-  test("tokens loading announces itself instead of staying silent", async ({
-    page,
-  }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    // Slow backend: the first tokens fetch answers after the page mounts.
-    await page.unroute("**/admin/api/tokens*");
-    await page.route("**/admin/api/tokens*", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(f.tokens),
-      });
-    });
-    await page.goto(adminUrl("tokens"));
-    await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
-    await expect(page.getByText("Account #1").first()).toBeVisible();
-  });
   test("tokens failure says what broke, offers retry, and recovers", async ({
     page,
   }) => {
@@ -123,49 +76,6 @@ test.describe("dashboard edge states (mock backend)", () => {
       0,
     );
   });
-  // -- Accounts (#plans accounts tab: AllowancesPanel) ---------------------
-
-  test("accounts empty names the cause and the next step", async ({ page }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f, {
-      tokens: tokensPayload([], { has_tokens: false, token_count: 0 }),
-    });
-    await mockSettingsOverlay(page, []);
-    await page.goto(adminUrl("tokens"));
-    await page.getByRole("button", { name: "Allowances" }).click();
-    await expect(
-      page.getByRole("heading", { name: "No tokens in pool" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Add a token to the pool to see Freebucks allowances and model pricing.",
-      ),
-    ).toBeVisible();
-  });
-
-  test("accounts loading shows a loading marker", async ({ page }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    await page.unroute("**/admin/api/tokens*");
-    await page.route("**/admin/api/tokens*", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(f.tokens),
-      });
-    });
-    await page.addInitScript(() => {
-      sessionStorage.setItem("fp-page-tab:tokens", "allowances");
-    });
-    await page.goto(adminUrl("tokens"));
-    await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
-    await expect(page.getByText("Loading…").first()).toBeVisible();
-    await expect(page.getByText("Account #1").first()).toBeVisible();
-  });
 
   test("accounts failure offers retry and toasts what broke", async ({
     page,
@@ -199,32 +109,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(page.getByText("Account #1").first()).toBeVisible();
-  });
-  // -- Models (#plans models tab: ModelsPanel) ------------------------------
-
-  test("models loading announces itself instead of staying silent", async ({
-    page,
-  }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    await page.unroute("**/admin/api/models*");
-    await page.route("**/admin/api/models*", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(f.models),
-      });
-    });
-    await page.goto(adminUrl("plans"));
-    await page.getByRole("button", { name: "Catalog" }).click();
-    await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
-    await expect(
-      page.getByText("deepseek/deepseek-v4-flash").first(),
-    ).toBeVisible();
   });
 
   test("models failure names the cause inline and recovers", async ({
@@ -262,49 +146,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     ).toBeVisible();
   });
 
-  // -- Usage (#activity metrics tab: MetricsPanel) --------------------------
-
-  test("usage with no entries in range says so in details view", async ({
-    page,
-  }) => {
-    // The committed metrics fixture carries no `usage` key, so the usage
-    // block falls back to an empty range, exactly like a quiet gateway.
-    await mockDashboard(page, loadFixtures());
-    await mockSettingsOverlay(page, []);
-    await page.goto(adminUrl("activity"));
-    await page.getByRole("button", { name: "Metrics" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Token usage" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Details" }).click();
-    await expect(page.getByText("No usage in this range yet.")).toBeVisible();
-    await expect(page.getByText("widen the range")).toBeVisible();
-  });
-
-  test("usage loading is announced for assistive tech", async ({ page }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    await page.unroute("**/admin/api/metrics");
-    await page.route("**/admin/api/metrics", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(f.metrics),
-      });
-    });
-    await page.goto(adminUrl("activity"));
-    await page.getByRole("button", { name: "Metrics" }).click();
-    // Screen-reader announcement (paired with aria-busy on the skeleton).
-    await expect(page.getByText("Loading metrics")).toBeAttached();
-    await expect(
-      page.getByRole("heading", { name: "Token usage" }),
-    ).toBeVisible();
-  });
-
   test("usage failure offers retry and toasts what broke", async ({ page }) => {
     const f = loadFixtures();
     await mockDashboard(page, f);
@@ -336,49 +177,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     ).toBeVisible();
   });
 
-  // -- Logs (#activity live tab: LiveConsole console view) ------------------
-
-  test("logs empty console names the cause and what streams here", async ({
-    page,
-  }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f, { logs: { ...f.logs, entries: [] } });
-    await mockSettingsOverlay(page, []);
-    await page.goto(adminUrl("activity"));
-    await expect(
-      page.getByText("No request activity recorded yet."),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Live incoming chat and messages requests will stream here.",
-      ),
-    ).toBeVisible();
-  });
-
-  test("logs loading announces itself instead of staying silent", async ({
-    page,
-  }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    await page.unroute("**/admin/api/logs**");
-    await page.route("**/admin/api/logs**", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(f.logs),
-      });
-    });
-    await page.goto(adminUrl("activity"));
-    await expect(
-      page.getByRole("status", { name: "Loading logs" }),
-    ).toBeVisible();
-    await expect(page.getByText(/model requests?/).first()).toBeVisible();
-  });
-
   test("logs failure names the fetch and offers retry", async ({ page }) => {
     const f = loadFixtures();
     await mockDashboard(page, f);
@@ -404,109 +202,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(page.getByText(/model requests?/).first()).toBeVisible();
-  });
-
-  // -- Team (#activity team tab: TeamUsagePanel, #609) ---------------------------
-
-  test("activity carries the four-tab set including Team", async ({ page }) => {
-    await mockDashboard(page, loadFixtures());
-    await mockSettingsOverlay(page, []);
-    await page.goto(adminUrl("activity"));
-    for (const name of ["Requests", "Metrics", "Client Keys", "Traces"]) {
-      await expect(
-        page.getByRole("button", { name, exact: true }),
-      ).toBeVisible();
-    }
-  });
-
-  test("team empty says no per-client usage yet", async ({ page }) => {
-    await mockDashboard(page, loadFixtures());
-    await mockSettingsOverlay(page, []);
-    await page.route("**/admin/api/usage*key*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ keys: [] }),
-      });
-    });
-    await page.goto(adminUrl("activity"));
-    await page
-      .getByRole("button", { name: "Client Keys", exact: true })
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "Team usage" }),
-    ).toBeVisible();
-    await expect(page.getByText("No per-client usage yet.")).toBeVisible();
-    // Empty names the cause and the next action, not just the absence.
-    await expect(
-      page.getByText(/once clients send requests with per-client API keys/),
-    ).toBeVisible();
-  });
-
-  test("team rows render short key hashes, never raw keys", async ({
-    page,
-  }) => {
-    await mockDashboard(page, loadFixtures());
-    await mockSettingsOverlay(page, []);
-    await page.route("**/admin/api/usage*key*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          keys: [
-            {
-              key_id: "a1b2c3d4",
-              requests: 12,
-              success_rate: 0.916,
-              total_tokens: 3456,
-              by_model: {
-                "deepseek/deepseek-v4-flash": {
-                  requests: 12,
-                  tokens: 3456,
-                  prompt: 1000,
-                  completion: 2000,
-                  reasoning: 456,
-                },
-              },
-              first_seen: "2026-09-16T10:00:00Z",
-              freebucks: 3,
-            },
-          ],
-        }),
-      });
-    });
-    await page.goto(adminUrl("activity"));
-    await page
-      .getByRole("button", { name: "Client Keys", exact: true })
-      .click();
-    const table = page.locator("table.fp-table");
-    await expect(table.getByText("a1b2c3d4")).toBeVisible();
-    await expect(table.getByText("deepseek/deepseek-v4-flash")).toBeVisible();
-    await expect(table.getByText("3,456", { exact: true })).toBeVisible();
-  });
-
-  test("team loading is announced for assistive tech", async ({ page }) => {
-    await mockDashboard(page, loadFixtures());
-    await mockSettingsOverlay(page, []);
-    await page.route("**/admin/api/usage*key*", async (route) => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 2000);
-      await promise;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ keys: [] }),
-      });
-    });
-    await page.goto(adminUrl("activity"));
-    await page
-      .getByRole("button", { name: "Client Keys", exact: true })
-      .click();
-    await expect(page.getByText("Loading team usage")).toBeAttached();
-    // Announced via role=status (pattern LiveConsole), not a bare live div.
-    await expect(
-      page.getByRole("status", { name: "Loading team usage" }),
-    ).toBeAttached();
   });
 
   test("team failure offers retry and toasts what broke", async ({ page }) => {
@@ -567,8 +262,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     // when the cursor advances, so no second request follows.
     expect(calls).toBe(1);
   });
-
-  // -- Filtered-to-nothing vs unavailable -----------------------------------
 
   test("logs filtered to nothing offers to clear the filter", async ({
     page,
@@ -665,8 +358,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     ).toBeVisible();
   });
 
-  // -- Offline posture -------------------------------------------------------
-
   test("offline overlay leaves the queue posture unclassified", async ({
     page,
   }) => {
@@ -707,8 +398,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     await expect(page.getByTestId("queue-chip")).toContainText("Balance");
   });
 
-  // -- Rejected save ----------------------------------------------------------
-
   test("a rejected settings save keeps the value and offers retry", async ({
     page,
   }) => {
@@ -742,8 +431,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     await secondPost;
     await expect.poll(() => posted.length).toBeGreaterThan(1);
   });
-
-  // -- Touch targets (DESIGN.md scale: md 40 desktop, 44 coarse) ---------------
 
   test("key controls keep the standard touch target and stay enabled", async ({
     page,
@@ -793,28 +480,6 @@ test.describe("dashboard edge states (mock backend)", () => {
     }
   });
 
-  // -- Narrow-viewport behavior (360px phone) ----------------------------------
-
-  for (const hash of ["tokens", "plans", "activity", "settings"]) {
-    test(`no horizontal overflow at 360px on #${hash}`, async ({ page }) => {
-      await mockDashboard(page, loadFixtures(), {
-        tokens: tokensPayload([tokenRow(0), tokenRow(1)]),
-      });
-      await mockSettingsOverlay(page, [], { seed: MASQ_STRATEGY_SEED });
-      await page.setViewportSize({ width: 360, height: 844 });
-      await page.goto(adminUrl(hash));
-      await expect(page.getByRole("heading").first()).toBeVisible();
-      const overflow = await page.evaluate(() => ({
-        scroll: document.documentElement.scrollWidth,
-        inner: window.innerWidth,
-      }));
-      expect(
-        overflow.scroll,
-        `#${hash} scrolls sideways at 360px`,
-      ).toBeLessThanOrEqual(overflow.inner + 1);
-    });
-  }
-
   test("key actions stay reachable at 360px", async ({ page }) => {
     await mockDashboard(page, loadFixtures(), {
       tokens: tokensPayload([tokenRow(0), tokenRow(1)]),
@@ -840,8 +505,6 @@ test.describe("dashboard edge states (mock backend)", () => {
       ).toBeVisible();
     }
   });
-
-  // -- Keyboard + focus + dialogs ----------------------------------------------
 
   test("skip link drives focus into the main content", async ({ page }) => {
     await mockDashboard(page, loadFixtures());

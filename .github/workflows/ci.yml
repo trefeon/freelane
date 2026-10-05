@@ -14,9 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  # Single path filter feeding job-level `if`s below (one checkout instead of
+  # a dorny/paths-filter + per-step guards in every job).
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -29,94 +33,91 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - '.github/workflows/ci.yml'
+            frontend:
+              - 'frontend/**'
+              - 'backend/internal/dashboard/dist/**'
+              - '.github/workflows/ci.yml'
+
+  test:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        if: github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true'
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Format
-        if: github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true'
         run: test -z "$(gofmt -l backend)"
 
       - name: Build
-        if: github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true'
         run: go build ./backend/...
 
       - name: Test (race detector)
-        if: github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true'
         env:
           AUTH_TOKENS: ""
           ADMIN_TOKEN: ""
         run: go test -race -timeout 10m ./backend/...
 
       - name: Verify modules
-        if: github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true'
         run: go mod verify
 
   # Reproduce the embedded dashboard bundle from source and fail when the
   # committed backend/internal/dashboard/dist is stale (the SPA is go:embed'd, so a
-  # stale bundle sails silently into the binary).
+  # stale bundle sails silently into the binary). Build + freshness diff gate
+  # PRs; the SPA e2e suite runs in e2e.yml (main/tags/dispatch), off this path.
   frontend:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        with:
-          filters: |
-            frontend:
-              - 'frontend/**'
-              - 'backend/internal/dashboard/dist/**'
-              - '.github/workflows/ci.yml'
-
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         working-directory: frontend
 
       - run: npm run check
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         working-directory: frontend
 
       - run: npm run lint
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         working-directory: frontend
 
       - run: npm run format:check
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         working-directory: frontend
 
       - run: npm run build
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         working-directory: frontend
-
-      - name: Cache Playwright browsers
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
-
-      - name: Install Playwright browsers
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-
-      - name: Run SPA e2e suite
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
-        working-directory: frontend
-        run: npm run test:e2e
 
       - name: Verify committed dashboard bundle is fresh
-        if: github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true'
         run: git diff --exit-code -- backend/internal/dashboard/dist
+
+  # Folded from lint.yml: single golangci job on the same path signal.
+  lint:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.12
+          only-new-issues: true

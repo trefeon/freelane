@@ -1,9 +1,11 @@
 // E2E subprocess suite for the freebuff-proxy CLI. The proxy is built as a
 // REAL binary (go build, never `go test -c`) and exercised end to end:
-// serve + graceful drain, mode subcommands (-version, -doctor, -test-token,
-// -setup, -update), port conflicts, and JSON config. Every subprocess pins
-// its environment (AUTO_DISCOVER_TOKEN=false, mock upstream, HOME/PATH)
-// so ambient developer config cannot leak into the child.
+// serve + graceful drain, serve mode subcommands (-version, -doctor,
+// -test-token), port conflicts, and JSON config, plus the freebuff-ops
+// companion binary for the operator one-offs (-setup, -update). Every
+// subprocess pins its environment (AUTO_DISCOVER_TOKEN=false, mock
+// upstream, HOME/PATH) so ambient developer config cannot leak into the
+// child.
 package main
 
 import (
@@ -16,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/testutil"
 	"io"
 	"net"
 	"net/http"
@@ -28,8 +31,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/testutil"
 )
 
 // --- shared E2E helpers ---
@@ -38,6 +39,10 @@ var (
 	buildOnce sync.Once
 	buildPath string
 	buildErr  error
+
+	opsBuildOnce sync.Once
+	opsBuildPath string
+	opsBuildErr  error
 )
 
 // moduleRoot walks up from the test working directory to the module root
@@ -127,6 +132,73 @@ func proxyInDir(t *testing.T, dir string) string {
 	}
 	dst := filepath.Join(dir, name)
 	data, err := os.ReadFile(proxyBinary(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// opsBinary builds the freebuff-ops companion binary once per test run and
+// returns its path. The operator one-offs (-setup, -update) moved out of the
+// serve binary, so the e2e setup/update lanes exercise this build.
+func opsBinary(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("short mode: e2e subprocess lane excluded; run `go test ./backend/...` for the full tier")
+	}
+	opsBuildOnce.Do(func() {
+		parent := ""
+		if cache, err := os.UserCacheDir(); err == nil && cache != "" {
+			candidate := filepath.Join(cache, "freebuff-proxy-e2e")
+			if err := os.MkdirAll(candidate, 0o755); err == nil {
+				parent = candidate
+			}
+		}
+		if parent == "" {
+			parent = filepath.Join(moduleRoot(t), ".testbin")
+			if err := os.MkdirAll(parent, 0o755); err != nil {
+				opsBuildErr = err
+				return
+			}
+		}
+		dir, err := os.MkdirTemp(parent, "freebuff-ops-e2e-build-*")
+		if err != nil {
+			opsBuildErr = err
+			return
+		}
+		name := "freebuff-ops"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		bin := filepath.Join(dir, name)
+		cmd := exec.Command("go", "build", "-o", bin, "./backend/cmd/freebuff-ops")
+		cmd.Dir = moduleRoot(t)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			opsBuildErr = fmt.Errorf("go build: %v\n%s", err, out)
+			return
+		}
+		opsBuildPath = bin
+	})
+	if opsBuildErr != nil {
+		t.Fatalf("build ops binary: %v", opsBuildErr)
+	}
+	return opsBuildPath
+}
+
+// opsInDir copies the shared ops binary into dir (which becomes the
+// subprocess working directory). Returns the binary path.
+func opsInDir(t *testing.T, dir string) string {
+	t.Helper()
+	testutil.DrainStrayTempFiles(t, dir)
+	name := "freebuff-ops"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	dst := filepath.Join(dir, name)
+	data, err := os.ReadFile(opsBinary(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +809,7 @@ func TestE2ESetupYes(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	bin := proxyInDir(t, dir)
+	bin := opsInDir(t, dir)
 	env := e2eEnv(t,
 		"AUTO_DISCOVER_TOKEN=false",
 		"HOME="+home,
@@ -894,7 +966,7 @@ func TestE2EUpdateFakeRelease(t *testing.T) {
 	}
 	srv, _, newBinary := fakeReleaseServer(t, true)
 	dir := t.TempDir()
-	bin := proxyInDir(t, dir)
+	bin := opsInDir(t, dir)
 	code, stdout, stderr := runSimple(t, dir, bin, []string{"-update"}, e2eEnv(t,
 		"FREEBUFF_UPDATE_API_URL="+srv.URL+"/releases/latest",
 		"AUTO_DISCOVER_TOKEN=false",
@@ -970,7 +1042,7 @@ func TestE2EUpdateMissingChecksumsFailsClosed(t *testing.T) {
 	}
 	srv, _, _ := fakeReleaseServer(t, false)
 	dir := t.TempDir()
-	bin := proxyInDir(t, dir)
+	bin := opsInDir(t, dir)
 	code, stdout, stderr := runSimple(t, dir, bin, []string{"-update"}, e2eEnv(t,
 		"FREEBUFF_UPDATE_API_URL="+srv.URL+"/releases/latest",
 		"AUTO_DISCOVER_TOKEN=false",
@@ -986,7 +1058,7 @@ func TestE2EUpdateMissingChecksumsFailsClosed(t *testing.T) {
 	}
 	// The binary must be untouched: no swap ran, so the copy on disk is
 	// byte-identical to the pristine build.
-	pristine, err := os.ReadFile(proxyBinary(t))
+	pristine, err := os.ReadFile(opsBinary(t))
 	if err != nil {
 		t.Fatal(err)
 	}

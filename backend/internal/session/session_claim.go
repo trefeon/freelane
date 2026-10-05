@@ -32,6 +32,7 @@ import (
 	"freebuff-proxy/backend/internal/upstream"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -210,4 +211,91 @@ func admissionRetryable(err error) bool {
 		return true
 	}
 	return false
+}
+
+// claimReleasedMarker matches the upstream refusal when the purchase behind
+// a claim is released (status-form {"status":"purchase_claim_released"} via
+// the refresh status branch, or error-form {"error":"purchase_claim_released"}
+// which classifies to UpstreamError like admission_attempt_closed does).
+const claimReleasedMarker = "purchase_claim_released"
+
+// claimReleasedTTL bounds the per-model released-purchase memory: long
+// enough to stop a hot request loop churning rotations + admission POSTs
+// against a gone purchase, short enough that an operator repair (fresh
+// purchase/login) is re-probed within minutes, no restart needed.
+const claimReleasedTTL = 5 * time.Minute
+
+// releasedClaimEntry is one remembered purchase_claim_released refusal:
+// until is when the proxy stops failing fast and re-probes upstream.
+type releasedClaimEntry struct {
+	until time.Time
+}
+
+// isPurchaseClaimReleasedErr reports whether err is the error-form 409:
+// the purchase behind the claim is released. Rotation stays on the
+// status-form contract (refresh status branch) — this only feeds the
+// fail-fast memory, never a rotation.
+func isPurchaseClaimReleasedErr(err error) bool {
+	var ue *upstream.UpstreamError
+	if errors.As(err, &ue) {
+		return strings.Contains(strings.ToLower(ue.Body), claimReleasedMarker)
+	}
+	return false
+}
+
+// recordClaimReleased remembers a purchase_claim_released refusal for model
+// (the refresh-resolved target: "" default and named models key separately,
+// so a released deepseek purchase never blocks luna/mimo admissions on the
+// same token). Expired entries are pruned so the map stays bounded. Caller
+// need not hold mu.
+func (m *Manager) recordClaimReleased(model string) {
+	now := m.now()
+	m.mu.Lock()
+	if m.claimReleased == nil {
+		m.claimReleased = make(map[string]releasedClaimEntry)
+	}
+	m.claimReleased[model] = releasedClaimEntry{until: now.Add(claimReleasedTTL)}
+	for k, e := range m.claimReleased {
+		if !now.Before(e.until) {
+			delete(m.claimReleased, k)
+		}
+	}
+	m.mu.Unlock()
+}
+
+// claimReleasedShortCircuit fails fast when model is inside its remembered
+// released window: the same honest 409 the live admission would return
+// (statusError's purchase_claim_released shape), with zero upstream POSTs
+// and zero claim churn, so the pool fails over exactly as before. ok is
+// false when the model is not remembered or the window expired (the caller
+// then admits live and re-probes). Caller need not hold mu.
+func (m *Manager) claimReleasedShortCircuit(model string) (error, bool) {
+	now := m.now()
+	m.mu.Lock()
+	e, ok := m.claimReleased[model]
+	if !ok || !now.Before(e.until) {
+		if ok {
+			delete(m.claimReleased, model)
+		}
+		m.mu.Unlock()
+		return nil, false
+	}
+	m.mu.Unlock()
+	return &upstream.UpstreamError{
+		Status: http.StatusConflict,
+		Body:   "upstream purchase flow blocked admission (" + claimReleasedMarker + ")",
+	}, true
+}
+
+// releasedModelsLocked lists the models inside their remembered released
+// window, sorted, for the dashboard snapshot. Caller must hold mu.
+func (m *Manager) releasedModelsLocked(now time.Time) []string {
+	var out []string
+	for model, e := range m.claimReleased {
+		if now.Before(e.until) {
+			out = append(out, model)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

@@ -98,8 +98,6 @@ func renderKey(c *Config, key string) (val string, valueIsSecret bool) {
 		return strconv.FormatBool(c.ModelsHideUnavailable), false
 	case "TRANSIENT_RETRIES":
 		return strconv.Itoa(c.TransientRetries), false
-	case "CHAT_AUTO_RETRY":
-		return strconv.FormatBool(c.ChatAutoRetry), false
 	case "DASHBOARD_ENABLED":
 		return strconv.FormatBool(c.DashboardEnabled), false
 	case "DASHBOARD_REQUIRE_LOGIN":
@@ -140,10 +138,6 @@ func renderKey(c *Config, key string) (val string, valueIsSecret bool) {
 		return strconv.FormatBool(c.AutoDiscoverToken), false
 	case "DEVTOOLS_ENABLED":
 		return strconv.FormatBool(c.DevToolsEnabled), false
-	case "ADOPT_CLI_SESSION":
-		return strconv.FormatBool(c.AdoptCLISession), false
-	case "WAITING_ROOM_CHAIN":
-		return strconv.FormatBool(c.WaitingRoomChain), false
 	case "SLOTS_PER_ACCOUNT":
 		return strconv.Itoa(c.SlotsPerAccount), false
 	case "QUEUE_WAIT":

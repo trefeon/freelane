@@ -35,7 +35,7 @@ var dotenvKeys = map[string]bool{
 
 	"IDLE_ROTATION_TIMEOUT": true, "SAFE_MODE": true,
 	"MODELS_HIDE_UNAVAILABLE": true, "MODELS_ALLOW": true, "CORS_ALLOWED_ORIGIN": true,
-	"REQUEST_JITTER": true, "CLI_VERSION": true, "PIN_MODEL": true, "TRANSIENT_RETRIES": true, "CHAT_AUTO_RETRY": true,
+	"REQUEST_JITTER": true, "CLI_VERSION": true, "PIN_MODEL": true, "TRANSIENT_RETRIES": true,
 	"SESSION_PERSIST": true, "SESSION_STATE_FILE": true,
 	"HTTP2_UPSTREAM": true, "RUN_FINISH_QUEUE_SIZE": true,
 	"RUN_FINISH_INLINE_TIMEOUT": true, "RUNS_DRAIN_QUEUE_CAP": true,
@@ -43,7 +43,7 @@ var dotenvKeys = map[string]bool{
 	"SESSION_TIMEZONE":            true,
 	"US_CONSISTENCY":              true,
 	"MODEL_UNAVAILABLE_CACHE_TTL": true, "QUEUE_DEPTH": true, "QUEUE_WAIT": true,
-	"WEBHOOK_URL": true, "ADOPT_CLI_SESSION": true, "WAITING_ROOM_CHAIN": true,
+	"WEBHOOK_URL":       true,
 	"RATE_LIMIT_PER_IP": true, "RATE_LIMIT_BURST": true, "SLOTS_PER_ACCOUNT": true, "MAX_SPILL_ACCOUNTS": true,
 	"POOL_ORDERED_PLACEMENT": true,
 	"SMART_PROBE_ENABLED":    true, "SMART_PROBE_BACKOFF_MAX": true, "SMART_PROBE_BOOTSTRAP": true,

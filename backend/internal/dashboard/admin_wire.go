@@ -261,6 +261,7 @@ type SpawnSessionRequest struct {
 }
 
 // --- system ---
+
 // ReloadResponse is the POST /admin/reload answer.
 type ReloadResponse struct {
 	AuthTokens int    `json:"auth_tokens"`
@@ -392,4 +393,57 @@ func AdminAPIPaths() []AdminAPIPath {
 		{Method: "POST", Path: "/admin/restart", OperationID: "restart", Summary: "Validate config and restart the gateway process", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: RestartResponse{}},
 		{Method: "GET", Path: "/admin/assets/", OperationID: "assets", Summary: "Static dashboard assets", Auth: "none", Kind: AdminAPIKindPage},
 	}
+}
+
+// --- contract-sweep additive surface (Track S, merged from the retired
+// dashboard_contract.go): backend-hint replacements for the frontend
+// ponytail mirrors. All three are pure reads over the live
+// snapshot/config — no pool/session/convert/relay behavior change.
+//
+//  1. GET /admin/api/pool/next-account?model= — the head-of-walk hint that
+//     replaces frontend predictNextAccount (which reimplemented
+//     spill_order eligibility minus Freebucks caps).
+//  2. pins/pins_error on the tokens payloads — the canonical PIN_MODEL
+//     view that replaces the frontend parsePinEntries/distinctPinModels
+//     mirror (Go owns the parse via config.ParsePinModel).
+//  3. GET /admin/api/config/defaults — the single GET config/defaults
+//     source (Go owns the values; the frontend deletes its loader-mirror
+//     constants).
+
+// NextAccountResponse is the GET /admin/api/pool/next-account answer: the
+// head-of-walk lane, or ok=false with no lane (never a guess — the caller
+// renders the rule text without a name).
+type NextAccountResponse struct {
+	OK          bool   `json:"ok"`
+	Index       int    `json:"index,omitempty"`
+	Email       string `json:"email,omitempty"`
+	AccountID   string `json:"account_id,omitempty"`
+	Warm        bool   `json:"warm,omitempty"`
+	PinnedModel string `json:"pinned_model,omitempty"`
+	Model       string `json:"model,omitempty"`
+}
+
+// PinEntry is one canonical PIN_MODEL entry: stable account key → model.
+type PinEntry struct {
+	Key   string `json:"key"`
+	Model string `json:"model"`
+}
+
+// ConfigDefaultsResponse is the GET /admin/api/config/defaults answer: the
+// catalog key → shipped default plus the loader-fallback notes for the
+// queue keys the strategy badge classifies with.
+type ConfigDefaultsResponse struct {
+	Defaults map[string]string `json:"defaults"`
+}
+
+// QueueDefaults carries the loader fallbacks for the four strategy knobs,
+// mirrored from config.Load (config_load.go): the values the gateway runs
+// with when the key is absent or unparseable.
+type QueueDefaults struct {
+	QueueWaitSecs    int `json:"queue_wait_secs"`
+	QueueDepth       int `json:"queue_depth"`
+	SlotsPerAccount  int `json:"slots_per_account"`
+	MaxSpillAccounts int `json:"max_spill_accounts"`
+	BalanceMinSecs   int `json:"balance_min_secs"`
+	BalanceMaxSecs   int `json:"balance_max_secs"`
 }

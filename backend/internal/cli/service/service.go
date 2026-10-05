@@ -150,7 +150,7 @@ func launchdPlistPath() string {
 
 // launchdPlist renders the LaunchAgent plist: RunAtLoad + KeepAlive for
 // autostart and crash respawn, WorkingDirectory so ./.env resolves, and
-// stdout/stderr captured to /tmp logs (mirrors scripts/com.freebuff-proxy.plist).
+// stdout/stderr captured to /tmp logs (contract pinned by TestLaunchdPlist).
 func launchdPlist(bin, dir string) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

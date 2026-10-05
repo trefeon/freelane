@@ -4,9 +4,9 @@ package server_test
 // refund wording ("This model purchase was refunded. Start a new session to
 // try again.") is the shape a waiting-room 503 leaves behind: the purchase is
 // gone and NO competing instance holds the seat, so one fresh re-admit always
-// resolves the turn. That recovery must not require CHAT_AUTO_RETRY (whose
-// default-off fail-fast policy exists for the takeover wording, which does
-// have a live holder).
+// resolves the turn. That recovery is unconditional (fail-fast is the only
+// policy): the fail-fast rule exists for the takeover wording, which does
+// have a live holder.
 
 import (
 	"freebuff-proxy/backend/internal/testutil"
@@ -34,12 +34,12 @@ func TestRefundedSupersededRejoinsByDefault(t *testing.T) {
 			`"choices":[{"index":0,"delta":{"content":"recovered"},"finish_reason":"stop"}]`)))
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}
-	// Default config: CHAT_AUTO_RETRY is false.
+	// Default config is fail-fast.
 	ts, _ := newTestServer(t, nil, mock)
 
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (refund rejoined without CHAT_AUTO_RETRY): %s", resp.StatusCode, data)
+		t.Fatalf("status = %d, want 200 (refund rejoined unconditionally): %s", resp.StatusCode, data)
 	}
 	if !strings.Contains(string(data), "recovered") {
 		t.Errorf("body missing recovered content: %s", data)

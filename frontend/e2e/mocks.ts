@@ -53,6 +53,35 @@ export function loadFixtures(fixtureDir?: string): Fixtures {
   };
 }
 
+// Real-world delta overlay (purge: fixtures/ + fixtures-realworld/ twins
+// unified). Base is always the hermetic fixtures/ pack; files present in
+// e2e/fixtures-delta/ override it with production-shaped rows (traffic
+// entries, peak window, live freebucks). New specs use this instead of a
+// second full pack; per-test JSON.parse(JSON.stringify()) copies still
+// apply where the test mutates the payload.
+export function loadRealworldFixtures(): Fixtures {
+  const base = loadFixtures();
+  const dir = join(__dirname, "fixtures-delta");
+  let delta: Partial<Record<keyof Fixtures, unknown>> = {};
+  try {
+    delta = {
+      overview: JSON.parse(readFileSync(join(dir, "overview.json"), "utf-8")),
+      tokens: JSON.parse(readFileSync(join(dir, "tokens.json"), "utf-8")),
+      config: JSON.parse(readFileSync(join(dir, "config.json"), "utf-8")),
+      configMeta: JSON.parse(
+        readFileSync(join(dir, "config-meta.json"), "utf-8"),
+      ),
+      logs: JSON.parse(readFileSync(join(dir, "logs.json"), "utf-8")),
+      metrics: JSON.parse(readFileSync(join(dir, "metrics.json"), "utf-8")),
+      notices: JSON.parse(readFileSync(join(dir, "notices.json"), "utf-8")),
+    };
+  } catch {
+    // A missing delta file keeps the hermetic base (never a half pack).
+    delta = {};
+  }
+  return { ...base, ...delta };
+}
+
 // The SPA shell served for /admin/* routes (same file serve-static.mjs
 // serves); the login-page mock below fulfills with it so it can also issue
 // the fb_csrf double-submit cookie like the real gateway does.
@@ -63,10 +92,10 @@ const indexPath = join(
 
 export type MockOptions = {
   /**
-   * Model the full login page the way the real gateway does (the ux.spec
-   * journey needs it): GET /admin/login is fulfilled with the built SPA shell
+   * Model the full login page the way the real gateway does (the dashboard
+   * journey tests need it): GET /admin/login is fulfilled with the built SPA shell
    * plus the non-HttpOnly fb_csrf double-submit cookie. When unset (the
-   * dashboard.spec contract), GET /admin/login is passed through so the
+   * dashboard contract), GET /admin/login is passed through so the
    * static dev server serves the SPA without a CSRF cookie.
    */
   loginPage?: boolean;
@@ -78,12 +107,12 @@ export type MockOverrides = Partial<
 
 /**
  * Shared hermetic route mock layer (issue #294): every /admin/* endpoint the
- * SPA talks to is fulfilled from the fixture pack. Both dashboard.spec.ts and
- * ux.spec.ts previously copy-pasted this harness; they now import it.
+ * SPA talks to is fulfilled from the fixture pack. The dashboard-*.spec.ts
+ * slices previously copy-pasted this harness; they now import it.
  *
  * `overrides` lets a test substitute one fixture (or inject API_KEYS via the
  * `configWithApiKeys` key). `opts.loginPage` switches the GET /admin/login
- * handling to the full CSRF-modeling variant used by the ux.spec journey.
+ * handling to the full CSRF-modeling variant used by the login journey tests.
  */
 export async function mockDashboard(
   page: Page,
@@ -359,7 +388,7 @@ export async function mockDashboard(
   });
 
   // Break-glass backstop: POST /admin/config stays a live server endpoint
-  // (Review try-it + curl); no dashboard save flow uses it any more.
+  // (server-side break-glass + curl); no dashboard save flow uses it any more.
   await page.route(/\/admin\/config$/, async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({

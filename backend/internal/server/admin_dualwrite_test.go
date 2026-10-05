@@ -2,15 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"freebuff-proxy/backend/internal/admin"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/store"
 )
 
 // overlayWritePost is the loopback-authenticated JSON POST helper for the
@@ -59,7 +59,7 @@ func TestOverlayWriteRequireLoginRoundTrip(t *testing.T) {
 		t.Fatalf("toggle status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	// I1: the swap is synchronously visible, before any spill drain.
-	if s.admin.cfgLoad().RequireLogin() {
+	if s.admin.CurrentConfig().RequireLogin() {
 		t.Fatal("effective RequireLogin not false after toggle")
 	}
 
@@ -71,7 +71,7 @@ func TestOverlayWriteRequireLoginRoundTrip(t *testing.T) {
 	if string(envAfter) != string(envBefore) {
 		t.Errorf(".env mutated by overlay write: %q -> %q", envBefore, envAfter)
 	}
-	s.admin.flushSettingsSpill()
+	s.admin.FlushSettingsSpill()
 	rows := overlayWriteStoreRows(t, st)
 	if rows[config.OverlayRowKey("DASHBOARD_REQUIRE_LOGIN")] != "false" {
 		t.Errorf("settings overlay row = %q, want %q (full dump %v)",
@@ -95,7 +95,7 @@ func TestOverlayWriteRequireLoginRoundTrip(t *testing.T) {
 	if err := os.WriteFile(".env", []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	shadowed, err := s.admin.loadConfig()
+	shadowed, err := s.admin.LoadConfig()
 	if err != nil {
 		t.Fatalf("loadConfig after seed edit: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestOverlayWriteRequireLoginDivergenceRejects(t *testing.T) {
 			} else if string(envAfter) != string(envBefore) {
 				t.Errorf("seedRow=%v .env mutated by rejected toggle: %q", seedRow, envAfter)
 			}
-			s.admin.flushSettingsSpill()
+			s.admin.FlushSettingsSpill()
 			v, ok, err := st.GetSetting(config.OverlayRowKey("DASHBOARD_REQUIRE_LOGIN"))
 			if err != nil {
 				t.Fatal(err)
@@ -192,18 +192,18 @@ func TestOverlayWriteRequireLoginDivergenceRejects(t *testing.T) {
 // presence flag AND converge the config:AUTH_TOKENS overlay row to the same
 // list; an emptied pool converges the row empty and drops the marker row.
 func TestTokenMarkerDelta(t *testing.T) {
-	set, del := tokenMarkerDelta([]string{"a", "b"})
-	if set[tokenMarkerKey] != "true" || len(del) != 0 {
+	set, del := admin.TokenMarkerDelta([]string{"a", "b"})
+	if set[admin.TokenMarkerKey] != "true" || len(del) != 0 {
 		t.Errorf("pooled delta = (%v, %v), want marker set", set, del)
 	}
 	if set[config.OverlayRowKey("AUTH_TOKENS")] != "a,b" {
 		t.Errorf("pooled delta AUTH_TOKENS row = %q, want converged %q", set[config.OverlayRowKey("AUTH_TOKENS")], "a,b")
 	}
-	set, del = tokenMarkerDelta(nil)
+	set, del = admin.TokenMarkerDelta(nil)
 	if set[config.OverlayRowKey("AUTH_TOKENS")] != "" || len(set) != 1 {
 		t.Errorf("empty delta set = %v, want only the empty AUTH_TOKENS pin", set)
 	}
-	if len(del) != 1 || del[0] != tokenMarkerKey {
+	if len(del) != 1 || del[0] != admin.TokenMarkerKey {
 		t.Errorf("empty delta del = %v, want marker deleted", del)
 	}
 }

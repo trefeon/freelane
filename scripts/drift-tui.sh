@@ -54,8 +54,13 @@ command -v awk >/dev/null 2>&1 || die "awk not found on PATH"
 
 if [[ -n "${3:-}" ]]; then CLONE_DIR="$3"
 elif [[ -n "${FREEBUFF_REFERENCE_DIR:-}" ]]; then CLONE_DIR="$FREEBUFF_REFERENCE_DIR"
-elif [[ -d "$REPO_ROOT/upstream/freebuff/.git" ]]; then CLONE_DIR="$REPO_ROOT/upstream/freebuff"
-else CLONE_DIR="$REPO_ROOT/../freebuff-reference"; fi
+elif [[ -d "$REPO_ROOT/upstream/freebuff/.git" ]]; then
+	# Fail fast: a pre-existing gitignored default clone may lag origin/main
+	# silently (see review-wire-drift.sh header). Set
+	# FREEBUFF_REFERENCE_DIR, pass an explicit clone-dir, or delete the
+	# stale default to clone fresh.
+	die "refusing possibly-stale default clone $REPO_ROOT/upstream/freebuff without FREEBUFF_REFERENCE_DIR"
+else CLONE_DIR="$REPO_ROOT/upstream/freebuff"; fi
 if [[ ! "$CLONE_DIR" =~ ^(/|[A-Za-z]:/) ]]; then CLONE_DIR="$REPO_ROOT/$CLONE_DIR"; fi
 
 if [[ ! -d "$CLONE_DIR/.git" ]]; then

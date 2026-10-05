@@ -18,7 +18,8 @@
 #   3. Read what it prints. It reuses existing FreeBuff CLI credentials when
 #      found, otherwise opens an isolated headless-browser OAuth login (zero extra
 #      dependencies), downloads the binary, creates .env from the example,
-#      and either stores the token or leaves AUTH_TOKENS empty for bridge mode.
+#      and stores the token (empty AUTH_TOKENS serves errors until pool
+#      tokens are configured — never a valid operating state).
 #
 # What it does NOT do: modify system paths, install services, or touch your
 # token except writing it into the per-user config .env.
@@ -105,9 +106,8 @@ if (-not $envPath) {
 
 # --- 2. TOKEN PREREQUISITE (before downloading the proxy) --------------------
 # Reuse existing CLI credentials when present; otherwise offer headless-browser
-# OAuth login, paste an existing token, or bridge mode (empty AUTH_TOKENS).
-# This fails early instead of installing a proxy that can only return
-# "Invalid API key" later.
+# OAuth login or paste an existing token. This fails early instead of
+# installing a proxy that can only return "Invalid API key" later.
 $token = $null
 $creds = Find-CredentialsFile
 if ($creds) { $token = Get-AuthToken $creds }
@@ -118,7 +118,6 @@ if ($creds) { $token = Get-AuthToken $creds }
 # exact UA (wire parity with the proxy's cliUserAgent), so send it raw via
 # HttpClient + TryAddWithoutValidation, which works on both PS 5.1 and 7.
 # Throws on HTTP >= 400 with an HttpStatusCode property the poll loop reads.
-# (Same helper as gen-freebuff-token.ps1 so a consolidation is trivial.)
 function Invoke-FreebuffApi {
     param(
         [string]$Uri,
@@ -226,7 +225,6 @@ if (-not $SkipToken -and (-not $token -or $token.Length -le 12)) {
   Write-Host "Step 1/3: FreeBuff auth token" -ForegroundColor Cyan
   Write-Host "  1) Generate token now via browser login (recommended, zero extra dependencies)" -ForegroundColor Green
   Write-Host "  2) Paste an existing FreeBuff authToken" -ForegroundColor Gray
-  Write-Host "  3) Bridge mode (skip token; clients supply their own per request)" -ForegroundColor Gray
   $ans = Read-Host "Choose [1]"
   switch ($ans.Trim().ToLower()) {
     "2" {
@@ -234,11 +232,6 @@ if (-not $SkipToken -and (-not $token -or $token.Length -le 12)) {
       if ($pasted -and $pasted.Trim().Length -gt 8) {
         $token = $pasted.Trim()
       }
-    }
-    "3" {
-      Write-Host "Bridge mode: proxy will run with empty AUTH_TOKENS." -ForegroundColor Yellow
-      $token = ""
-      $SkipToken = $true
     }
     default {
       $token = Get-HeadlessToken
@@ -382,14 +375,14 @@ if (-not $NoEnv) {
     Write-Host "AUTH_TOKENS written into $envPath (value hidden)." -ForegroundColor Green
   } else {
     Write-Host "No CLI token available." -ForegroundColor Yellow
-    $pasted = Read-Host "Paste your FreeBuff authToken (Enter to leave empty / bridge mode)"
+    $pasted = Read-Host "Paste your FreeBuff authToken (Enter to leave empty)"
     $pasted = $pasted.Trim().Trim('"').Trim("'")
     if ($pasted.Length -gt 8) {
       Set-EnvValue "AUTH_TOKENS" $pasted
       Write-Host "AUTH_TOKENS written into $envPath (value hidden)." -ForegroundColor Green
     } else {
       Set-EnvValue "AUTH_TOKENS" ""
-      Write-Host "AUTH_TOKENS left empty. The proxy starts in bridge mode; clients must send their own token." -ForegroundColor Yellow
+      Write-Host "AUTH_TOKENS left empty; the gateway serves errors until pool tokens are configured." -ForegroundColor Yellow
     }
   }
   Set-EnvValue "IDLE_ROTATION_TIMEOUT" "30m"
@@ -408,9 +401,8 @@ if (Test-Path -LiteralPath $exe) {
 
 Write-Host "Next steps:" -ForegroundColor Cyan
 Write-Host "  Open the dashboard first: http://localhost:3457/admin - finish tokens plus config there"
-Write-Host "  1. 1-Click Client Setup:   cd `"$Dir`"; .\freebuff-proxy.exe -setup"
-Write-Host "  2. Start the proxy server: cd `"$Dir`"; .\start-proxy.cmd"
-Write-Host "     (or run freebuff-proxy.exe directly; the runtime finds its config in %APPDATA%\freebuff-proxy)"
+Write-Host "  1. 1-Click Client Setup:   cd `"$Dir`"; .\freebuff-ops.exe -setup"
+Write-Host "  2. Start the proxy server: cd `"$Dir`"; .\freebuff-proxy.exe"
 Write-Host ""
 Write-Host "Test the proxy:" -ForegroundColor Cyan
 Write-Host "  curl http://localhost:3457/healthz"

@@ -26,8 +26,9 @@
 #
 # Arguments:
 #   ref                       Upstream branch or commit SHA (default: main)
-#   clone-dir                 Local reference clone directory (default: upstream/freebuff,
-#                             $FREEBUFF_REFERENCE_DIR, or ../freebuff-reference)
+#   clone-dir                 Local reference clone directory (default: $FREEBUFF_REFERENCE_DIR,
+#                             else upstream/freebuff cloned fresh; a pre-existing
+#                             gitignored default without the env set is refused)
 #
 # Examples:
 #   bash scripts/sync-upstream.sh
@@ -109,9 +110,12 @@ if [[ -z "$CLONE_DIR" ]]; then
 	if [[ -n "${FREEBUFF_REFERENCE_DIR:-}" ]]; then
 		CLONE_DIR="$FREEBUFF_REFERENCE_DIR"
 	elif [[ -d "$REPO_ROOT/upstream/freebuff/.git" ]]; then
-		CLONE_DIR="$REPO_ROOT/upstream/freebuff"
+		# Fail fast: a pre-existing gitignored default clone may lag
+		# origin/main silently. Set FREEBUFF_REFERENCE_DIR, pass an explicit
+		# clone-dir, or delete the stale default to clone fresh.
+		die "refusing possibly-stale default clone $REPO_ROOT/upstream/freebuff without FREEBUFF_REFERENCE_DIR"
 	else
-		CLONE_DIR="$REPO_ROOT/../freebuff-reference"
+		CLONE_DIR="$REPO_ROOT/upstream/freebuff"
 	fi
 fi
 

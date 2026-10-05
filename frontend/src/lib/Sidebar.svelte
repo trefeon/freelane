@@ -9,18 +9,14 @@
    */
   let { activeTab = $bindable(), versionInfo } = $props();
   import { tr } from "./i18n.js";
-  import { isDevToolsEnabledFromConfig } from "./utils/devtools.js";
   import { NAV_ITEMS } from "./nav.js";
-  import { onMount } from "svelte";
-  import { fetchAPI, csrfHeader } from "./api/client.js";
-  import { adminApi, adminRoot, adminActions } from "./api/paths.js";
+  import { csrfHeader } from "./api/client.js";
+  import { adminRoot, adminActions } from "./api/paths.js";
   import { authState } from "./stores/session.js";
 
   let mobileOpen = $state(false);
   let drawerEl = $state(null);
   let hamburgerEl = $state(null);
-  // Dev Tools is a manual testing surface (batch chat, session spawn); it is
-  // hidden unless the operator explicitly enables DEVTOOLS_ENABLED=true.
 
   // Manual logout: clears the session cookie server-side, then lands on
   // the login view with a full reload so polling stores never fire once
@@ -40,7 +36,6 @@
     window.location.hash = "login";
     window.location.reload();
   }
-  let devToolsEnabled = $state(false);
   // Footer shows the short build id (tags render whole; a 40-char commit
   // SHA would blow out the 224px sidebar). Full id stays in the tooltip.
   let fullVersion = $derived(versionInfo?.current_version ?? "dev");
@@ -50,18 +45,9 @@
   const tabs = $derived(
     NAV_ITEMS.filter((item) => {
       if (item.inSidebar === false) return false;
-      if (item.gate === "devtools") return devToolsEnabled;
       return true;
     }),
   );
-  onMount(async () => {
-    try {
-      const cfgRes = await fetchAPI(adminApi.config);
-      devToolsEnabled = isDevToolsEnabledFromConfig(cfgRes);
-    } catch {
-      devToolsEnabled = false;
-    }
-  });
 
   function switchTab(id) {
     activeTab = id;

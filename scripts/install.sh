@@ -6,13 +6,12 @@
 #     curl -sSL https://raw.githubusercontent.com/trefeon/freebuff-proxy/main/scripts/install.sh | bash
 #
 # Menu: (1) Easy install (recommended)  (2) Manual binary  (3) Docker Compose
-#       (4) Bridge mode (clients bring their own FreeBuff token)
 #
 # Order of operations (fail fast on the token BEFORE downloading anything):
 #   1. pick the install method
 #   2. TOKEN PREREQUISITE: reuse the CLI credentials file if you already have
-#      one; otherwise 1-click browser login (headless OAuth), manual paste, or
-#      bridge mode - zero extra dependencies.
+#      one; otherwise 1-click browser login (headless OAuth) or manual paste,
+#      all before we download the proxy.
 #   3. install the proxy (release binary, or clone + docker compose)
 #   4. write .env - always, for every option: copied from .env.example (fetched
 #      from GitHub if the archive did not ship one), then filled with your token,
@@ -22,6 +21,8 @@
 #   binary   Linux & git-bash: ~/.local/bin/freebuff-proxy
 #            macOS: /usr/local/bin/freebuff-proxy (sudo only when needed,
 #            prompted, never silent; falls back to ~/.local/bin)
+#   companion freebuff-ops ships beside it (operator one-offs: -setup,
+#            -update, -install-service, -refresh-token; never serves traffic)
 #   config   Linux: $XDG_CONFIG_HOME/freebuff-proxy/.env (~/.config/...)
 #            macOS: ~/Library/Application Support/freebuff-proxy/.env
 #            Windows: %APPDATA%\freebuff-proxy\.env
@@ -44,7 +45,7 @@
 #   --no-env                      do not create/update .env
 #   --force                       re-download / overwrite even if present
 #   --env-file=<path>             write .env to <path>
-#   --method=binary|docker|bridge skip the menu
+#   --method=binary|docker skip the menu
 #   --no-prompt                   safe defaults, never read the terminal
 #   --no-cli-install              legacy no-op kept for compatibility; the
 #                                 installer never installs or waits for a CLI
@@ -186,31 +187,14 @@ if [ -z "$METHOD" ]; then
     1 "Easy install (recommended) - binary + token + safety defaults, one flow" \
     2 "Manual binary - download the latest release, fine-grained choices" \
     3 "Docker Compose - run in a container on this host" \
-    4 "Bridge mode - proxy only; each client sends their own FreeBuff token" \
     "1"
 fi
-BRIDGE=0
 case "$METHOD" in
   1|easy) METHOD="easy" ;;
   2|binary) METHOD="binary" ;;
   3|docker) METHOD="docker" ;;
-  4|bridge) BRIDGE=1
-    if [ "$NO_PROMPT" = "1" ]; then
-      METHOD="binary"
-    else
-      menu BRIDGE_BASE "Bridge mode on top of which runtime?" \
-        1 "Release binary" \
-        2 "Docker Compose" \
-        "1"
-      case "$BRIDGE_BASE" in 2|docker) METHOD="docker" ;; *) METHOD="binary" ;; esac
-    fi ;;
-  *) die "unknown method: $METHOD (binary|docker|bridge)" ;;
+  *) die "unknown method: $METHOD (binary|docker)" ;;
 esac
-if [ "$BRIDGE" = "1" ]; then
-  warn "Bridge mode: the proxy will NOT store any token. Clients must send their own"
-  warn "FreeBuff token as 'Authorization: Bearer <token>' on every chat request."
-  SKIP_TOKEN=1
-fi
 
 # --- 2. target directory ------------------------------------------------------
 if [ -z "$DIR" ]; then DIR="$(pwd)"; fi
@@ -219,7 +203,7 @@ mkdir -p "$DIR"
 # --- 3. TOKEN PREREQUISITE (before installing anything) -----------------------
 # The proxy is useless without a FreeBuff token. Order: reuse an existing
 # credentials.json if present, else 1-click headless browser OAuth, else manual
-# paste, else bridge mode - all before we download the proxy.
+# paste - all before we download the proxy.
 CREDS_PATHS="$HOME/.config/manicode/credentials.json $HOME/.config/codebuff/credentials.json"
 [ -n "${USERPROFILE:-}" ] && CREDS_PATHS="$CREDS_PATHS $USERPROFILE/.config/manicode/credentials.json"
 
@@ -351,9 +335,7 @@ paste_token() {
   fi
 }
 
-if [ "$BRIDGE" = "1" ]; then
-  c "Bridge mode: no token needed on this machine (clients bring their own)."
-elif [ "$SKIP_TOKEN" = "1" ] || [ "$NO_ENV" = "1" ]; then
+if [ "$SKIP_TOKEN" = "1" ] || [ "$NO_ENV" = "1" ]; then
   warn "Token step skipped by flag."
 else
   echo ""
@@ -363,13 +345,11 @@ else
   elif [ "$NO_PROMPT" = "0" ]; then
     echo "  1) Generate token now via browser login (recommended, zero extra dependencies)"
     echo "  2) Paste an existing FreeBuff authToken"
-    echo "  3) Bridge mode (skip token; clients supply their own per request)"
     tok_choice=""
     ask tok_choice "Choose" "1"
     case "$tok_choice" in
       1|"") obtain_headless_token || paste_token || warn "Continuing without a token." ;;
       2) paste_token || warn "Continuing without a token." ;;
-      3) BRIDGE=1; SKIP_TOKEN=1; ok "Switched to Bridge mode." ;;
       *) obtain_headless_token || paste_token || warn "Continuing without a token." ;;
     esac
   else
@@ -403,7 +383,7 @@ fi
 # --- 5. install / materialize the files (so .env.example exists to copy) -------
 CONFIG_DIR=""
 BIN=""
-REPO_DIR=""
+OPS_BIN=""
 
 if [ "$METHOD" = "docker" ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo "")"
@@ -530,6 +510,11 @@ else
     warn "freebuff-proxy already exists: $EXISTING_BIN"
     warn "Skipping the download (re-run with --force to update)."
     BIN="$EXISTING_BIN"
+    # Companion beside the existing binary when a previous install shipped it.
+    case "$BIN" in
+      *.exe) [ -f "${BIN%/*}/freebuff-ops.exe" ] && OPS_BIN="${BIN%/*}/freebuff-ops.exe" || OPS_BIN="" ;;
+      *) [ -x "${BIN%/*}/freebuff-ops" ] && OPS_BIN="${BIN%/*}/freebuff-ops" || OPS_BIN="" ;;
+    esac
   else
     ASSET_URL="$(printf '%s' "$RELEASE" | tr ',' '\n' | sed -n "s/.*\"browser_download_url\": *\"\([^\"]*${ASSET}\"\).*/\1/p" | head -1 | tr -d '"')"
     SUMS_URL="$(printf '%s' "$RELEASE" | tr ',' '\n' | sed -n 's/.*"browser_download_url": *"\([^"]*checksums.txt"\).*/\1/p' | head -1 | tr -d '"')"
@@ -557,11 +542,16 @@ else
         unzip -o -q "$TMP/$ASSET" -d "$DIR"
         BIN="$DIR/freebuff-proxy.exe"
         [ -f "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freebuff-proxy*.exe' | head -1)"
+        OPS_BIN="$DIR/freebuff-ops.exe"
+        [ -f "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freebuff-ops*.exe' | head -1)"
       else
         tar xzf "$TMP/$ASSET" -C "$DIR"
         BIN="$DIR/freebuff-proxy"
         [ -x "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name freebuff-proxy | head -1)"
         [ -n "$BIN" ] && chmod +x "$BIN"
+        OPS_BIN="$DIR/freebuff-ops"
+        [ -x "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name freebuff-ops | head -1)"
+        [ -n "$OPS_BIN" ] && chmod +x "$OPS_BIN"
       fi
     else
       # platform layout: install into the resolved binary dir.
@@ -572,6 +562,11 @@ else
         [ -n "$SRC" ] || die "release does not contain freebuff-proxy.exe"
         cp "$SRC" "$BIN_DIR/"
         BIN="$BIN_DIR/$(basename "$SRC")"
+        # Operator one-offs companion (best-effort: releases before the
+        # freebuff-ops extraction lack it; the setup next-step below adapts).
+        OPS_SRC="$TMP/freebuff-ops.exe"
+        [ -f "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name 'freebuff-ops*.exe' | head -1)"
+        if [ -n "$OPS_SRC" ]; then cp "$OPS_SRC" "$BIN_DIR/"; OPS_BIN="$BIN_DIR/$(basename "$OPS_SRC")"; else OPS_BIN=""; fi
       else
         tar xzf "$TMP/$ASSET" -C "$TMP"
         SRC="$TMP/freebuff-proxy"
@@ -585,6 +580,13 @@ else
           chmod 0755 "$BIN_DIR/freebuff-proxy"
         fi
         BIN="$BIN_DIR/freebuff-proxy"
+        OPS_SRC="$TMP/freebuff-ops"
+        [ -x "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name freebuff-ops | head -1)"
+        if [ -n "$OPS_SRC" ]; then
+          if [ -n "$SUDO" ]; then $SUDO cp "$OPS_SRC" "$BIN_DIR/freebuff-ops"; $SUDO chmod 0755 "$BIN_DIR/freebuff-ops"
+          else cp "$OPS_SRC" "$BIN_DIR/freebuff-ops"; chmod 0755 "$BIN_DIR/freebuff-ops"; fi
+          OPS_BIN="$BIN_DIR/freebuff-ops"
+        else OPS_BIN=""; fi
       fi
     fi
     c "Binary: $BIN"
@@ -703,21 +705,18 @@ is_placeholder_token() {
   esac
 }
 
-# token (obtained in step 1) / bridge mode
+# token (obtained in step 1); empty stays empty (the gateway serves errors
+# until pool tokens are configured — set AUTH_TOKENS, don't ship it empty).
 if [ "$NO_ENV" = "0" ]; then
   CURRENT_TOKEN="$(get_env AUTH_TOKENS)"
-  if [ "$BRIDGE" = "1" ]; then
-    set_env "AUTH_TOKENS" ""
-    ok "AUTH_TOKENS left empty (bridge mode: clients send their own token)"
-  elif [ -n "$TOKEN_VALUE" ]; then
+  if [ -n "$TOKEN_VALUE" ]; then
     set_env "AUTH_TOKENS" "$TOKEN_VALUE"
     ok "AUTH_TOKENS written to $ENVPATH (value hidden, source: $TOKEN_SOURCE)"
   elif [ -n "$CURRENT_TOKEN" ] && is_placeholder_token "$CURRENT_TOKEN"; then
     warn "$ENVPATH contains a PLACEHOLDER token, not a real one."
     warn "Left as-is it would start fine but fail every chat with 'Invalid API key'."
     set_env "AUTH_TOKENS" ""
-    warn "Cleared it (empty = bridge mode, which fails loudly with a clear 401 instead)."
-    warn "Run 'freebuff' to log in, then re-run this script to fill it in."
+    warn "Cleared it (empty fails loudly with a clear 401 instead)."
   elif [ -n "$CURRENT_TOKEN" ]; then
     ok "AUTH_TOKENS already set in $ENVPATH, keeping it"
   elif [ "$SKIP_TOKEN" = "0" ]; then
@@ -779,9 +778,6 @@ if [ "$METHOD" = "docker" ]; then
   echo "  API Type      : Chat Completions          (NOT Responses API)"
   echo "  API Key       : any non-empty value"
   echo "  Model ID      : (leave empty - the proxy has /v1/models)"
-  if [ "$BRIDGE" = "1" ]; then
-    echo "  Bridge mode   : API Key = YOUR FreeBuff token (sent upstream as-is)"
-  fi
   echo ""
   echo "  Base URL - pick ONE:"
   echo "    A) 9router as a process on this host: http://127.0.0.1:3457/v1"
@@ -814,7 +810,11 @@ if [ "$METHOD" = "docker" ]; then
   echo "  1. View container status:  cd $REPO_DIR && docker compose ps"
   echo "  2. Follow container logs:  docker compose logs -f"
 else
-  echo "  1. 1-Click Client Setup:   $BIN -setup   (config resolves automatically, no cd needed)"
+  if [ -n "$OPS_BIN" ]; then
+    echo "  1. 1-Click Client Setup:   $OPS_BIN -setup   (config resolves automatically, no cd needed)"
+  else
+    echo "  1. 1-Click Client Setup:   freebuff-ops -setup   (ships beside freebuff-proxy in current releases)"
+  fi
   echo "  2. Start the proxy server: $BIN          (config resolves automatically, no cd needed)"
   echo "  3. start: freebuff-proxy (config resolves automatically)"
   case ":$PATH:" in
@@ -835,12 +835,4 @@ echo "  curl -s -X POST http://localhost:3457/v1/chat/completions \\"
 echo "    -H 'Content-Type: application/json' \\"
 echo "    -d '{\"model\":\"deepseek/deepseek-v4-flash\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello\"}],\"stream\":false}'"
 echo ""
-if [ "$BRIDGE" = "1" ]; then
-  c "Bridge mode - send your FreeBuff token in the Authorization header:"
-  echo "  curl -s -X POST http://localhost:3457/v1/chat/completions \\"
-  echo "    -H 'Authorization: Bearer <your-freebuff-token>' \\"
-  echo "    -H 'Content-Type: application/json' \\"
-  echo "    -d '{\"model\":\"deepseek/deepseek-v4-flash\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello\"}],\"stream\":false}'"
-  echo ""
-fi
 ok "Quick Integration: Point your AI tools (Continue, Cursor, OpenCode, Aider, 9router) to http://localhost:3457/v1"

@@ -49,13 +49,13 @@ export const POOL_CONTROLS_KEYS = ["RATE_LIMIT_PER_IP"] as const;
 // all `hidden`, so the Settings page's Hidden keys disclosure is their one
 // home, read-only; every settings surface must render zero editors for them.
 // (SESSION_PROBE_CACHE_TTL was retired with the admission probe-cache skip —
-// it is no longer a catalog key, so it must not be asserted here.)
+// it is no longer a catalog key, so it must not be asserted here. Same for
+// WAITING_ROOM_CHAIN / ADOPT_CLI_SESSION / CHAT_AUTO_RETRY, excised with
+// their knobs — no longer catalog keys, so not asserted here.)
 export const HIDDEN_READONLY_KEYS = [
   "MODEL_UNAVAILABLE_CACHE_TTL",
   "SESSION_RE_ADMIT_LEAD",
-  "WAITING_ROOM_CHAIN",
   "SESSION_PERSIST",
-  "ADOPT_CLI_SESSION",
 ] as const;
 
 // Pool Tuning card (Pool page Controls tab): remaining visible pool keys.

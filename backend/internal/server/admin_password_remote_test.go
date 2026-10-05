@@ -1,6 +1,7 @@
 package server
 
 import (
+	"freebuff-proxy/backend/internal/admin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,20 +52,20 @@ func TestAdminChangePasswordRemoteLiftsFactoryGate(t *testing.T) {
 	// 1. dashboardAuth issues the fb_csrf cookie on the first page hit.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodGet, "/admin/", "", "", "", ""))
-	csrf := cookiesOf(rec, csrfCookieName)
+	csrf := cookiesOf(rec, admin.CSRFCookieName)
 	if csrf == "" {
-		t.Fatalf("no %s cookie issued on dashboard hit (status %d)", csrfCookieName, rec.Code)
+		t.Fatalf("no %s cookie issued on dashboard hit (status %d)", admin.CSRFCookieName, rec.Code)
 	}
 
 	// 2. Remote login with the factory password.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodPost, "/admin/login", "token=123456",
 		"application/x-www-form-urlencoded", "", ""))
-	admin := cookiesOf(rec, adminCookieName)
-	if admin == "" {
+	adminTok := cookiesOf(rec, admin.AdminCookieName)
+	if adminTok == "" {
 		t.Fatalf("remote login under factory password failed: status %d", rec.Code)
 	}
-	session := csrfCookieName + "=" + csrf + "; " + adminCookieName + "=" + admin
+	session := admin.CSRFCookieName + "=" + csrf + "; " + admin.AdminCookieName + "=" + adminTok
 
 	// 3. Other sensitive routes stay gated remotely.
 	rec = httptest.NewRecorder()
@@ -86,13 +87,13 @@ func TestAdminChangePasswordRemoteLiftsFactoryGate(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodPost, "/admin/login", "token=RemoteLift2026",
 		"application/x-www-form-urlencoded", "", ""))
-	admin2 := cookiesOf(rec, adminCookieName)
+	admin2 := cookiesOf(rec, admin.AdminCookieName)
 	if admin2 == "" {
 		t.Fatalf("remote login with the new password failed: status %d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodGet, "/admin/api/config", "", "",
-		csrfCookieName+"="+csrf+"; "+adminCookieName+"="+admin2, csrf))
+		admin.CSRFCookieName+"="+csrf+"; "+admin.AdminCookieName+"="+admin2, csrf))
 	if rec.Code != http.StatusOK {
 		t.Errorf("remote GET /admin/api/config after password change = %d, want 200: %s",
 			rec.Code, rec.Body.String())
@@ -127,20 +128,20 @@ func TestAdminChangePasswordRemoteStillValidates(t *testing.T) {
 	h.ServeHTTP(rec, remote(http.MethodGet, "/admin/", "", "", "", ""))
 	csrf := ""
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == csrfCookieName {
+		if c.Name == admin.CSRFCookieName {
 			csrf = c.Value
 		}
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodPost, "/admin/login", "token=123456",
 		"application/x-www-form-urlencoded", "", ""))
-	admin := ""
+	adminTok := ""
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == adminCookieName {
-			admin = c.Value
+		if c.Name == admin.AdminCookieName {
+			adminTok = c.Value
 		}
 	}
-	session := csrfCookieName + "=" + csrf + "; " + adminCookieName + "=" + admin
+	session := admin.CSRFCookieName + "=" + csrf + "; " + admin.AdminCookieName + "=" + adminTok
 
 	// Wrong current credential → rejected, password unchanged.
 	rec = httptest.NewRecorder()

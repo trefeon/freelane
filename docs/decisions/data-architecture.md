@@ -45,7 +45,11 @@ Authority + staleness + latency decides the home:
 - Tail/debug bulk â†’ `log` file, never `DB`. Ad-hoc `JSON` forbidden
   outside explicit `-config`.
 
-### Config plane â†’ `DB` overlay is truth, `env` wins, files are seed
+> Superseded-in-part by the unified-store decision (accepted 2026-09-25,
+> folded here 2026-10-05; `unified-store.md` retired): the `.env`/JSON
+> runtime tier below is historical — files are boot seed only, the DB
+> overlay + mem snapshot govern at runtime. The knob-chain diagram and the
+> per-plane home table stand, read through that lens.
 
 | Datum | Home |
 |---|---|
@@ -129,3 +133,24 @@ Raw tokens/keys never reach `DB`/rings/logs: `hex(sha256)[:16]` only
 - Accept `400` on the env-only move, or keep persist-with-caveat?
 - `UsageRecord` restart-reset permanent, or future spill-fed table?
 - Frozen `168h/90d` purge cutoffs permanently untunable?
+
+## Addendum: unified runtime store (accepted 2026-09-25, folded from retired `unified-store.md`)
+
+Context: 2026-09-25 pool-only outage — the dashboard wrote `API_KEYS` to the
+`.env` file while a stale DB overlay row shadowed it (precedence `defaults <
+JSON < .env < DB overlay < process env`). Two runtime sources = split-brain
+class. Decision: **one runtime source per plane** — an in-memory snapshot
+loaded once at boot (reads serve from mem, hot path never blocks on disk);
+`.env`/JSON `-config` are **boot seed only** (consulted when the DB is
+empty, never re-read, never written by the dashboard); mutations apply
+synchronously (overlay write + live snapshot swap in the same handler, sync
+applier never a reloader); one persist pattern (mem-swap first, WAL write
+behind via the recorded spill pattern); the `.env` write leg of dual-write
+is deleted. Boot order unchanged: open DB → legacy carry → seed from `.env`
+only if settings empty → snapshot to mem → serve. Invariants every lane
+proves: mutation visible to next read synchronously; no disk I/O on the
+request path; restart recovers; `.env` never written nor re-read after boot.
+Amendment 2026-09-30: pool ledger flush is dirty-gated (mutation-batch
+wakeup + 1s spill tick + best-effort Shutdown flush); crash window ≤ ~1s of
+ledger deltas on unclean kill; slot counters/cooldowns/single-flight stay
+mem-volatile by design.

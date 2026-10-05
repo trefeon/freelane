@@ -5,8 +5,6 @@
   import SettingsRow from "../../components/SettingsRow.svelte";
   import DbOverrideSave from "../../components/DbOverrideSave.svelte";
   import StatusBadge from "../../components/StatusBadge.svelte";
-  import NumberStepper from "../../components/NumberStepper.svelte";
-  import DurationPicker from "../../components/DurationPicker.svelte";
   import { Gauge, Scale } from "@lucide/svelte";
   import { tr } from "../../i18n.js";
   import { parseEnv } from "../../utils/env.js";
@@ -20,12 +18,10 @@
     queueWaitSecs,
     queueDepth,
     maxSpillAccounts,
-  } from "../../utils/poolStrategy.js";
-  import {
+    fetchNextAccount,
     getQueueDefaults,
     loadQueueDefaults,
-  } from "../../utils/queueDefaults.js";
-  import { fetchNextAccount } from "../../utils/nextAccount.js";
+  } from "../../utils/poolStrategy.js";
 
   /**
    * Pool Strategy preset card (top of Pool → Controls) — the single owner of
@@ -595,7 +591,21 @@
       </p>
 
       <div class="space-y-3 py-4">
-        <SettingsRow label={$tr(SLOTS_LABEL)} description={$tr(SLOTS_DESC)}>
+        <SettingsRow
+          label={$tr(SLOTS_LABEL)}
+          description={$tr(SLOTS_DESC)}
+          control="stepper"
+          controlValue={slotsRaw}
+          controlMin={0}
+          controlStep={1}
+          controlAriaLabel="SLOTS_PER_ACCOUNT"
+          controlPlaceholder="3"
+          onControlInput={(v) => {
+            const val = v.trim();
+            onField("SLOTS_PER_ACCOUNT", val === "" ? "3" : val);
+          }}
+          hint={$tr(SLOTS_HINT)}
+        >
           {#snippet badge()}
             <code
               class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--fp-surface-2)] text-[var(--fp-dim)] font-mono"
@@ -618,26 +628,23 @@
               {degraded}
             />
           {/snippet}
-
-          <div class="w-full sm:w-56">
-            <NumberStepper
-              value={slotsRaw}
-              min={0}
-              step={1}
-              ariaLabel="SLOTS_PER_ACCOUNT"
-              placeholder="3"
-              oninput={(v) => {
-                const val = v.trim();
-                onField("SLOTS_PER_ACCOUNT", val === "" ? "3" : val);
-              }}
-            />
-            <p class="text-[10px] text-[var(--fp-dim)] mt-1">
-              {$tr(SLOTS_HINT)}
-            </p>
-          </div>
         </SettingsRow>
 
-        <SettingsRow label={$tr(SPILL_LABEL)} description={$tr(SPILL_DESC)}>
+        <SettingsRow
+          label={$tr(SPILL_LABEL)}
+          description={$tr(SPILL_DESC)}
+          control="stepper"
+          controlValue={spillRaw}
+          controlMin={0}
+          controlStep={1}
+          controlAriaLabel="MAX_SPILL_ACCOUNTS"
+          controlPlaceholder="0"
+          onControlInput={(v) => {
+            const val = v.trim();
+            onField("MAX_SPILL_ACCOUNTS", val === "" ? "0" : val);
+          }}
+          hint={$tr(SPILL_HINT)}
+        >
           {#snippet badge()}
             <code
               class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--fp-surface-2)] text-[var(--fp-dim)] font-mono"
@@ -660,23 +667,6 @@
               {degraded}
             />
           {/snippet}
-
-          <div class="w-full sm:w-56">
-            <NumberStepper
-              value={spillRaw}
-              min={0}
-              step={1}
-              ariaLabel="MAX_SPILL_ACCOUNTS"
-              placeholder="0"
-              oninput={(v) => {
-                const val = v.trim();
-                onField("MAX_SPILL_ACCOUNTS", val === "" ? "0" : val);
-              }}
-            />
-            <p class="text-[10px] text-[var(--fp-dim)] mt-1">
-              {$tr(SPILL_HINT)}
-            </p>
-          </div>
         </SettingsRow>
       </div>
 
@@ -692,6 +682,12 @@
         class={queueParked ? "opacity-60" : ""}
         label={$tr(QWAIT_LABEL)}
         description={$tr(QWAIT_DESC)}
+        control="duration"
+        controlValue={waitRaw}
+        controlPresets={["5s", "15s", "30s", "1m", "5m"]}
+        controlAriaLabel="QUEUE_WAIT"
+        controlPlaceholder="30s"
+        onControlInput={(v) => onField("QUEUE_WAIT", v)}
       >
         {#snippet badge()}
           <code
@@ -715,22 +711,23 @@
             {degraded}
           />
         {/snippet}
-
-        <div class="w-full sm:w-56">
-          <DurationPicker
-            value={waitRaw}
-            presets={["5s", "15s", "30s", "1m", "5m"]}
-            ariaLabel="QUEUE_WAIT"
-            placeholder="30s"
-            oninput={(v) => onField("QUEUE_WAIT", v)}
-          />
-        </div>
       </SettingsRow>
 
       <SettingsRow
         class={queueParked ? "opacity-60" : ""}
         label={$tr(QDEPTH_LABEL)}
         description={$tr(QDEPTH_DESC)}
+        control="stepper"
+        controlValue={depthRaw}
+        controlMin={0}
+        controlStep={1}
+        controlAriaLabel="QUEUE_DEPTH"
+        controlPlaceholder="16"
+        onControlInput={(v) => {
+          const val = v.trim();
+          onField("QUEUE_DEPTH", val === "" ? "16" : val);
+        }}
+        hint={$tr(QDEPTH_HINT)}
       >
         {#snippet badge()}
           <code
@@ -754,23 +751,6 @@
             {degraded}
           />
         {/snippet}
-
-        <div class="w-full sm:w-56">
-          <NumberStepper
-            value={depthRaw}
-            min={0}
-            step={1}
-            ariaLabel="QUEUE_DEPTH"
-            placeholder="16"
-            oninput={(v) => {
-              const val = v.trim();
-              onField("QUEUE_DEPTH", val === "" ? "16" : val);
-            }}
-          />
-          <p class="text-[10px] text-[var(--fp-dim)] mt-1">
-            {$tr(QDEPTH_HINT)}
-          </p>
-        </div>
       </SettingsRow>
     </div>
   </SettingsCard>

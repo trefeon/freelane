@@ -576,8 +576,8 @@ func (e *tokenEntry) noteServed(now time.Time) {
 // refusals against one session instance mark its row as wedged upstream:
 // the row polls active yet refuses every chat, so reusing it never
 // resolves and the cached session must be dropped for a fresh admission.
-// Three strikes means the fourth attempt (in-request under CHAT_AUTO_RETRY,
-// otherwise the client's next retry) rides a new row.
+// Three strikes means the fourth attempt (the client's next retry) rides a
+// new row.
 const stuckQueueThreshold = 3
 
 // NoteWaitingRoomQueue records one waiting_room_queued chat refusal against

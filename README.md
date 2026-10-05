@@ -76,7 +76,7 @@ Defaults that matter (`.env.example`): `SAFE_MODE=true` (anti-ban preset),
 on the host if you don't want them public. Optional TLS front:
 `docker compose --profile https up -d` (Caddy, `DOMAIN=` for Let's Encrypt).
 
-Get pool tokens with `scripts/gen-token.sh` (or `gen-token.ps1`/`.cmd`);
+Get pool tokens with `scripts/gen-freebuff-token.sh`;
 the device-code flow is `scripts/device-login.py start|poll`.
 
 ## Modes
@@ -96,8 +96,8 @@ Decision record: `docs/decisions/pool-only-removal.md`.
 ## Client compatibility
 
 Point any OpenAI- or Anthropic-shaped agentic client at the proxy as a
-custom provider. Full per-client recipes live in
-`docs/UNIVERSAL-CLIENTS.md` — the table below is the short form:
+custom provider. The table below is the short form (no maintained
+per-client recipes — the table is the contract):
 
 | Client | Base URL | Auth | Notes |
 |---|---|---|---|
@@ -113,8 +113,7 @@ Rules that hold for every client: OpenAI `baseUrl` includes `/v1`,
 Anthropic does not; `model` is any served model id (allowlist via
 `MODELS_ALLOW`, per-account pins via `PIN_MODEL`).
 
-**Translation notes** (details in `docs/OMP-TRANSLATION.md`, rules in
-`docs/decisions/tool-name-translation.md`):
+**Translation notes** (rules in `docs/decisions/tool-name-translation.md`):
 
 - Non-OMP clients: **rename-only** — foreign tool names become the official
   signature equivalents on the wire (`bash`→`run_terminal_command`,
@@ -217,17 +216,18 @@ dotenv → static → live → SSE hash → store refresh.
 - Streak/maturity automation (`MATURITY_*`) and the smart quota prober
   (`SMART_PROBE_*`, session-less, Pacific-day scheduled) default ON; set
   false to restore manual-only behavior. Retry/churn storms get accounts
-  banned — keep `CHAT_AUTO_RETRY=false` while probing new envelopes and
-  probe spaced, never in loops.
+  banned — probe spaced, never in loops.
 
 ## Development
 
 Operating guide: **`AGENTS.md`** (commands, lanes, CI, drift flow — not
 repeated here). The short form:
 
-- Protected `main`: branch → PR → required checks green (`analyze`,
-  `dependency-review`, `frontend`, `golangci`, `test`) → squash merge.
-  Conventional Commits. Never commit secrets, `reference/`, or devdocs.
+- Protected `main`: branch → PR → required checks green
+  (`dependency-review`, `frontend`, `golangci`, `test`) → squash merge.
+  (CodeQL `analyze` was removed: no GHAS on this repo. Delete the stale
+  required check in repo settings.) Conventional Commits. Never commit
+  secrets, `reference/`, or devdocs.
 - `task verify` is the fast gate (gofmt + vet + build + fast-tier tests +
   frontend check/lint/format); `task test:fast|pool|server|e2e`, `task verify:full`
   (race + e2e + dist freshness) above it. Hermetic: tests run with
@@ -237,16 +237,16 @@ repeated here). The short form:
   committed whenever `frontend/src` changes — CI diffs bundle freshness.
 - Upstream sync: pins are `scripts/vendor-version.txt` + wire snapshots
   (verified by `scripts/check-upstream.sh`); classify drift with
-  `scripts/drift-exact.sh` / `review-wire-drift.sh` **before** refreshing
-  baselines; merge drift PRs strictly serially wire → registry → dashboard
-  → re-pin. Status: `docs/UPSTREAM-PORT-QUEUE.md`.
+  `scripts/review-wire-drift.sh` (default TSV, `--exact` for the
+  export-level JSON report) **before** refreshing baselines; merge drift
+  PRs strictly serially wire → registry → dashboard → re-pin. Status:
+  `docs/UPSTREAM.md`.
 
-Key scripts: `sync-upstream.sh`, `check-upstream.sh`, `drift-exact.sh`,
-`review-wire-drift.sh`, `drift-tui.sh`, `repin-all.sh`,
-`extract-tool-calls.sh` (convert corpus fixture), `install.sh`/`install.ps1`,
-`backup-state.sh` + `verify-state.sh` (update gate), `collect-debug.sh`,
-`device-login.py`, `gen-token.*`, `live-pool-smoke.py`,
-`free-tier-gate-probe.py`.
+Key scripts: `sync-upstream.sh`, `check-upstream.sh`,
+`review-wire-drift.sh` (+ `--exact`), `drift-tui.sh`, `repin-all.sh`,
+`install.sh`/`install.ps1`, `backup-state.sh` + `verify-state.sh` (update
+gate), `collect-debug.sh`, `device-login.py`, `gen-freebuff-token.sh`,
+`live-pool-smoke.py`, `free-tier-gate-probe.py` (frozen).
 
 ## Troubleshooting
 
@@ -265,9 +265,9 @@ covers environment + config + upstream reachability. For wire forensics:
 | `409 admission_attempt_closed` | Dead claim — auto-rotated once with one fresh-claim retry; if it persists, read the dump instead of retrying |
 | `429 ip_capped` | Too many distinct users on the egress IP: 3 re-admits per Pacific day, then midnight lock → spread accounts across clean exits |
 | `429 spend_limited` / `rate_limited` | Soft cooldowns, pool-owned → back off; smart-probe 429 doubling caps at `SMART_PROBE_BACKOFF_MAX` |
-| `503 The model is temporarily unavailable` | Upstream refusal, not capacity: rejected envelope (check tool defs — `docs/OMP-TRANSLATION.md` §1), waiting room, or outside-hours (`deployment_outside_hours` is retryable) |
+| `503 The model is temporarily unavailable` | Upstream refusal, not capacity: rejected envelope (check tool defs — `docs/TIERS.md` §5.2), waiting room, or outside-hours (`deployment_outside_hours` is retryable) |
 | `model_unavailable` with `availableHours` | Paused window / plan gate → proxy falls back; withdrawn ids coerce, unknown ids refuse |
-| `GET /api/v1/me` → 401 on a healthy free token | Normal — `/me` is paid-only; the session GET is the authoritative free-tier probe (`docs/FREE-TIER-GATE.md` §1) |
+| `GET /api/v1/me` → 401 on a healthy free token | Normal — `/me` is paid-only; the session GET is the authoritative free-tier probe (`docs/TIERS.md` §5.1) |
 | Dashboard login loops / cookie loss | Scheme mismatch — cookies adapt to the connection protocol (`X-Forwarded-Proto: https` behind a TLS front, or `ADMIN_FORCE_SECURE_COOKIES`) |
 
 Updates (read before every recreate): the live store is `DB_PATH` on the
@@ -284,7 +284,8 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 
 | Path | Job |
 |---|---|
-| `backend/cmd/freebuff-proxy` | gateway entry (`-doctor`, `-test-token`, `-validate-tokens`, `-refresh-token`, `-setup`, `-update`, `-version`) |
+| `backend/cmd/freebuff-proxy` | gateway entry (`-doctor`, `-test-token`, `-validate-tokens`, `-version`) |
+| `backend/cmd/freebuff-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-refresh-token`, `-version`) |
 | `backend/cmd/openapi-emit`, `cmd/wiregen` | codegen (admin `openapi.json`; catalog/wirecodes/notices/toolmap) |
 | `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `anthropic*.go`, `engine*.go`) |
 | `backend/internal/pool` | multi-token front door (lease/acquire, routing, lifecycle, quarantine) |
@@ -302,18 +303,12 @@ Docs index:
 
 | Doc | Subject |
 |---|---|
+| `docs/UPSTREAM.md` | Vendor surface, wire order, pin procedure, port ledger (single upstream note) |
+| `docs/TIERS.md` | Full vs limited accounts + per-tier proxy handling + free-tier gate (§5) |
 | `docs/EGRESS.md` | Upstream country verdict + WARP workaround runbook (live) |
-| `docs/OMP-TRANSLATION.md` | OMP/pi-family request/response translation, code paths + live proof |
-| `docs/UNIVERSAL-CLIENTS.md` | Custom-provider recipes per client |
-| `docs/FREE-TIER-GATE.md` | Proxy bug vs upstream refusal on the free tier (verified live) |
-| `docs/TIERS.md` | Full vs limited accounts + per-tier proxy handling |
-| `docs/UPSTREAM-CLI.md` | Upstream CLI reference notes |
-| `docs/UPSTREAM-PORT-QUEUE.md` | Vendor-have-we-haven't port status + pin state |
 | `docs/ANTI-BAN-DESIGN.md` | Anti-ban posture |
+| `docs/STREAMING-PERF.md` | Single-decode streaming + keepalive invariants |
 | `docs/REPO-MAP.md` | Full structure + request-flow guide |
-| `docs/LIVE-CAPTURE.md`, `MITM-CAPTURE.md`, `CLI-WIRE-TRACE.md`, `ADS-TRACE.md`, `CHAT-TOOLS-PROBE.md` | Capture/trace/probe evidence |
-| `docs/FREE-TIER-REMAKE-PLAN.md` | Free-tier remake plan |
-| `docs/reverse-guide/` | Static-first reverse-engineering method (5 parts) |
 | `docs/decisions/` | Publishable ADRs (index + house style in `docs/decisions/README.md`) |
 | `DESIGN.md` | Visual grammar (dashboard) |
 | `AGENTS.md` | Operator guide: commands, workflow, budgets, hygiene |

@@ -401,23 +401,6 @@ func Serve(configPath string, verbose bool, version string) int {
 		p.SetNotifier(notify.New(cfg.WebhookURL, nil))
 		logger.Info("webhook alerts enabled", "url", notify.RedactURL(cfg.WebhookURL))
 	}
-
-	// Issue #97: ADOPT_CLI_SESSION — seed every session manager with the
-	// CLI-session adoption mode (owner file re-read per refresh; never
-	// create a competing session while the CLI is alive).
-	if cfg.AdoptCLISession {
-		ownerFile, err := cliOwnerFilePath()
-		if err != nil {
-			logger.Error("ADOPT_CLI_SESSION: cannot resolve freebuff-instance-owner.json", "err", err)
-			holdForExitIfConsole()
-			return 1
-		}
-		for _, sess := range sessions {
-			sess.SetCLIAdoption(session.CLIAdoption{Enabled: true, OwnerFile: ownerFile})
-		}
-		logger.Info("ADOPT_CLI_SESSION: adopting the official CLI session (single-session friendly)", "owner_file", ownerFile)
-	}
-
 	// Prewarm + the 60s maintain loop run until ctx is canceled (shutdown).
 	p.Start(ctx)
 
@@ -599,4 +582,34 @@ func Serve(configPath string, verbose bool, version string) int {
 	}
 	logger.Info("shutdown complete")
 	return exitCode
+}
+
+// migrateEnvToDB is the env-to-DB migration: the first boot whose settings
+// table lacks the marker row imports every effective knob (process env wins
+// over the .env file over JSON -config over defaults — the cfg passed in is
+// already resolved in that precedence by LoadOpts) into config: overlay rows,
+// then sets the marker. It returns the imported row count; a present marker
+// (or a nil store) is a no-op returning 0. A failure before the marker is
+// set retries on the next boot: half-imported rows are harmless because the
+// same effective values re-export identically, and explicit process env keeps
+// winning over every row at runtime.
+func migrateEnvToDB(st *history.Store, cfg config.Config) (int, error) {
+	if st == nil {
+		return 0, nil
+	}
+	if _, ok, err := st.GetSetting(config.MigrationMarkerRow); err != nil {
+		return 0, err
+	} else if ok {
+		return 0, nil
+	}
+	rows := config.EffectiveOverlayMap(cfg)
+	for _, def := range config.Catalog() {
+		if err := st.SetSetting(config.OverlayRowKey(def.Key), rows[def.Key]); err != nil {
+			return 0, err
+		}
+	}
+	if err := st.SetSetting(config.MigrationMarkerRow, config.MigrationMarkerValue); err != nil {
+		return 0, err
+	}
+	return len(rows), nil
 }

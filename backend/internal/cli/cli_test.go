@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"freebuff-proxy/backend/internal/telemetry"
 	"io"
 	"log/slog"
 	"os"
@@ -11,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/telemetry"
 )
 
 // TestHoldForExitIfConsolePipedStderrNoHang guards the console hold: with
@@ -70,9 +69,9 @@ func TestShutdownSignals(t *testing.T) {
 }
 
 // TestModeFlagsExclusiveWarning pins the mutually-exclusive-mode warning:
-// 2+ of -doctor/-update/-setup/-test-token/-install-service/
-// -uninstall-service/-service-status prints the warning (only the first
-// flag then runs), at most one set prints nothing.
+// 2+ mode flags set prints the warning (only the first flag then runs),
+// at most one set prints nothing. The function counts only — it names no
+// flags, since the serve binary and freebuff-ops expose different sets.
 func TestModeFlagsExclusiveWarning(t *testing.T) {
 	cases := []struct {
 		name                                            string

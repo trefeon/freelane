@@ -35,13 +35,6 @@ type acquireResult struct {
 	err   error
 }
 
-// waitForParkedWaiter waits until the lane reports exactly one parked
-// waiter (the goroutine has genuinely queued, not merely started).
-func waitForParkedWaiter(t *testing.T, p *Pool, key slotKey) {
-	t.Helper()
-	eventually(t, "waiter parks on the live-turn queue", func() bool { return p.slotQueued(key) == 1 })
-}
-
 // waitForModelParkedWaiter waits until the model's global queue holds
 // exactly one waiter.
 func waitForModelParkedWaiter(t *testing.T, p *Pool, model string) {

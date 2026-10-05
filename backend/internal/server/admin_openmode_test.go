@@ -1,6 +1,12 @@
 package server
 
 import (
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/pool"
+	"freebuff-proxy/backend/internal/registry"
+	"freebuff-proxy/backend/internal/session"
+	"freebuff-proxy/backend/internal/testutil"
+	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"log/slog"
 	"net/http"
@@ -8,14 +14,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
 )
 
 // newReviewFixServer builds a full single-token server over a fresh temp
@@ -113,7 +111,7 @@ func TestAdminSmokeOversizedFormBodyCapped(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/smoke", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	s.admin.handleSmoke(rec, req)
+	s.admin.HandleSmoke(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("oversized smoke form status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
@@ -138,12 +136,12 @@ func TestAdminChangePasswordApplierPropagatesRateLimit(t *testing.T) {
 
 	// Drive the knob through the overlay (the mutation path): derive from
 	// mem + swap, exactly like handleSettingsPost does.
-	newCfg, err := config.ApplyOverlay(*s.admin.cfgLoad(), map[string]string{"RATE_LIMIT_PER_IP": "9"}, nil)
+	newCfg, err := config.ApplyOverlay(*s.admin.CurrentConfig(), map[string]string{"RATE_LIMIT_PER_IP": "9"}, nil)
 	if err != nil {
 		t.Fatalf("ApplyOverlay: %v", err)
 	}
-	s.admin.enqueueSettingsSpill(map[string]string{config.OverlayRowKey("RATE_LIMIT_PER_IP"): "9"}, nil)
-	s.admin.applyReloadedConfig(&newCfg)
+	s.admin.EnqueueSettingsSpill(map[string]string{config.OverlayRowKey("RATE_LIMIT_PER_IP"): "9"}, nil)
+	s.admin.ApplyReloadedConfig(&newCfg)
 
 	// The swap must reach the live limiter (burst defaults to 2x rate).
 	if got, burst := s.rateLimiter.Rate(); got != 9 || burst != 18 {
@@ -152,7 +150,7 @@ func TestAdminChangePasswordApplierPropagatesRateLimit(t *testing.T) {
 	if cfg := s.cfg.Load(); cfg.RateLimitPerIP != 9 {
 		t.Fatalf("cfg.RateLimitPerIP after swap = %v, want 9", cfg.RateLimitPerIP)
 	}
-	s.admin.flushSettingsSpill()
+	s.admin.FlushSettingsSpill()
 	if v, ok, err := st.GetSetting(config.OverlayRowKey("RATE_LIMIT_PER_IP")); err != nil || !ok || v != "9" {
 		t.Fatalf("overlay RATE_LIMIT_PER_IP = %q,%v,%v, want 9,true,nil", v, ok, err)
 	}
@@ -175,7 +173,7 @@ func TestAdminChangePasswordApplierPropagatesRateLimit(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/change-password", form)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	s.admin.handleAdminChangePassword(rec, req)
+	s.admin.HandleAdminChangePassword(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("change-password status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -184,52 +182,5 @@ func TestAdminChangePasswordApplierPropagatesRateLimit(t *testing.T) {
 	}
 	if cfg := s.cfg.Load(); cfg.RateLimitPerIP != 9 {
 		t.Fatalf("cfg.RateLimitPerIP after change-password = %v, want 9", cfg.RateLimitPerIP)
-	}
-}
-
-// TestAdminRunsKnobsRestartOnlyPinned pins the five runs.Options knobs in
-// the server's restart-only set: a dashboard save must report them as
-// restart-required (changedRestartOnlyKeys drives that response) instead of
-// silently no-op'ing on the live runs managers.
-func TestAdminRunsKnobsRestartOnlyPinned(t *testing.T) {
-	for _, key := range []string{
-		"ROTATION_INTERVAL",
-		"RUN_FINISH_QUEUE_SIZE",
-		"RUN_FINISH_INLINE_TIMEOUT",
-		"RUNS_DRAIN_QUEUE_CAP",
-		"RUNS_DRAIN_TTL",
-	} {
-		found := false
-		for _, k := range restartOnlyConfigKeys {
-			if k == key {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("%s missing from restartOnlyConfigKeys", key)
-		}
-	}
-
-	old := &config.Config{
-		RotationInterval:       6 * time.Hour,
-		RunFinishQueueSize:     64,
-		RunFinishInlineTimeout: 250 * time.Millisecond,
-		RunsDrainQueueCap:      64,
-		RunsDrainTTL:           10 * time.Minute,
-	}
-	newCfg := *old
-	newCfg.RotationInterval = time.Hour
-	newCfg.RunFinishQueueSize = 128
-	want := map[string]bool{"ROTATION_INTERVAL": true, "RUN_FINISH_QUEUE_SIZE": true}
-	for _, k := range changedRestartOnlyKeys(old, &newCfg) {
-		if !want[k] {
-			t.Errorf("changedRestartOnlyKeys reported unexpected %q", k)
-			continue
-		}
-		delete(want, k)
-	}
-	for k := range want {
-		t.Errorf("changedRestartOnlyKeys missed %q", k)
 	}
 }

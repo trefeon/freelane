@@ -43,7 +43,7 @@ export function configWithKeysEnv(
 }
 
 // I4 UI-side tripwire: no dashboard save flow POSTs /admin/config any more
-// (the break-glass try-it on Review excepted). Register after mockDashboard
+// (the server-side break-glass editor excepted — no dashboard UI). Register after mockDashboard
 // (later route wins) and assert the bodies stayed empty at test end.
 export async function captureConfigPosts(
   page: Page,
@@ -149,7 +149,7 @@ export async function killTokensApi(page: Page): Promise<void> {
 }
 
 // --- Usage (Accounts) token shapes ---
-// Minimal Freebucks windows mirroring the dashboard.spec payloads: the
+// Minimal Freebucks windows mirroring the dashboard-accounts payloads: the
 // row keeps daily figures + wallet while the live countdown renders once
 // in the shared reset strip.
 

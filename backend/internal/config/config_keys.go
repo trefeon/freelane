@@ -50,7 +50,6 @@ type rawConfig struct {
 	RequestJitter            string          `json:"REQUEST_JITTER"`
 	CLIVersion               string          `json:"CLI_VERSION"`
 	TransientRetries         *int            `json:"TRANSIENT_RETRIES"`
-	ChatAutoRetry            bool            `json:"CHAT_AUTO_RETRY"`
 	SessionPersist           bool            `json:"SESSION_PERSIST"`
 	SessionStateFile         string          `json:"SESSION_STATE_FILE"`
 	HTTP2Upstream            bool            `json:"HTTP2_UPSTREAM"`
@@ -62,8 +61,6 @@ type rawConfig struct {
 	SessionReAdmitLead       string          `json:"SESSION_RE_ADMIT_LEAD"`
 	ModelUnavailableCacheTTL string          `json:"MODEL_UNAVAILABLE_CACHE_TTL"`
 	WebhookURL               string          `json:"WEBHOOK_URL"`
-	AdoptCLISession          bool            `json:"ADOPT_CLI_SESSION"`
-	WaitingRoomChain         bool            `json:"WAITING_ROOM_CHAIN"`
 	RateLimitPerIP           *float64        `json:"RATE_LIMIT_PER_IP"`
 	RateLimitBurst           *int            `json:"RATE_LIMIT_BURST"`
 	PinModel                 string          `json:"PIN_MODEL"`

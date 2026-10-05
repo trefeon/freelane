@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import { tr } from "../i18n.js";
 
-// Shared token-status helpers for TokenCard + TokenCardMobile. The two cards
+// Shared token-status helpers for TokenCard (row + card layouts). The layouts
 // carried identical copies of every function here; only their collapsed
 // markup differs (a <tr> cannot responsively become a stacked card, so the
 // fork is structural). Pure functions of the token payload plus the page
@@ -116,7 +116,7 @@ export function cooldownLabel(token, now) {
  * Live session countdown label from whole seconds remaining. Extracted from
  * TokenDetailsDrawer's fmtCountdown so the drawer banner's old format
  * ("58m 21s remaining" style) is shared verbatim with the status-cell
- * timers in TokenCard + TokenCardMobile — short enough for the cell.
+ * timers in TokenCard row/card — short enough for the cell.
  */
 export function sessionCountdownLabel(totalSeconds) {
   const s = Math.max(0, Math.floor(totalSeconds));

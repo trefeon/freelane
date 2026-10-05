@@ -178,7 +178,7 @@ func TestAdminChangePasswordWhenNoPasswordConfigured(t *testing.T) {
 	// Verify the live snapshot enforces the password and login requirement
 	// (unified-store: the password lands in the overlay + mem, never .env,
 	// so the assertion reads mem, not the file).
-	cfg := s.admin.cfgLoad()
+	cfg := s.admin.CurrentConfig()
 	if cfg.AdminToken != "BrandNewPassword2026!" {
 		t.Errorf("AdminToken = %q, want BrandNewPassword2026!", cfg.AdminToken)
 	}

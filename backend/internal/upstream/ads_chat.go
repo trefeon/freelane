@@ -197,28 +197,16 @@ func resetChatAdTrackerForTest() {
 	chatAds.seen = make(map[string]struct{})
 }
 
-// noteChatServed records a successfully served upstream chat turn (2xx
-// headers received) and kicks one best-effort chat ad round when the burst
-// cap allows. Called from ChatCompletions' success path; the round runs on
+// noteChatServedWithBody records a successfully served upstream chat turn
+// (2xx headers received) and kicks one best-effort chat ad round when the
+// burst cap allows, shaped from the served turn's OpenAI request body into
+// the auction's transcript messages (ad-request.ts:68-91). The round runs on
 // a detached timeout context in the background so chat latency and the
-// response body are untouched (zero client-visible change). The plain form
-// carries no transcript (the chat.go call site threads only ctx today — see
-// noteChatServedWithBody); prefer that form wherever the request body is
-// in scope.
-func (c *Client) noteChatServed(ctx context.Context) {
-	c.noteChatServedWithBody(ctx, nil)
-}
-
-// noteChatServedWithBody is noteChatServed plus the served turn's OpenAI
-// request body, shaped into the auction's transcript messages
-// (ad-request.ts:68-91). Wiring note: ChatCompletions (chat.go) holds the
-// enveloped body at its 2xx branch and today calls noteChatServed(ctx);
-// passing the body here is a one-line change at that call site
-// (c.noteChatServedWithBody(ctx, enveloped)) — outside this file's scope,
-// so production rounds send messages [] until that line lands, and the
-// shaping below is pinned hermetically meanwhile. [] is never fabricated
-// transcript: it means "no transcript available at this layer", exactly
-// what the CLI sends when its own history is empty.
+// response body are untouched (zero client-visible change). Wiring note:
+// ChatCompletions (chat.go) holds the enveloped body at its 2xx branch and
+// passes it here; a nil body means "no transcript available at this layer",
+// exactly what the CLI sends when its own history is empty — [] is never
+// fabricated transcript. The shaping below is pinned hermetically meanwhile.
 func (c *Client) noteChatServedWithBody(ctx context.Context, body []byte) {
 	var msgs []adAuctionMessage
 	if len(body) > 0 {

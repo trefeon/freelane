@@ -42,7 +42,7 @@ func TestAdsSummaryShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("summary status = %d, want 200", resp.StatusCode)
 	}
@@ -82,7 +82,7 @@ func TestAdsLegsShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var legs []map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&legs); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestAdsLegsShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 	var all []map[string]any
 	if err := json.NewDecoder(resp2.Body).Decode(&all); err != nil {
 		t.Fatal(err)

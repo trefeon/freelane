@@ -35,25 +35,6 @@ func TestWebhookURLInvalidFails(t *testing.T) {
 	}
 }
 
-// --- #97: ADOPT_CLI_SESSION -------------------------------------------------
-
-func TestAdoptCLISessionParsed(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("ADOPT_CLI_SESSION", "true")
-
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.AdoptCLISession {
-		t.Error("AdoptCLISession = false, want true")
-	}
-	if cfg.WaitingRoomChain {
-		t.Error("WaitingRoomChain = true, want false default")
-	}
-}
-
 // --- #39: XDG / AppData config search ---------------------------------------
 
 func TestEnvFileCandidatesOrderAndShape(t *testing.T) {

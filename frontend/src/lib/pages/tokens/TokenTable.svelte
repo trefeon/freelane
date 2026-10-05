@@ -3,14 +3,14 @@
   import Button from "../../components/Button.svelte";
   import EmptyState from "../../components/EmptyState.svelte";
   import TokenCard from "../../components/TokenCard.svelte";
-  import TokenCardMobile from "../../components/TokenCardMobile.svelte";
   import { tr } from "../../i18n.js";
 
   /**
    * TokenTable - the "Pool Tokens" card: desktop table + mobile stacked card
-   * grid, one row/card per pooled token. Split out of Tokens.svelte (issue
-   * #287) so the page owns add-token/rotation/device-login/page state while
-   * this component owns the table rendering.
+   * grid, one row/card per pooled token (both rendered by the responsive
+   * TokenCard). Split out of Tokens.svelte (issue #287) so the page owns
+   * add-token/rotation/device-login/page state while this component owns
+   * the table rendering.
    *
    * @prop {Array} tokens
    * @prop {number} [tokenCount=0]
@@ -205,7 +205,8 @@
     <div class="lg:hidden flex flex-col gap-3 p-4">
       {#each tokens as token, i (token.index ?? i)}
         {@const idx = token.index ?? i}
-        <TokenCardMobile
+        <TokenCard
+          layout="card"
           {token}
           {idx}
           totalTokens={tokens.length}

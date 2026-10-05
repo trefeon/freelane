@@ -30,7 +30,25 @@
     setField as setSettingsField,
   } from "../stores/settings.js";
   import { detectStrategy } from "../utils/poolStrategy.js";
-  import { isDevToolsEnabledFromConfig } from "../utils/devtools.js";
+  import { getEnvValue } from "../utils/env.js";
+
+  // DEVTOOLS gate (folded from utils/devtools.js — the removed Dev Tools
+  // page's only remaining consumer is the drawer dev-spawn toolbar below):
+  // effective[] snapshot first, .env export fallback for older gateways.
+  function isDevToolsEnabledFromConfig(cfgRes) {
+    const effective = cfgRes?.effective;
+    if (Array.isArray(effective)) {
+      const row = effective.find((kv) => kv?.key === "DEVTOOLS_ENABLED");
+      if (row !== undefined) {
+        const val = String(row.value ?? "").toLowerCase();
+        return val === "true" || val === "1";
+      }
+    }
+    const val = (
+      getEnvValue(cfgRes?.env_content || "", "DEVTOOLS_ENABLED") || ""
+    ).toLowerCase();
+    return val === "true" || val === "1";
+  }
   import {
     tokensData as tokensStore,
     tokensError as tokensErrorStore,
@@ -39,7 +57,7 @@
     refreshTokens,
     seedTokensStore,
   } from "../stores/tokens.js";
-  import { readColdCache, writeColdCache } from "../utils/coldCache.js";
+  import { readColdCache, writeColdCache } from "../stores/query.js";
   import { tr } from "../i18n.js";
   import { fleetCountrySummary } from "../utils/country.js";
   import { formatLocalDateTime } from "../utils/format.js";
@@ -61,9 +79,9 @@
   // Add-token form
   let newToken = $state("");
   let adding = $state(false);
-  // Dev Tools surfaces (per-token session spawn toolbar) are hidden unless
-  // the operator enables DEVTOOLS_ENABLED (same gate as the sidebar's
-  // Dev Tools tab and the server-side DevTools route).
+  // Dev-spawn toolbar (account drawer) is hidden unless the operator
+  // enables DEVTOOLS_ENABLED (same server knob that gated the removed
+  // Dev Tools page).
   let devToolsEnabled = $state(false);
   // Queue-posture chip: the same detection the Pool Strategy card badge
   // uses, read from the shared settings store. The store is empty until
@@ -594,7 +612,7 @@
       refreshTokens();
     }
     window.addEventListener("fp-config-saved", onConfigSaved);
-    // The DevTools gate reads the live config snapshot here.
+    // The dev-spawn gate reads the live config snapshot here.
     (async () => {
       try {
         const cfgRes = await fetchAPI(adminApi.config);

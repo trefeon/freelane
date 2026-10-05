@@ -7,11 +7,9 @@ so a code comment naming one of those numbers will not resolve to a file here.
 
 | Document | Subject |
 |---|---|
-| `data-architecture.md` | DB vs env vs JSON vs log vs mem: where each datum lives, and the crash/update/backup law. |
-| `locality-timezone.md` | The zone the gateway declares on session calls (x-fb-timezone): the vendor facts, the boring-host rule, the country→zone table, and the privacy split between /healthz and the doctor. |
+| `data-architecture.md` | DB vs env vs JSON vs log vs mem: where each datum lives, the crash/update/backup law, and the unified-store addendum (mem-authoritative, DB-persisted, `.env` seed-only). |
 | `smart-probe.md` | The quota prober: what shipped, why it is trigger-based rather than sweeping, and the knobs. |
 | `tool-name-translation.md` | Client tool names on the wire: one mapper per request, ownership by the ordered pass, and universal wire-name legalization. |
-| `unified-store.md` | One runtime source per plane: mem-authoritative snapshot, DB-persisted, .env seed-only. |
 | `pool-only-removal.md` | Bridge/hybrid excision: pool-only routing, bridge knobs deleted not deprecated. |
 | `claim-rotate-closed.md` | Dead-claim wedge: 409 admission_attempt_closed rotates the persisted purchase claim with exactly one fresh-claim admission retry. |
 | `ordered-account-placement.md` | POOL_ORDERED_PLACEMENT: prefer the lowest-index account that can serve a turn instead of letting a later warm lane take it; the Freebucks-seat tradeoff and why it is opt-in. |

@@ -402,8 +402,7 @@ func (m *Manager) Poll(ctx context.Context) error {
 		// #116: 428 waiting_room_required is session-ENDING
 		// (endsTheSession:true per FREEBUFF_GATE_CODES — the seat is gone;
 		// upstream/freebuff freebuff-session.ts). Drop the cached admission
-		// so the next EnsureSession re-admits fresh (the pool's
-		// WAITING_ROOM_CHAIN fires before the create). Any other poll error
+		// so the next EnsureSession re-admits fresh. Any other poll error
 		// is left for the pool's failure backoff.
 		if errors.Is(err, upstream.ErrWaitingRoomRequired) {
 			dropped := false

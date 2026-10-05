@@ -93,13 +93,12 @@ type Manager struct {
 	// Nil means "always allowed" (legacy behavior). Evaluated under mu, so
 	// the callback MUST NOT block or take a pool lock.
 	reAdmitGate func() bool
-	// probeTTL + lastAdmitted are RETIRED (G6): the CLI polls unconditionally
-	// (~30s cadence owned by the caller) and the probe-cache skip served
-	// stale active rows, surfacing supersedes at chat time instead of poll
-	// time. SetAdmissionProbeTTL stays as a compat no-op (the pool still
-	// wires SESSION_PROBE_CACHE_TTL) but nothing reads these anymore.
-	probeTTL     time.Duration
-	lastAdmitted time.Time
+	// probeTTL is RETIRED (G6): the CLI polls unconditionally (~30s cadence
+	// owned by the caller) and the probe-cache skip served stale active rows,
+	// surfacing supersedes at chat time instead of poll time.
+	// SetAdmissionProbeTTL stays as a compat no-op (the pool still wires
+	// SESSION_PROBE_CACHE_TTL) but nothing reads it anymore.
+	probeTTL time.Duration
 	// pollFailures counts consecutive transient poll GET failures; reset on
 	// any successful GET. Guarded by mu.
 	pollFailures int
