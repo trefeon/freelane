@@ -3,12 +3,11 @@ package pool
 import (
 	"context"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
+	"freebuff-proxy/backend/internal/testutil"
 	"strings"
 	"testing"
 	"time"
-
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
 )
 
 // TestOmpAuditFiveConcurrentSameSession proves the user-requested shape: 5
@@ -106,4 +105,51 @@ func TestOmpAuditFiveConcurrentSameSession(t *testing.T) {
 		}
 	}
 	ompAuditAssertGateIdle(t, leases[0])
+}
+
+// TestOmpAuditSequentialChatsReuseOneSession pins the companion shape:
+// sequential same-model turns on one account ride one cli session with no
+// re-admission between requests. Each turn takes a fresh lease (fresh run),
+// chats, FINISHes and releases; the session outlives every lease, so N
+// turns cost exactly 1 session create.
+func TestOmpAuditSequentialChatsReuseOneSession(t *testing.T) {
+	mock := testutil.NewMock()
+	defer mock.Close()
+	enforcer := &ompAuditEnforcer{latch: time.Second, delay: 0}
+	mock.ChatHandler = enforcer.handler
+	p := newTestPoolCfg(t, func(c *config.Config) {
+		c.SlotsPerAccount = 5
+		c.QueueWait = 30 * time.Second
+		c.QueueDepth = 16
+	}, mock)
+
+	const n = 5
+	var base string
+	for i := range n {
+		lease, err := p.Acquire(context.Background(), modelA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if base == "" {
+			base = lease.SessionInstanceID
+			if base == "" {
+				t.Fatal("first lease has no session instance")
+			}
+		}
+		if lease.SessionInstanceID != base {
+			t.Fatalf("turn %d session %q, want reused %q (no re-admit between requests)", i, lease.SessionInstanceID, base)
+		}
+		if err := ompAuditFullTurn(context.Background(), p, lease, fmt.Sprintf("seq-%d-marker", i)); err != nil {
+			t.Fatalf("sequential turn %d failed: %v", i, err)
+		}
+	}
+	if got := mock.SessionCreatesSnapshot(); got != 1 {
+		t.Errorf("session creates = %d, want 1 (one account, one session, no re-admit)", got)
+	}
+	if got := len(mock.StartedRunsSnapshot()); got != n {
+		t.Errorf("started runs = %d, want %d (one START per turn)", got, n)
+	}
+	eventually(t, "all 5 runs FINISHed", func() bool {
+		return len(mock.FinishedRunsSnapshot()) == n
+	})
 }
