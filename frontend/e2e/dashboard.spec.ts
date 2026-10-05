@@ -331,7 +331,7 @@ test.describe("dashboard hermetic mocks", () => {
     expect(tokensCount).toBeGreaterThanOrEqual(2);
   });
 
-  test("Models tab renders the served list once, cheapest first", async ({
+  test("Models tab renders the /v1/models list once, cheapest first", async ({
     page,
   }) => {
     const f = loadFixtures();
@@ -362,6 +362,11 @@ test.describe("dashboard hermetic mocks", () => {
     await expect(page.getByText("upstage/solar-mini4").first()).toBeVisible();
     await expect(
       page.getByText("deepseek/deepseek-v4-flash").first(),
+    ).toBeVisible();
+    // Tier rows ride the /v1/models surface with their reason, so the page
+    // lists them too (limited-trial chip) instead of hiding them.
+    await expect(
+      page.getByText("anthropic/claude-fable-5.1").first(),
     ).toBeVisible();
     // Cheapest first: the 0-price row sorts above the priced row.
     const ids = await page.locator("table.fp-table td code").allTextContents();
@@ -1755,7 +1760,9 @@ test.describe("dashboard hermetic mocks", () => {
     );
   });
 
-  test("Models lists only served rows", async ({ page }) => {
+  test("Models lists the /v1/models surface (served + tier rows)", async ({
+    page,
+  }) => {
     const f = loadFixtures();
     await mockDashboard(page, f);
 
@@ -1772,24 +1779,24 @@ test.describe("dashboard hermetic mocks", () => {
       page.getByRole("heading", { level: 1, name: "Models", exact: true }),
     ).toBeVisible();
 
-    // Served stat counts only usable rows: the fixture's 18-row catalog
-    // holds 6 served models (live-verified 2026-09-29: served == usable, and
-    // vendor a2fd480 retired Muse Spark 1.2 from every picker);
-    // withdrawn, paid-plan, retired and trial rows are hidden, not greyed.
-    await expect(page.getByText("6 of 6")).toBeVisible();
+    // Served stat counts usable rows while the list mirrors /v1/models: the
+    // fixture's 18-row catalog holds 6 served models plus 5 tier rows
+    // (paid-plan, limited trial) with their honest state chips; withdrawn
+    // and tierless rows stay hidden, not greyed.
+    await expect(page.getByText("6 of 11")).toBeVisible();
     await expect(page.getByText("18 registered · 50 agents")).toBeVisible();
     // Tier column renders; the pool column stays gone.
     await expect(page.getByText("Tier").first()).toBeVisible();
     await expect(page.locator("table").getByText("Pool")).toHaveCount(0);
-    // 6 served rows in the desktop table; tier cells render in both the
+    // 11 listable rows in the desktop table; tier cells render in both the
     // table and the mobile cards.
-    await expect(page.locator("table tbody tr")).toHaveCount(6);
-    await expect(page.getByTestId("model-tier")).toHaveCount(12);
-    // No plan-required badge, no withdrawn copy, no offer row: unserved
-    // rows never render in either rendering.
-    await expect(page.getByTestId("model-plan-required")).toHaveCount(0);
+    await expect(page.locator("table tbody tr")).toHaveCount(11);
+    await expect(page.getByTestId("model-tier")).toHaveCount(22);
+    // Paid-plan rows carry their badge, the trial row its offer line;
+    // withdrawn rows never render in either rendering.
+    await expect(page.getByTestId("model-plan-required")).toHaveCount(8);
     await expect(page.getByTestId("model-withdrawn")).toHaveCount(0);
-    await expect(page.getByTestId("model-offer")).toHaveCount(0);
+    await expect(page.getByTestId("model-offer")).toHaveCount(2);
     // Per-row tiers + status copy, scoped to the desktop table (one
     // rendering per row; the mobile cards carry the same copy).
     const table = page.getByRole("table");
@@ -1805,6 +1812,22 @@ test.describe("dashboard hermetic mocks", () => {
       ],
       ["mimo/mimo-v2.5", ["limited", "full"], "served"],
     ];
+    // Tier rows render once each with their chips (plan-gated paid rows,
+    // limited-trial offer row).
+    const tierWant: Array<[string, string[]]> = [
+      ["mimo/mimo-v2.6-pro", ["full", "paid plan"]],
+      ["openai/gpt-6.1-sol", ["full", "paid plan"]],
+      ["google/gemini-3.8-flash", ["full", "paid plan"]],
+      ["meta/muse-spark-1.3-contributor", ["full", "paid plan"]],
+      ["anthropic/claude-fable-5.1", ["limited trial"]],
+    ];
+    for (const [id, chips] of tierWant) {
+      const row = table.locator("tbody tr").filter({ hasText: id });
+      await expect(row).toHaveCount(1);
+      for (const chip of chips) {
+        await expect(row.getByTestId("model-tier")).toContainText(chip);
+      }
+    }
     for (const [id, chips, state] of want) {
       const row = table.locator("tbody tr").filter({ hasText: id });
       await expect(row).toHaveCount(1);
@@ -1813,20 +1836,15 @@ test.describe("dashboard hermetic mocks", () => {
         await expect(row.getByTestId("model-tier")).toContainText(chip);
       }
     }
-    // Unserved rows never render in either rendering.
+    // Withdrawn and tierless rows never render in either rendering.
     for (const id of [
       "stealth/ox-alpha",
       "deepseek/deepseek-v4-pro",
       "minimax/minimax-m3",
-      "meta/muse-spark-1.3-contributor",
       "meta/muse-spark-1.2-contributor",
-      "openai/gpt-6.1-sol",
       "openai/gpt-5.6-luna",
       "upstage/solar-pro4",
-      "google/gemini-3.8-flash",
       "z-ai/glm-5.2",
-      "anthropic/claude-fable-5.1",
-      "mimo/mimo-v2.6-pro",
     ]) {
       await expect(
         table.locator("tbody tr").filter({ hasText: id }),
@@ -1867,17 +1885,15 @@ test.describe("dashboard hermetic mocks", () => {
       page.getByRole("heading", { level: 1, name: "Models", exact: true }),
     ).toBeVisible();
     const rows = page.locator("table tbody tr");
-    await expect(rows).toHaveCount(6);
+    await expect(rows).toHaveCount(11);
     await expect(rows.first()).toContainText("openai/gpt-6-luna");
   });
-  test("Models hides the trial row even with a live offer", async ({
-    page,
-  }) => {
+  test("Models shows the trial row with its live offer", async ({ page }) => {
     const f = loadFixtures();
     const models = JSON.parse(JSON.stringify(f.models));
     // Spent trial: the shared pool still has sessions, this account's
-    // slice is gone — but the trial row is unserved, so it never renders
-    // regardless of offer state.
+    // slice is gone — the trial row renders anyway with its honest
+    // trial-used line, mirroring the /v1/models surface.
     const fable = models.models.find(
       (m: { id: string }) => m.id === "anthropic/claude-fable-5.1",
     );
@@ -1891,14 +1907,14 @@ test.describe("dashboard hermetic mocks", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Models", exact: true }),
     ).toBeVisible();
-    // No offer row renders in either rendering; the trial id is absent.
-    await expect(page.getByTestId("model-offer")).toHaveCount(0);
-    await expect(
-      page
-        .getByRole("table")
-        .locator("tbody tr")
-        .filter({ hasText: "anthropic/claude-fable-5.1" }),
-    ).toHaveCount(0);
+    // Offer row renders in both renderings with the trial-used line.
+    await expect(page.getByTestId("model-offer")).toHaveCount(2);
+    const row = page
+      .getByRole("table")
+      .locator("tbody tr")
+      .filter({ hasText: "anthropic/claude-fable-5.1" });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("trial used");
   });
 
   test("Overview shows client integration and base_url", async ({ page }) => {

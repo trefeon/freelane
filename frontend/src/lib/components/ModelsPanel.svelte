@@ -19,6 +19,7 @@
     PLAN_REQUIRED_LABEL,
     PLAN_REQUIRED_LINE,
   } from "../utils/freebucks.js";
+  import { isListableModelRow } from "../utils/modelList.js";
   import { tr } from "../i18n.js";
   // Cheapest-first order on the meter (upstream picker revamp): merge the
   // live per-token price maps first-win, and sort only when at least one
@@ -34,18 +35,20 @@
       return map;
     })(),
   );
-  // Visible rows: only served models (live-verified 2026-09-29: the served
-  // set is exactly the usable set; unserved rows — withdrawn, paid-plan,
-  // trial — 400/429 upstream and are hidden, not greyed).
+  // Visible rows mirror the /v1/models surface (backend modelListable):
+  // served ids plus every row that carries a tier (paid-plan, limited
+  // trial), each with its honest state chip below. Withdrawn and unserved
+  // tierless rows stay hidden — the wire never advertises an id the
+  // gateway would refuse.
   const orderedModels = $derived(
     data == null || Object.keys(meteredPrices).length === 0
-      ? (data?.models ?? []).filter((m) => m.served !== false)
+      ? (data?.models ?? []).filter(isListableModelRow)
       : sortModelsByPrice(
           data.models.map((m) => m.id),
           { prices: meteredPrices },
         )
           .map((id) => data.models.find((m) => m.id === id))
-          .filter((m) => m && m.served !== false),
+          .filter(isListableModelRow),
   );
   let data = $state(null);
   let live = $state(null);
