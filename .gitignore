@@ -67,6 +67,8 @@ Desktop.ini
 
 # ── SDD scratch ──
 .superpowers/
+# ── local RE tool clones (third-party method repos, never committed) ──
+.re-tools/
 
 # ── reverse/rig: lab rig backup allowlist (moved from devtools/ 2026-10-06;
 # vetted: gitleaks hits are exactly the 3 mitm private keys, trufflehog 0
