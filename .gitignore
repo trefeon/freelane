@@ -41,8 +41,7 @@ out/
 bin/
 tmp/
 .playwright-mcp/
-/.drift-report.json
-/.exact-drift.json
+# Private-repo backup: drift reports tracked (were local-only when public).
 /.drift-tmp.*
 .ruff_cache/
 
@@ -108,12 +107,25 @@ plan.md
 PLAN.md
 *.plan.md
 
-# dev docs & study (local only, not repo content)
+# dev docs: private-repo backup allowlist (vetted 2026-10-06: gitleaks 40MB
+# clean + trufflehog 52MB 0 findings + hostname/IP/key grep clean). Stays OUT:
+# backup-pre-rewrite.bundle (38M, pre-scrub hosts), data/*.db*, *api-key*,
+# .env/keys, reference/ (8GB — not git-pushable), binaries.
 devdocs/*
 !devdocs/re-kit/
-# Private-repo exception: the reverse-engineering kit is tracked intentionally.
-# NOTE: parent uses devdocs/* (not devdocs/) so the exception can match;
-# everything else under devdocs/ (bundles, backups, local env) stays ignored.
+!devdocs/00-README.md
+!devdocs/01-freebucks-meter.md
+!devdocs/02-session-wire.md
+!devdocs/03-repo-implementation.md
+!devdocs/04-open-questions.md
+!devdocs/AGENTIC-WORKFLOW.md
+!devdocs/backup-gitleaks.toml
+!devdocs/maps/
+!devdocs/plans/
+!devdocs/protection-backup.json
+!devdocs/rulesets-backup.json
+!devdocs/token_ref/
+# NOTE: parent uses devdocs/* (not devdocs/) so the exceptions can match.
 
 # ── docs/ is public: only top-level .md files are committed ──
 docs/*
