@@ -32,7 +32,7 @@ knowledge lands in the gateway without hand-copy drift.
 
 | Path | Job |
 |---|---|
-| `reverse/cli/` | Official-CLI reference: clone handling, pin rules, codegen flow |
+| `reverse/cli/` | Official-CLI reference: clone handling, pin rules, codegen flow, plus the six `CLI-*.md` analysis notes (moved in from `upstream/` 2026-10-06 so all tracked context lives here; raw `upstream/freebuff` clone + npm dirs stay ignored in place — scripts address them by path) |
 | `reverse/mitm/` | Capture rig: probes, shapes-only rule, lab-only note |
 | `reverse/decompile/` | Binary carve + struct recovery, authority notes |
 | `devdocs/re-kit/` | Tracked finding notes (CLI flow, endpoints, session, login, tiers…) |
