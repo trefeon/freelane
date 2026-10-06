@@ -1,6 +1,6 @@
 # MODEL-SELECT — picker→catalog→tier/filter/joinable→admission POST→chat envelope
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193. No tokens/hosts.
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). No tokens/hosts.
 
 ## Picker (cli/src/components/freebuff-model-selector.tsx)
 - Store selectedModel (:248-249, default recommended hero) + focus cursor focusedId (:786) → session snapshot arrives (useFreebuffSessionStore session, :257-260; accessTier full|limited, :258-260; freebucks block presence=meter gate, :292-296; planRequired via freebuffPlanRequired(model,hasPaidSubscription,freebucks), :305-309).
@@ -19,5 +19,5 @@
 - POST /api/v1/chat/completions headers Authorization + User-Agent ai-sdk/openai-compatible/1.0.0/codebuff (chat.go:130, client.go:126-135) + optional x-freebuff-acting-user-id own-id only (chat.go:136-150); NO x-freebuff-model/instance headers on chat (chat.go:131-135). Agent-run lifecycle POST /api/v1/agent-runs {action:START,agentId,ancestorRunIds:[]}→runId, per-step chat calls, FINISH {completed|cancelled|failed} (upstream/session.go:361-370; runs/steps.go:77-80). Stream: PromptAiSdkStreamFn maxRetries:3 (prompt-agent-stream.ts:95); run-agent-step.ts onUsageReceived→onAgentUsageReceived{isRoot,agentId} (:564-571), onCostCalculated→creditsUsed (:1203-1205), addAgentStep completed/skipped/failed (:1217-1226); quota NOT from stream — next session GET poll refreshes rateLimitsByModel/freebucks/subscription.
 
 ## UNVERIFIED
-- Server effort authority (resolveFreebuffReasoningEffort) behavior; live catalog rows at 0.0.194 (Solar swap/Mini 4/Space Bunny notes in docs/UPSTREAM-CLI.md:12-19 are 0.0.188-era).
-- Exact served-model set deltas 0.0.193→0.0.194 (re-verify via capture + registry refresh).
+- Server effort authority (resolveFreebuffReasoningEffort) behavior; pin-to-live catalog rows (re-verify via capture + registry refresh).
+- Exact pin-to-live served-model set deltas (re-verify via capture + registry refresh).

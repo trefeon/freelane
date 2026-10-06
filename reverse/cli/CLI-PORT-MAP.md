@@ -1,4 +1,4 @@
-# CLI port map: where to steal what (source: `freebuff/` @ `e2b911eca`, 2026-09-18)
+# CLI port map: where to steal what (source: `freebuff/` @ `e2b911eca`, 2026-09-18 — pin-era snapshot; line numbers may have drifted, pins authoritative)
 
 Read with the companion docs (`CLI-OVERVIEW.md`, `CLI-AUTH-LOGIN.md`,
 `CLI-WIRE-PROTOCOL.md`, `CLI-MODELS-QUOTAS.md`). Paths are vendor-relative

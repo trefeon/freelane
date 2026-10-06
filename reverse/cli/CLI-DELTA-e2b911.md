@@ -1,7 +1,10 @@
-# CLI delta: `78a7ab4` → `e2b911eca` (static RE, no live capture)
+# CLI delta: `78a7ab4` → `e2b911eca` (HISTORICAL / FROZEN 2026-09-18 — static RE, no live capture)
 
-Source: `upstream/freebuff` vendor clone, HEAD pinned. No proxy edits; this file is
-implementation notes — pins (`scripts/vendor-version.txt`, snapshots) stay authoritative.
+> HISTORICAL / FROZEN 2026-09-18: this note records a dated vendor-tree delta
+> (`78a7ab4` → `e2b911eca`). It is not maintained — wire-relevant deltas now
+> surface through `review-wire-drift.sh --exact` and land via the port flow
+> (`docs/UPSTREAM.md` §1). Pin values live in `scripts/vendor-version.txt` +
+> `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`].
 
 ## 1. Version table
 
@@ -11,7 +14,7 @@ implementation notes — pins (`scripts/vendor-version.txt`, snapshots) stay aut
 | `scripts/vendor-version.txt` | `0.0.178` |
 | Live npm `freebuff` | `0.0.178` (== pin, zero drift per task brief) |
 | In-tree `freebuff/cli/release/package.json` | `0.0.177` (bumped to live by `release.ts` → `freebuff-release.yml` at publish time; in-tree always trails by design) |
-| Previous map base | `78a7ab4` (2026-09-10; stamp on all four `upstream/CLI-*.md` maps) |
+| Previous map base | `78a7ab4` (2026-09-10; stamp on all four `reverse/cli/CLI-*.md` maps) |
 | Diff footprint on the 33 target files | 21 files changed, +888 / −250 |
 
 Vendor log messages between the pins are all `Sync public snapshot from

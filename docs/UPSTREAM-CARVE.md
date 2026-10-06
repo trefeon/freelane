@@ -1,5 +1,7 @@
 # Upstream binary carve — method note
 
+> Successor context: `reverse/decompile/` + `reverse/mitm/`; this note retained as method narrative.
+
 When the vendor git clone is silent or the installed CLI has moved past the
 pinned source, carve the ground truth out of the shipped binary itself.
 Authority order: **binary > traffic capture > public clone.**

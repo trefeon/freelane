@@ -1,6 +1,6 @@
 # HEADERS — auth, content, timezone, freebuff set, UA personas, TLS
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193. All tokens/hosts redacted.
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). All tokens/hosts redacted.
 
 ## Authorization
 - Bearer `<redacted-token>` on all authed calls (upstream/freebuff cli/src/utils/codebuff-api.ts:338-340; chat same sdk/src/impl/model-provider.ts:426-435; proxy backend/internal/upstream/client.go newRequest + backend/internal/upstream/auth_login.go:50-58 token-less NewForAuth skips auth).
@@ -35,4 +35,4 @@ Sample (redacted): `GET {API_ORIGIN}/api/v1/freebuff/session` H: `Authorization:
 
 ## UNVERIFIED
 - Server UA fingerprinting weight (403 free_mode_cli_required keys on envelope per client.go:126-136 comment — server code absent).
-- 0.0.193 vs 0.0.194 UA/version drift (chat UA carries live package version; proxy literal may lag vendor bump).
+- Pin-to-live UA/version drift (chat UA carries live package version; proxy literal may lag vendor bump).

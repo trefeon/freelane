@@ -40,8 +40,8 @@
 # Prints raw HTTP status + body to stdout (banked by operator).
 set -u
 
-: "${PROXY_BASE:?set PROXY_BASE to our proxy base URL (e.g. http://127.0.0.1:3457)}"
-: "${PROXY_KEY:?set PROXY_KEY to a client API key for our proxy}"
+PROXY_BASE="${PROXY_BASE:?set PROXY_BASE to our proxy base URL (e.g. http://<proxy-host>:3457)}"
+PROXY_KEY="${PROXY_KEY:?set PROXY_KEY to a client API key for our proxy}"
 
 MODEL="google/gemini-3.8-flash"
 PROMPT='Reply with exactly: ok'

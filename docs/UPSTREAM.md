@@ -2,9 +2,10 @@
 
 Single upstream note. Pin currency lives in `scripts/vendor-version.txt` +
 `snapshots.json` + the drift bot — prose here names procedures and
-outstanding ports, never current numbers. (Absorbs `UPSTREAM-CLI.md`,
-`UPSTREAM-PORT-QUEUE.md`, `CLI-WIRE-TRACE.md`, `CLI-PARITY-PORT.md`;
-full per-revision deltas live in git history.)
+outstanding ports, never current numbers. (Folded here on purge day
+2026-10-06: the former CLI reference §15 cross-reference table and the
+former port-queue ledger/queue/accepted-gaps; per-revision deltas live in
+git history.)
 
 ## 1. Pin procedure (drift bot + re-pin chain)
 
@@ -51,9 +52,10 @@ Per-turn order (verified against vendor tip; CLI-only details in history):
 2. **agent-runs START**: `POST /api/v1/agent-runs`
    `{action, agentId: base3-free-<model-slug>, ancestorRunIds}` → `{runId}`.
 3. **Chat**: `POST /api/v1/chat/completions` with the 16 canonical CLI tool
-   definitions (full schemas) + `end_turn` pin. The gate keys on **tool
-   definitions only** — skeletons without schemas 503. Streams delta
-   reasoning + text, or emits tool calls.
+   definitions (full schemas) + `end_turn` + `decide` pins (= 18 definitions
+   on the wire; `decide` is stripped before egress, post-remake #112). The
+   gate keys on **tool definitions only** — skeletons without schemas 503.
+   Streams delta reasoning + text, or emits tool calls.
 4. **agent-runs FINISH**: same route, full payload in ONE request
    `{action, runId, status, totalSteps, credits, steps}` — non-ok only logs.
 5. **DELETE**: `DELETE /api/v1/freebuff/session` (attempt ids go to
@@ -65,7 +67,25 @@ cadence 30s ±20%; terminal statuses stop polling; `superseded` is terminal
 (never fight). Retries: 3 tries, 1s→8-10s doubling + jitter, statuses
 408/429/500/502/503/504; `turn_spend_limit` 429 is terminal for the turn.
 
-## 3. Port ledger (what the vendor has that we haven't ported)
+0.1.1 assessed 2026-09-28 (25 files, former CLI reference §14.11): **no wire
+port needed** — abort/watchdog/banner fixes, compaction heuristics, BYOK
+internals; zero new routes/headers/statuses.
+
+Registry re-pin 0.2.12 (`8d42f6d5`, follow-up — do NOT re-queue):
+`free-agents.ts` / `freebuff-models.ts` re-pinned (`983370c1`, #96),
+`catalog_gen.go` regenerated via wiregen (gateway routing default stays GLM
+5.3 Flash pending owner decision); dashboard embed refreshed (`038b0b92`,
+#97); watch-list baseline refreshed with deleted files pruned (`d7167417`,
+#98).
+Wire port 0.2.12 (`8d42f6d5`, `4b6c4aca`, #95 — do NOT re-queue): 11
+verbatim snapshots re-pinned (LF-normalized, npm wrapper `0.2.12`, pins moved
+via `4b6c4aca`); `freebuff-spend-ceilings.ts` deleted upstream, its four
+notices retired in `wirefacts/emit_wire.go`; new session admission flags
+(`dailyLimitReached`, `verificationRequired`, `countryVerified`,
+`verificationCanChangeAccess`, `verificationReason`, `countryUpsell`,
+`subscription.paymentFailedTierId`) parsed as opaque passthrough
+(`upstream/session_parse.go`); `run_terminal_command` input shape pinned
+unchanged (no convert change).
 
 Recently ported (do NOT re-queue): wire port 0.2.1 (a2fd480):
 `streakBonus` / `note` on the daily Freebucks pool (opaque parse in
@@ -119,7 +139,9 @@ match-site swaps only). P6 notices copy verified SAME (no action).
   rest stay manual. No harness impact beyond setup UX.
 - **P8 — Dead-owner takeover resolution** (M effort, M impact): proxy
   surfaces terminal `503 session_superseded`, never resolves (pid-file
-  mechanism is single-user WONT). Open: steer shared-token clients (omp/pi
+  mechanism is single-user WONT). Split: rejoin in-request ONLY on refund
+  wording (`engine.go` `isRefundSuperseded` — refund receipt recoverable);
+  takeover-worded stays terminal. Open: steer shared-token clients (omp/pi
   multi-session) on takeover instead of a dead screen.
 - **P9 — `model_locked` GET→DELETE→POST auto-repick** (M effort, M impact):
   refusal is terminal `409 model_locked` with re-pick copy; no repick — a

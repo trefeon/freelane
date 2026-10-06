@@ -1,4 +1,4 @@
-# CLI wire protocol, as the CLI drives it (source: `freebuff/` @ `e2b911eca`, 2026-09-18)
+# CLI wire protocol, as the CLI drives it (source: `freebuff/` @ `e2b911eca`, 2026-09-18 — pin-era snapshot; line numbers may have drifted, pins authoritative)
 
 CLI layer only. Transport internals are SDK-owned; the CLI calls
 `client.run(runConfig)` and never emits wire START/FINISH itself.

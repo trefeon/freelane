@@ -269,9 +269,9 @@ covers environment + config + upstream reachability. For wire forensics:
 | `409 admission_attempt_closed` | Dead claim — auto-rotated once with one fresh-claim retry; if it persists, read the dump instead of retrying |
 | `429 ip_capped` | Too many distinct users on the egress IP: 3 re-admits per Pacific day, then midnight lock → spread accounts across clean exits |
 | `429 spend_limited` / `rate_limited` | Soft cooldowns, pool-owned → back off; smart-probe 429 doubling caps at `SMART_PROBE_BACKOFF_MAX` |
-| `503 The model is temporarily unavailable` | Upstream refusal, not capacity: rejected envelope (check tool defs — `docs/TIERS.md` §5.2), waiting room, or outside-hours (`deployment_outside_hours` is retryable) |
+| `503 The model is temporarily unavailable` | Upstream refusal, not capacity: rejected envelope (check tool defs — `docs/TIERS.md` §5), waiting room, or outside-hours (`deployment_outside_hours` is retryable) |
 | `model_unavailable` with `availableHours` | Paused window / plan gate → proxy falls back; withdrawn ids coerce, unknown ids refuse |
-| `GET /api/v1/me` → 401 on a healthy free token | Normal — `/me` is paid-only; the session GET is the authoritative free-tier probe (`docs/TIERS.md` §5.1) |
+| `GET /api/v1/me` → 401 on a healthy free token | Normal — `/me` is paid-only; the session GET is the authoritative free-tier probe (`docs/TIERS.md` §5) |
 | Dashboard login loops / cookie loss | Scheme mismatch — cookies adapt to the connection protocol (`X-Forwarded-Proto: https` behind a TLS front, or `ADMIN_FORCE_SECURE_COOKIES`) |
 
 Updates (read before every recreate): the live store is `DB_PATH` on the
@@ -303,7 +303,7 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 | `.env.example`, `.env.full-example`, `.env.minimal` | knob docs (placeholders only — real keys never tracked) |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 
-Docs index:
+Docs index (mirrors the `docs/` tree):
 
 | Doc | Subject |
 |---|---|
@@ -313,6 +313,13 @@ Docs index:
 | `docs/ANTI-BAN-DESIGN.md` | Anti-ban posture |
 | `docs/STREAMING-PERF.md` | Single-decode streaming + keepalive invariants |
 | `docs/REPO-MAP.md` | Full structure + request-flow guide |
+| `docs/FREE-TIER-GATE.md` | Free-tier gate probe + admission contract (live) |
+| `docs/ADS-TRACE.md` | Ads trace history (self-fenced) |
+| `docs/OMP-TRANSLATION.md` | OMP tool-translation canonical mapping (live) |
+| `docs/UPSTREAM-CARVE.md` | Upstream binary-carve method narrative |
+| `docs/VERSION-CHECK.md` | Version-gate trigger/reference for upstream drift |
+| `docs/DEPLOY-AUTO-REPIN.md` | Hands-free pin + pull + backup + verify deploy path |
+| `docs/DEV-IMPORT.md` | Dev-import ledger |
 | `docs/decisions/` | Publishable ADRs (index + house style in `docs/decisions/README.md`) |
 | `DESIGN.md` | Visual grammar (dashboard) |
 | `AGENTS.md` | Operator guide: commands, workflow, budgets, hygiene |

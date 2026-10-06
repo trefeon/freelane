@@ -6,8 +6,10 @@
 > the 9 kit divergences D1–D9), **MISSING** (CLI does, proxy does not),
 > **PROXY-ONLY** (proxy does, CLI has no counterpart).
 > Sources: `reverse/re-kit/*.md`; CLI side = vendor clone `upstream/freebuff`
-> at tip `a9ef994` (kit pins are 0.0.193; rows re-verified 2026-09-24 carry
-> ✓ tip / ✓ repo); proxy side = repo `backend/` + `frontend/` at checkout.
+> at the repo pin (values live in `scripts/vendor-version.txt` +
+> `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`];
+> never pasted into prose). Rows re-verified after a re-pin carry
+> ✓ tip / ✓ repo; proxy side = repo `backend/` + `frontend/` at checkout.
 > No tokens/hosts; samples redacted.
 
 ---
@@ -49,7 +51,7 @@
 | CLI behavior | CLI file:line | Proxy owner file:line | Status | Notes |
 |---|---|---|---|---|
 | START `{action:START, agentId, ancestorRunIds[]}` → runId | `sdk/src/impl/database.ts:379-444` (`:382,396,398` ✓ tip) | `backend/internal/upstream/session.go:362-486` (`:375-381` Bearer-only ✓ repo) | PORTED | Acting-user stamped both legs (`:381,:474` ✓ repo). |
-| Per-step chat on same runId; usage/cost/step callbacks | `run-agent-step.ts:564-571,1203-1205,1217-1226` (handler `:565` ✓ tip) | `backend/internal/server/engine_attempt.go:37-66` pooled/bridge backends; `RecordSpend/RecordRunStep` | PORTED | Pool multiplexes turns onto managed runs. |
+| Per-step chat on same runId; usage/cost/step callbacks | `run-agent-step.ts:564-571,1203-1205,1217-1226` (handler `:565` ✓ tip) | `backend/internal/server/engine_attempt.go:37-66` pooled backend; `RecordSpend/RecordRunStep` | PORTED | Pool multiplexes turns onto managed runs. |
 | FINISH `{runId, status, totalSteps, steps[], errorMessage?}`; steps ride FINISH, no `/steps` | `sdk/src/impl/database.ts:446-502` (`:454,475-478` ✓ tip) | `backend/internal/upstream/session.go:435-442+` (errorMessage trunc 5000) | PORTED | No `/steps` endpoint either side. |
 | Per-agent acquire/rotate (6 h); run-invalid retried once fresh | n/a (CLI runs are 1:1 with the chat) | Pool `RunManager` + `engine_attempt.go:255-258` | PROXY-ONLY | CLI has no pooling; proxy-only by necessity. |
 
@@ -83,7 +85,7 @@
 | **Withdrawal handling:** CLI in-memory flip to FALLBACK + re-POST | `resolveFreebuffModel` fallback chain → `FALLBACK_FREEBUFF_MODEL_ID` | `modelcat.WithdrawnModelMessage` (`catalog_query.go:84-92` ✓ repo) via `server/models.go:16-48` (`ModelUnavailableMessage :20`, `servedModels :55` ✓ repo) | DIVERGED (deliberate) | Proxy refuses paused/tier-gated with replacement copy instead of silent re-POST (a released binary's picker still lists the id). |
 | **Probe-model defaulting:** CLI hero = DEFAULT | `getRecommendedFreebuffModelId` (`:561-566` ✓ tip) | `server/models.go:80-112` `probeModel` (CheapestFreeIn → Default → catalog order ✓ repo) | DIVERGED (deliberate) | Proxy probes cheapest-free first to spare quota; CLI shows hero. |
 | Served gate `IsServed` | `isSupported` / `SUPPORTED_*` | `server/models.go:55-64` `servedModels`; `modelAdmissible :114`; `modelTierAdmits :136` + `offerFor :164` | PORTED | Refusal copy mirrors `freebuffWithdrawnModelMessage`. |
-| No CLI pooling (one seat, one model) | — (architectural) | `pool/acquire_route.go:121` `Acquire` + `:139-150` pin fail-fast + `:658` `admitOnLane` (✓ repo); single-flight `:37-53`; `pool/pin.go:54-55` error copy; `bridge.go`/`bridge_cache.go` bridge lane | PROXY-ONLY | Spill walk, slot park, cooldown/quarantine, FIFO queue — all proxy-only. |
+| No CLI pooling (one seat, one model) | — (architectural) | `pool/acquire_route.go:121` `Acquire` + `:139-150` pin fail-fast + `:658` `admitOnLane` (✓ repo); single-flight `:37-53`; `pool/pin.go:54-55` error copy | PROXY-ONLY | Spill walk, slot park, cooldown/quarantine, FIFO queue — all proxy-only. |
 | **PIN_MODEL slot:model pin** | NO CLI equivalent | `backend/internal/config/pin_model.go:9-47` parser (✓ repo: `PinModel` key `config_keys.go:75`, load `config_load.go:126,565`, validate `config_validate.go:58-66`, display `data.go:106,191-194`, catalog `keycatalog.go:204`) + `pool/pin.go` + `acquire_route.go:139-150,292-295` + snapshots `pool.go:240-243,476-479`, `snapshot.go:104-107`, cards `dashboard_cards.go:135-137` (all ✓ repo) | PROXY-ONLY | Fail-fast `allPinnedOut` without touching upstream; skips sit after quarantine gate. |
 
 ## 8. Ads legs
@@ -152,8 +154,8 @@
    (`emit_wire.go:124-126`). Work: drift workflow already flags wire files;
    keep the fail-closed default. *Status: DIVERGED, monitored.*
 10. **No `web/` server source (D9).** All server-side claims UNVERIFIED. Work:
-    static-first per watchdog; live CLI is 0.0.194 vs pin 0.0.193 — re-pin,
-    re-verify D1–D9, close or widen each. *Status: process gap.*
+    static-first per watchdog; re-pin, re-verify D1–D9, close or widen each
+    (pin values live in `scripts/vendor-version.txt` + `snapshots.json`). *Status: process gap.*
 11. **Withdrawn-model refusal vs CLI silent re-POST.** Proxy refuses with
     replacement copy (`catalog_query.go:84-92` ✓ repo) where CLI flips to
     FALLBACK. Lower ban risk (no extra admission), higher client-visible

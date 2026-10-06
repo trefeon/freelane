@@ -1,6 +1,6 @@
-# DIVERGENCES — 9 proxy-vs-CLI divergences (static, pin 0.0.195)
+# DIVERGENCES — 9 proxy-vs-CLI divergences (pin-era)
 
-> Version: npm freebuff 0.0.195 @ 7775f0a2 (re-pinned 2026-09-24). Proxy side = repo backend (current); CLI side = pin-0.0.195 vendor tree. No tokens/hosts.
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). Proxy side = repo backend (current). No tokens/hosts.
 
 | # | Title | CLI does | Proxy assumes/diverges | Evidence |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@
 Extra proxy-only deltas noted in ModelSelectFlow (not counted above): LimitedModelID proxy=mimo/mimo-v2.5 vs upstream LIMITED=deepseek flash + HERO=GLM flash (deliberate); proxy refuses paused/tier-gated with WithdrawnModelMessage vs CLI in-memory flip to FALLBACK + re-POST; probeModel=CheapestFreeIn→Default→catalog order vs CLI hero=DEFAULT; catalog order kept for /v1/models vs CLI metered cheapest-first; pool PIN_MODEL/quarantine/cooldown/Freebucks pre-gates (server verdict authoritative).
 
 ## UNVERIFIED
-- Whether 0.0.194 closes or widens any of D1–D9 (live capture required).
+- Whether a re-pin closes or widens any of D1–D9 (live capture required).
 - Server-side truth for D7/D9 (no web/ source).
 
 ## 0.0.194 pin delta (2026-09-24, 276db8d -> 08b5a38f3)

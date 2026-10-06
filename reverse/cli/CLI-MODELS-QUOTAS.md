@@ -1,4 +1,4 @@
-# CLI models, quotas, Freebucks, ads (source: `freebuff/` @ `e2b911eca`, 2026-09-18)
+# CLI models, quotas, Freebucks, ads (source: `freebuff/` @ `e2b911eca`, 2026-09-18 — pin-era snapshot; line numbers may have drifted, pins authoritative)
 
 Catalog *content* lives outside the CLI (`common/src/constants/`,
 import-only). This doc covers how the CLI reads, picks, and displays it.

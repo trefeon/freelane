@@ -1,8 +1,10 @@
 # CLI-FLOW — freebuff CLI end-to-end lifecycle (cold start → logout)
 
-> Source pins: CLI side = vendor clone `upstream/freebuff` at tip `a9ef994`
-> (npm wrapper 0.0.193-generation tree; live CLI 0.0.194 vs static pin 0.0.193
-> gap is UNVERIFIED — see §11). Proxy side = repo `backend/` at current checkout.
+> Source pins: CLI side = vendor clone `upstream/freebuff` at the repo pin
+> (values live in `scripts/vendor-version.txt` +
+> `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`];
+> never pasted into prose; pin-to-live deltas are UNVERIFIED — see §11).
+> Proxy side = repo `backend/` at current checkout.
 > This doc SYNTHESIZES `reverse/re-kit/*.md` (ENDPOINTS, HEADERS, SESSION,
 > LOGIN-TUI, MODEL-SELECT, ACCOUNT-REQUEST, DIVERGENCES, ADS, LOCAL-EMU) and
 > deepens only where the port map needs proxy owners. No tokens/hosts; all
@@ -11,9 +13,10 @@
 >
 > Path convention: `cli/...`, `common/...`, `sdk/...`,
 > `packages/agent-runtime/...` live under `upstream/freebuff`
-> (= `D:/github_repo/freebuff-reference` per `scripts/check-upstream.sh:90-98`);
-> `backend/...` lives in this repo. Kit line numbers are pin-0.0.193; lines
-> re-verified at tip `a9ef994` on 2026-09-24 carry a `(✓ tip)` mark.
+> (addressed by path per `scripts/check-upstream.sh:90-98`;
+> override with `FREEBUFF_REFERENCE_DIR` for a fresh clone);
+> `backend/...` lives in this repo. Kit line numbers are pin-era; lines
+> re-verified at a newer tip carry a `(✓ tip)` mark.
 
 ---
 
@@ -131,7 +134,7 @@ Related kit: ENDPOINTS row 10; MODEL-SELECT §Chat send; ACCOUNT-REQUEST §Flow.
 | 8.4 | Stream callbacks | `prompt-agent-stream.ts:95` `PromptAiSdkStreamFn maxRetries:3`; `run-agent-step.ts` usage/cost/steps (§7.2) | SSE relays verbatim (proxy `relayReadLoop` `backend/internal/server/engine_sse.go:100-105` ✓ repo + usage-chunk spend ledger `RecordSpend/RecordRunStep` `engine_attempt.go:37-66` ✓ repo) | Tokens flow; spend ledger accrues |
 | 8.5 | Quota source rule | — (kit MODEL-SELECT: "quota NOT from stream — next session GET poll") | Quota/balance read from the NEXT §6.3 session GET, never the stream | No stream-derived quota anywhere |
 
-Related kit: MODEL-SELECT §Chat send; ACCOUNT-REQUEST §§ Flow, Pooled vs bridge; ENDPOINTS row 9.
+Related kit: MODEL-SELECT §Chat send; ACCOUNT-REQUEST §§ Flow, Pool; ENDPOINTS row 9.
 
 ---
 
@@ -157,7 +160,7 @@ Related kit: SESSION §§ Backoff, Chat-request gate; ACCOUNT-REQUEST §Error ta
 |---|---------|---------------|-------------|--------------|
 | 10.1 | Logout | `cli/src/utils/auth.ts:263-295` (kit LOGIN-TUI cites `:270-274` for the call site): `POST /api/auth/cli/logout {userId?, fingerprintId?, fingerprintHash?}` (`codebuff-api.ts:549-556`) best-effort, authed | `POST …/api/auth/cli/logout` | Credentials cleared REGARDLESS (delete `default` key / unlink) |
 | 10.2 | Unmount / exit | `use-freebuff-session.ts:1012+` unmount; restart path `:223-260` (✓ tip: DELETE-before-restart `:223`, halt poll `:237-239`); refund-pending re-DELETE every 3 s (`:480-497`) | `DELETE /api/v1/freebuff/session` with `x-freebuff-instance-id` (required) + tz + first-tab headers, only if `holdsLiveFreebuffSlot`; 404 tolerated → nil; response `{status:'ended', freebucksRefund?, freebucksRefundPending?}` (proxy `backend/internal/upstream/session.go:302-346`, ✓ repo: 404-tolerated `:293-301`, receipt type `:64-69`) | Seat released; refund settled or replayed |
-| 10.3 | Proxy release (not CLI) | — | Pool releases on lease end; bridge/p pooled share `chatAttempt/chatCore` (`engine_attempt.go:120` per kit) | Fleet seats recycled |
+| Proxy release (not CLI) | — | Pool releases on lease end; pooled leases share `chatAttempt/chatCore` (`engine_attempt.go:120` per kit) | Fleet seats recycled |
 
 Related kit: ENDPOINTS rows 3, 8; SESSION §State machine (`ended` grace: chat OK, no new prompts; no `instanceId` → fully gone, rejoin via POST).
 
@@ -174,9 +177,9 @@ Related kit: ENDPOINTS rows 3, 8; SESSION §State machine (`ended` grace: chat O
   absent from CLI `LoginCodeResponse` type.
 - Server grace-window duration for ended-with-`instanceId`; server-side expiry
   vs `remainingMs` clock source; `resolveFreebuffReasoningEffort` authority.
-- Live catalog rows at 0.0.194 (Solar swap / Mini 4 / Space Bunny notes in
-  `docs/UPSTREAM-CLI.md:12-19` are 0.0.188-era); served-set deltas
-  0.0.193→0.0.194; 0.0.193 vs 0.0.194 timing/UA changes.
-- Server gate/envelope behavior (CLI+SDK call sites only); live 0.0.194
+- Live catalog rows (Solar swap / Mini 4 / Space Bunny notes in the frozen
+  `reverse/cli/CLI-DELTA-e2b911.md` are 2026-09-18-era); served-set deltas
+  since the repo pin; timing/UA changes (re-verify on live capture).
+- Server gate/envelope behavior (CLI+SDK call sites only); live
   error-copy deltas; authoritative quota values.
-- Whether 0.0.194 closes or widens any of D1–D9 (PORT-MAP.md).
+- Whether a re-pin closes or widens any of D1–D9 (PORT-MAP.md).

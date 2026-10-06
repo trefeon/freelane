@@ -1,6 +1,6 @@
 # ADS — surfaces, auction/impression/click, gating, house promo, proxy mirror
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193. All tokens/hosts redacted.
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). All tokens/hosts redacted.
 
 ## Surfaces + triggers
 
@@ -37,13 +37,13 @@ Sample (redacted): `POST {API_ORIGIN}/api/v1/ads` H: `Authorization: Bearer <red
 
 - Chat hook `enabled = !hasSelectedByokConnection && (IS_FREEBUFF || !hasSubscription)`; `showInlineAds` uses `getAdsEnabled()` instead of subscription (chat.tsx:213,222). `getAdsEnabled() = IS_FREEBUFF ? true : settings.adsEnabled ?? false` (commands/ads.ts:48-54); default `settings.json {mode:DEFAULT, adsEnabled:true}` (upstream/freebuff/cli/src/utils/settings.ts:26-28). `/ads:enable|disable` flips it (Codebuff only; hidden when `hasSubscription` per chat.tsx:568-576); Freebuff always true so no opt-out. BYOK selected connection kills both surfaces.
 - Height: `showAds = terminalHeight >= 18`; hook additionally hides when `terminalHeight<=17` unless IS_FREEBUFF (use-gravity-ad.ts:245-254). Compact height kills non-Freebuff only.
-- Placement catalog: waiting-room-1..4, CLI-Chat-Inline, Single-Ad-Unit-1 (CLI-Dock), sellable vs legacy batch ids (upstream/freebuff/common/src/constants/freebuff-placements.ts). Interop surfaces/heights/disclosures + settings keys (docs/UPSTREAM-CLI.md:470-476,753-764).
+- Placement catalog: waiting-room-1..4, CLI-Chat-Inline, Single-Ad-Unit-1 (CLI-Dock), sellable vs legacy batch ids (upstream/freebuff/common/src/constants/freebuff-placements.ts). Interop surfaces/heights/disclosures + settings keys (`reverse/cli/` method notes; interop detail in `reverse/re-kit/PORT-MAP.md` §8).
 
 ## House promo + bfcid
 
 - Creatives (upstream/freebuff/common/src/constants/freebuff-house-ad.ts): destination `https://freebuff.com/plans` (:60), favicon `.../favicon/favicon-32x32.ico` (:129), display image `.../opengraph-image.png` (:348); `HouseAdCreative={title,adText,cta,url,favicon,[imageUrl]}`; budgets title 12 / text 28 chars (:156-157); 4 variations/surface (`cli_chat, waiting_room, freebuff_web_chat, chat_assistant, chat_assistant_sr`); break copy keyed by placement (`Desktop-Spotlight/Showcase`); display card 3 variants.
 - Floor vs campaign: floor = variation 0 (`HOUSE_AD_CREATIVES`, `HOUSE_AD_VARIATIONS/VARIATIONS[0]`); campaign = seeded `CAMPAIGN` checked in alongside floor.
-- Catalog copy reads live: `Starter $8/mo, +3/day +30/mo` (`ENTRY_TIER=TIERS[0]`, :72-101 in upstream/freebuff/common/src/constants/freebuff-subscriptions.ts; tiers `starter/plus/pro 8/25/60`, free baseline 4/14/40).
+- Catalog copy reads live — procedure only: resolve the entry tier from the pinned vendor tree at re-pin time and confirm paid figures against the live fetch in `docs/TIERS.md` §5 (which prices Starter at $2.60/day); never paste catalog prices into prose (`ENTRY_TIER=TIERS[0]` in upstream/freebuff/common/src/constants/freebuff-subscriptions.ts; tiers `starter/plus/pro`, free baseline).
 - Suppression: entitled subscribers served nothing on house paths (`resolveHouseSuppressedForUser`, since 2026-09-02, freebuff-house-ad.ts:23-29) — the ONLY subscription read; **subscription does not remove ads** (:79-83).
 - Attribution: `bfcid` cookie + `x-freebuff-bfcid` header, HMAC-verified, stamped onto Stripe subscription (upstream/freebuff/common/src/constants/freebuff-models.ts:3437-3451). Prod hosts: house destination + favicon + creative image base (upstream/freebuff/common/src/constants/hosts.ts).
 

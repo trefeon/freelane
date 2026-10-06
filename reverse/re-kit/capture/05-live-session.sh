@@ -7,7 +7,7 @@
 #   defaults), capture/02-session.sh (admission/poll/DELETE routes + headers),
 #   capture/03-chat.sh (chat envelope + ai-sdk UA), kit docs ENDPOINTS.md /
 #   HEADERS.md / SESSION.md / LOGIN-TUI.md / MODEL-SELECT.md.
-# Live reference: CLI 0.0.194 on vps-us; repo pin 0.0.193 (delta UNVERIFIED).
+# Pin-era: scripts encode the repo-pin wire (pin values live in scripts/vendor-version.txt + snapshots.json; pin-to-live delta UNVERIFIED).
 #
 # Usage:
 #   05-live-session.sh                 DRY-RUN: print everything, send nothing.

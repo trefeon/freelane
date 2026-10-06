@@ -36,6 +36,8 @@ without schemas fail the gate).
 Per-flow notes live in `reverse/re-kit/` (`CLI-FLOW.md` synthesis;
 `ENDPOINTS.md`, `HEADERS.md`, `SESSION.md`, `LOGIN-TUI.md`,
 `MODEL-SELECT.md`, `ACCOUNT-REQUEST.md`, `DIVERGENCES.md`, `PORT-MAP.md`,
-`TIER-RESET.md`, `ADS.md`, `WEB.md`). Kit line numbers are pin-era; lines
+`TIER-RESET.md`, `ADS.md`, `ADS-VERDICT.md`, `WEB.md`,
+`LOCAL-EMU.md` (+ `local-emu.sh`), `capture/` capture scripts + README).
+Kit line numbers are pin-era; lines
 re-verified at a newer tip carry a mark — check the header before trusting
-a line number.
+a line number. The full set is 14 `.md` notes + `capture/`.

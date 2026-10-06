@@ -3,8 +3,8 @@
 > SUPERSEDED 2026-09-27: the `DO NOT MIRROR` verdict below predates
 > `backend/internal/upstream/ads_chat.go` (operator-ordered `cli_chat`
 > proofing loop: auction + impression skeleton, honest-values-only).
-> Current posture lives in `ads_chat.go:11-58` + `docs/CLI-WIRE-TRACE.md`
-> §7. Historical record preserved below.
+> Current posture lives in `ads_chat.go:11-58` + `reverse/re-kit/PORT-MAP.md`
+> §8/§10. Historical record preserved below.
 
 
 ## Verdict
@@ -132,5 +132,5 @@ instinct:
   per-message ad participation (placement ids, ack tokens) on responses the
   proxy relays, mirroring becomes relay rather than synthesis — evaluate
   then.
-- **Pin drift.** Re-verify D1–D9 and this verdict at each re-pin (live CLI
-  is 0.0.194 vs pin 0.0.193); close or widen per capture.
+- **Pin drift.** Re-verify D1–D9 and this verdict at each re-pin
+  (pin values live in `scripts/vendor-version.txt` + `snapshots.json`); close or widen per capture.

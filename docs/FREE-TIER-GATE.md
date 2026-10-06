@@ -12,7 +12,7 @@ codebuff.com legs; shapes only, no live tokens or ids.
 
 ## 1. Token-health decision: `/me` 401 is TERMINAL (no cross-check)
 
-SINGLE DECISION (shared with FREE-TIER-REMAKE-PLAN B3 — one rule, two docs):
+SINGLE DECISION (one rule, recorded here and in code):
 `backend/internal/upstream/tokenhealth.go CheckTokenHealth` returns `TokenInvalid`
 TERMINAL on `/api/v1/me` 401 **without the session-GET cross-check**. DOCS-ONLY lane:
 the doc follows the code. The full decision table, exactly as implemented:
@@ -37,7 +37,7 @@ while 200ing on `GET /api/v1/freebuff/streak` and `GET /api/v1/freebuff/session`
 Under the decision above, `-validate-tokens` reports such tokens `TokenInvalid` by
 design — the session-GET double-check is then a MANUAL operator step (run the direct
 dry-run leg), never an automatic reclassification. Do not "fix" `CheckTokenHealth`
-to cross-check 401s without revisiting this decision in both docs.
+to cross-check 401s without revisiting this decision here and in code.
 
 ## 2. Device-code login chain (freebuff.com leg)
 
@@ -157,7 +157,7 @@ do not exist in the script and must not be cited.
   Spends one hour of Freebucks credit; run once per model under test, then release
   the slot.
 - `proxy` (free): gateway `/healthz` slots, then one non-streamed chat turn through
-  the local gateway (`--base`, default `http://127.0.0.1:3457`; key from `--api-key`
+  the local gateway (`--base`, default `http://vps-us:3457`; key from `--api-key`
   or `FP_API_KEY`). Needs no upstream token.
 - `both`: proxy leg first, then direct dry-run side-by-side. Use it to isolate proxy
   bugs from upstream refusals.
@@ -184,8 +184,8 @@ do not exist in the script and must not be cited.
   (see [EGRESS](EGRESS.md) § "Flipping the proxy"). The former
   LIVE-CAPTURE/MITM-CAPTURE/CLI-WIRE-TRACE guides were purge-deleted;
   do not cite them.
-- Upstream surface: [UPSTREAM-CLI](UPSTREAM-CLI.md),
-  [UPSTREAM-PORT-QUEUE](UPSTREAM-PORT-QUEUE.md)
+- Upstream surface: [UPSTREAM](UPSTREAM.md) (§2 wire order, §4 CLI surface
+  note) + `reverse/cli/`
 - Code: `backend/internal/clicreds/clicreds.go`,
   `backend/internal/upstream/chat.go` (`injectEnvelope`),
   `backend/internal/upstream/tokenhealth.go` (`CheckTokenHealth`, `probeMe`,

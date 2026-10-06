@@ -41,8 +41,12 @@ knowledge lands in the gateway without hand-copy drift.
 
 ## Pins (by path only — values live in the files)
 
+> Pin-verbatim: pins move together, never alone, and only via
+> `scripts/repin-all.sh`. Never hand-edit a pin or paste current numbers
+> into prose — name procedures and paths, not values.
+
 - `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json`
-  (`upstream_sha` / `vendor_version`) — the dual pin; `repin-all.sh` moves both.
+  (`upstream_sha` / `vendor_version` / `llm_providers_version` / `bun_version`) — the quad pin; `repin-all.sh` moves all four.
 - `backend/internal/registry/testdata/upstream/` — byte-identical vendor mirrors,
   refreshed by `scripts/sync-upstream.sh`.
 - `backend/internal/convert/testdata/cli-tools.json` — the 16-definition canonical floor.

@@ -16,8 +16,9 @@
 # Static sources: capture/02-session.sh (admission/poll/DELETE routes and
 #   headers), capture/01-auth.sh (dry-run default + redaction rules),
 #   kit docs ENDPOINTS.md / HEADERS.md / SESSION.md.
-# Pin note: repo pins 0.0.193; live CLI is 0.0.194 (UNVERIFIED delta until
-#   the vendor clone is re-pinned). Preflight records the actual version.
+# Pin note: scripts encode the repo-pin wire (pin values live in
+#   scripts/vendor-version.txt + snapshots.json; pin-to-live delta UNVERIFIED
+#   until the vendor clone is re-pinned). Preflight records the actual version.
 # Remote-write rule: every log lands under $OUTDIR (default
 #   /tmp/fb-live-debug on the target host). Remove it after review
 #   (rm -rf "$OUTDIR"). Nothing here writes outside $OUTDIR.

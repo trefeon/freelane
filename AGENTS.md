@@ -3,7 +3,8 @@
 Machine-readable rules for agents working in this repo. Human overview lives in
 `README.md`; visual grammar in `DESIGN.md`; architecture decisions in
 `docs/decisions/`; multi-agent workflow in the repo's local dev notes
-(`devdocs/`, gitignored — present only in a development checkout).
+(`devdocs/` core notes tracked by exception, allowlisted and on main;
+machine-local overrides stay gitignored).
 
 ## 1. Identity
 
@@ -56,7 +57,8 @@ Machine-readable rules for agents working in this repo. Human overview lives in
   per tier: rows/order/fields + refresh checklist).
 - `.github/workflows/` — `ci.yml` (jobs `changes`, `test`, `frontend`,
   `lint`), `e2e.yml` (SPA e2e on main/tags/dispatch),
-  `dependency-review.yml`, `upstream-drift.yml`, `release.yml`.
+  `dependency-review.yml`, `upstream-drift.yml`, `release.yml`,
+  `verify-tag.yml` (tag-gate, called by `release.yml`).
   CodeQL is off (no GHAS on this repo): no `codeql.yml` until the owner
   enables scanning.
 
@@ -124,10 +126,11 @@ dotenv → static → live → SSE hash → store refresh.
 
 1. Feature branch off `origin/main` in a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work) → PR → exact required-check
-   contexts green (`analyze`, `dependency-review`, `frontend`, `golangci`,
-   `test` — audit via `gh api repos/trefeon/freebuff-proxy/branches/main/protection
-   --jq .required_status_checks.contexts`; CI jobs `test`+`frontend`, lint job
-   `golangci`, CodeQL job `analyze`, `dependency-review` job) → squash merge,
+   contexts green (`dependency-review`, `frontend`, `lint`, `test` — audit via
+   `gh api repos/trefeon/freebuff-proxy/branches/main/protection
+   --jq .required_status_checks.contexts`; ci.yml jobs are `changes`, `test`,
+   `frontend`, `lint` — no `analyze` job, CodeQL off; golangci is a step
+   inside `lint`) → squash merge,
    then **always return to `main` and delete merged branches**. Never claim
    green without a fresh `gh pr checks` run (`gh pr checks --watch` live-waits,
    never sleep-poll). `gh pr update-branch` takes NO `--merge` flag on this

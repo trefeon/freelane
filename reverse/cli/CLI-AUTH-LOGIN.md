@@ -1,4 +1,4 @@
-# CLI auth and login (source: `freebuff/` vendor clone @ `78a7ab4`, 2026-09-10)
+# CLI auth and login (source: `freebuff/` vendor clone @ `78a7ab4`, 2026-09-10 — pin-era snapshot; line numbers may have drifted, pins authoritative)
 
 CLI data only. Key and header *names* only; no values recorded anywhere.
 

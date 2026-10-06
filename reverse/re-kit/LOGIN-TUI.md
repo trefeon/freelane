@@ -1,6 +1,6 @@
 # LOGIN-TUI — ordered screens→code→endpoint→persist
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193. No tokens/hosts. Vendor tip SHA UNVERIFIED (clone not fetched under read-only constraint; doc pin 0.0.188/40c75256f from docs/UPSTREAM-CLI.md:12-33 is reference only).
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). No tokens/hosts.
 
 ## Ordered trace
 1. Launch: index.tsx:237 detects `login` command; :241 initializeApp (init-app.ts:9-33, background void getFingerprintId() prefetch :33); :244 setApiClientAuthToken(getAuthToken()); :247-250 `login` -> runPlainLogin, else TUI AppWithAsyncAuth effect :353-364 sets requireAuth=true when no token (credentials file else CODEBUFF_API_KEY, auth.ts:143-157), or requireAuth=false + hasInvalidCredentials=true when a token exists (validated by useAuthQuery).

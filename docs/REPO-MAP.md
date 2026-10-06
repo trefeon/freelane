@@ -8,10 +8,11 @@ repo-relative, verified against main.
 ## What this is
 
 Go 1.26 gateway (`backend/`) translating OpenAI-compatible (`/v1/chat/completions`,
-`/v1/responses`, `/v1/models`, `/v1/embeddings`) and Anthropic (`/v1/messages`)
+`/v1/responses`, `/v1/models`) and Anthropic (`/v1/messages`)
 surfaces to the upstream wire (`https://www.codebuff.com`), plus a Svelte 5
 dashboard (`frontend/`) embedded via `go:embed` and served at `/admin`.
 Health probe: `GET /healthz` → 200.
+Chat-only by design: `POST /v1/embeddings` answers `400 unsupported_endpoint`.
 
 **Pool-only.** `Config.EffectiveMode()` always returns `"pooled"`
 (`backend/internal/config/config.go`); `API_KEYS` gates pool access
@@ -38,7 +39,7 @@ Request layers, top-down: `server` → `pool` → `session`+`runs` → `upstream
 | `runs` | Per-agent run lifecycle: `NewRunManager` / `NewRunManagerOpts` (`runs.go`: lazy START, retired 6h rotation, FINISH drain) |
 | `upstream` | Single-token wire client. `client.go` (transport/TLS/redirect/egress; admission POSTs never transport-retried: `isSessionAdmissionRequest`), `client_chat.go` (request build, `ChatCompletions`), `chat.go` (envelope `injectEnvelope`), `session.go` (admission/poll/DELETE, header consts, streak logic), `session_parse.go`, `classify.go` (`classifyError`, `parseCountryBlock`) + `errors.go` (typed errors), `wirecodes_gen.go` (marker vocab), `notices_gen.go`, `ads.go` + `ads_chat.go`, `auth_login.go` + `auth_github.go`, `login/fingerprint.go`, `tokenhealth.go` (`TokenHealth`, `NoteAdmissionTerminal`), `ratelimit.go`, `availability*.go`, `consistency.go` (ads-device side of `US_CONSISTENCY`), `dump.go`, `catalog.go` |
 | `convert` | Pure OpenAI normalization (`convert.go`, `convert_request.go`), tool-name translation (`NewToolMapper` / `ToolMapper.ToUpstream` in `toolmap_request.go`, rules in `docs/decisions/tool-name-translation.md`), OMP floor-only wire (`floorOnlyOMP` in `tools_floor.go`, wired through the convert pipeline `ir_pipeline.go`) + response arg reshape (`tools_reshape.go`) |
-| `clicreds` | CLI credential discovery: `DiscoverToken`, `ConfigDir` (`clicreds.go`; `~/.config/manicode/credentials.json`) — see `docs/UPSTREAM-CLI.md` §15 |
+| `clicreds` | CLI credential discovery: `DiscoverToken`, `ConfigDir` (`clicreds.go`; `~/.config/manicode/credentials.json`) — see `reverse/cli/` + `docs/UPSTREAM.md` §4 |
 | `egress` | Locality rule + probe: `SessionTimezone`, `BoringZone`, `ValidZone`, `CountryTimezone` (`locality.go`); `NewTracker` (`tracker.go`); `Probe`, `NewCache` (`probe.go`) |
 | `telemetry` | Logging + secret hygiene: `NewLogger`, `RedactSecrets`, `RedactHeaders` (`telemetry.go`) |
 | `tokenhealth` | Admission-visibility probes: `CheckTokenHealth`, `TokenHealth`, `ClassifyEmailDomain`, `MaskEmail` (`tokenhealth.go`; admission feedback lands here via `Client.NoteAdmissionTerminal` in `upstream/tokenhealth.go`) |
@@ -74,8 +75,8 @@ Typed sentinels (`upstream/errors.go`, matrix `classifyError` in
 ## Frontend (`frontend/`)
 
 Svelte 5 + Tailwind 4 SPA (`src/App.svelte`, hash+path routing via
-`src/lib/nav.js`: overview/tokens(Accounts)/plans(Models)/activity(Logs)/
-ads/settings + hidden devtools/review). API: `src/lib/api/paths.js`
+: `src/lib/nav.js`: overview/tokens(Accounts)/plans(Models)/activity(Logs)/
+ads/settings + hidden `devtools`/`review` views). API: `src/lib/api/paths.js`
 (endpoint map), `client.js` (fetch helpers, `fb_csrf` double-submit,
 401→session-expired latch in `stores/session.js`). Polling: refcounted
 `stores/query.js` (FULL_EVERY_POLLS=30/5min, visibility-aware) +
@@ -84,6 +85,15 @@ ads/settings + hidden devtools/review). API: `src/lib/api/paths.js`
 in `src/lib/components/` (TokenCard/Table/Drawer, Maturity/Allowances,
 LiveConsole, SessionSpawn, BatchTest, …); utils in `src/lib/utils/`.
 Types: `src/lib/api/openapi.d.ts` (generated — see `cmd/openapi-emit`).
+
+## Reverse (`reverse/`)
+
+Single reverse-engineering context (gitignored vendor clone stays out; no bundle
+committed): `cli/` (CLI method + reference notes), `mitm/` (traffic-capture
+method), `decompile/` (binary-carve method), `re-kit/` (pinned findings),
+`rig/` (lab rig: repro/probes/smoke). Sibling pointers: `docs/UPSTREAM.md`
+(surface + wire order), `docs/TIERS.md`, `docs/EGRESS.md`,
+`docs/UPSTREAM-CARVE.md` (carve method narrative), `docs/VERSION-CHECK.md`.
 
 ## Scripts, workflows, root
 
@@ -94,7 +104,8 @@ Types: `src/lib/api/openapi.d.ts` (generated — see `cmd/openapi-emit`).
 | `scripts/drift-tui.sh` | Picker wireframe signal (classify BEFORE refreshing baseline) |
 | `scripts/sync-upstream.sh` | Registry sync (6 files + parity + tests) |
 | `scripts/repin-all.sh` | Atomic dual-pin bump (pins move together, never alone) |
-| `scripts/gen-freebuff-token.sh` | Headless-OAuth token mint (sole shell) |
+| `scripts/watch-freebuff-release.sh` | Release poller (infra cron): wakes `upstream-drift.yml` via `repository_dispatch` on wrapper bump |
+| `scripts/deploy-auto-repin.sh` | Hands-free path: pin + pull + backup + verify gate (cron; see `docs/DEPLOY-AUTO-REPIN.md`) |
 | `scripts/vendor-version.txt` + `wirefacts` snapshots | Dual pins (see upstream doc) |
 | `scripts/install.sh` / `install.ps1` (+`install.cmd` shim) | Install + token helpers (pooled-only, no bridge branches) |
 | `.github/workflows/ci.yml` | `changes` + `test` + `frontend` (build + dist freshness) + `lint` jobs, path-filtered |

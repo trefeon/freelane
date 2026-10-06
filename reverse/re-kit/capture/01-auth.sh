@@ -3,7 +3,7 @@
 # Static source: upstream/freebuff/cli/src/login/login-flow.ts (generateLoginUrl + poll loop),
 #   cli/src/utils/codebuff-api.ts (POST /api/auth/cli/code, GET /api/auth/cli/status),
 #   cli/src/utils/fingerprint.ts (enhanced- hardware hash shape), plain-login.ts.
-# Vendor pin: repo 0.0.193; live CLI 0.0.194 gap noted in README (UNVERIFIED delta).
+# Pin-era: scripts encode the repo-pin wire (pin values live in scripts/vendor-version.txt + snapshots.json; pin-to-live delta UNVERIFIED).
 set -euo pipefail
 
 API_URL="${FREEBUFF_API_URL:-https://www.codebuff.com}"  # UNVERIFIED default: prod web/API origin; override per run.

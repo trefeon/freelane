@@ -1,6 +1,6 @@
-# ENDPOINTS — 12 upstream routes (static, pin 0.0.193)
+# ENDPOINTS — 12 upstream routes (pin-era)
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193 (repo pin, vendor clone origin/main per scripts/check-upstream.sh:90-98). Line numbers are the pin-0.0.193 vendor tree or repo backend paths as cited. All tokens/hosts redacted. 0.0.193 vs 0.0.194 gap: live inventory is CLI 0.0.194 — re-verify list on live capture (see capture/ scripts).
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). Line numbers are the pin-era vendor tree or repo backend paths as cited. All tokens/hosts redacted. Pin-to-live delta: re-verify list on live capture (see capture/ scripts).
 
 Base origins: API origin from env bundle via getWebsiteUrl() (upstream/freebuff sdk/src/constants.ts:9-20); web/login origin FREEBUFF_WEB_URL_PROD (upstream/freebuff common/src/constants/hosts.ts:6); IS_DEV web override to a loopback port (upstream/freebuff cli/src/login/constants.ts:21-24). Chat URL built as new URL(path.join('/api/v1',endpoint), getWebsiteUrl()) (upstream/freebuff sdk/src/impl/model-provider.ts:426-435). Proxy transport: backend/internal/upstream/client.go (newRequest/do).
 
@@ -26,4 +26,4 @@ Sample (redacted): `POST {API_ORIGIN}/api/auth/cli/code {"fingerprintId":"enhanc
 ## UNVERIFIED
 - Server handler impl for code/status (no web/ dir in vendor clone); exact loginUrl shape/query keys; browser OAuth UI.
 - Server expiry (client 5min vs CLI_AUTH_CODE_LIFETIME_MS=1h upstream/freebuff common/src/constants/auth.ts:18); expiresInMs field (auth.ts:8-16) absent from CLI type.
-- 0.0.193 vs 0.0.194 delta: re-verify endpoint list on live capture.
+- Pin-to-live delta: re-verify endpoint list on live capture.

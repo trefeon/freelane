@@ -323,10 +323,12 @@ families"). Code: `convert/tools_floor.go` (`clientFamily`,
    streaming / Anthropic / Responses rename+restore, arg reshape, delegation),
    `server/floor_omp_surface_test.go` (OMP round-trip + delegation).
 
-## Amendment 2026-10-05 — OMP-TRANSLATION prose retired here
+## Amendment 2026-10-05 — OMP-TRANSLATION prose kept live (retirement retracted)
 
-`docs/OMP-TRANSLATION.md` (321-line request/response companion) is retired;
-this decision is the single charter. Carried rule (§3b removed names):
+~~`docs/OMP-TRANSLATION.md` is retired; this decision is the single charter.~~
+Retracted 2026-10-06: `docs/OMP-TRANSLATION.md` is LIVE (359 lines) and stays
+the canonical request/response companion; this decision remains the charter
+for name-mapping rules only. Carried rule (§3b removed names):
 `hub`, `browser`, `computer`, `inspect_image` (REMOVED 18.5.0) have no
 dispatch target — a relayed call answers `Tool <name> not found`, dropped
 from every passthrough claim with no invented fallback mappings, and they

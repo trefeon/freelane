@@ -1,4 +1,4 @@
-# CLI overview (source: `freebuff/` vendor clone @ `e2b911eca`, 2026-09-18)
+# CLI overview (source: `freebuff/` vendor clone @ `e2b911eca`, 2026-09-18 — pin-era snapshot; line numbers may have drifted, pins authoritative)
 
 Scope: CLI data only (`upstream/freebuff/cli/`, `upstream/freebuff/freebuff/`).
 Transport internals (`packages/`, `common/`, `sdk/`) are out of scope; named as imports where the CLI touches them.

@@ -1,8 +1,11 @@
-# fb-re-kit -- capture scripts (untracked, outside repo)
+# reverse/re-kit/capture/ — capture scripts (tracked in repo)
 
-Static kit for freebuff CLI **0.0.194** against repo pin **0.0.193**.
-Gap is explicit: scripts encode the 0.0.193 wire (scout-verified file:line);
-any 0.0.193 to 0.0.194 delta is UNVERIFIED until the vendor clone is re-pinned.
+> Pin-era: scripts encode the repo-pin wire (scout-verified file:line; pin values
+> live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json`
+> [`upstream_sha`], never pasted into prose). Any pin-to-live delta is UNVERIFIED
+> until the vendor clone is re-pinned. This kit IS tracked at
+> `reverse/re-kit/capture/` — never copy it outside the repo; run outputs
+> (captures, logs, tokens) stay untracked and out of the tree.
 
 ## Prerequisites
 
@@ -54,8 +57,8 @@ export FREEBUFF_INSTANCE_ID='<instance>'
   in every dry-run print. Secret grep must be clean (only the `<REDACTED>`
   placeholder near `Bearer `).
 - Hosts/IPs/keys: no captures, tokens, `.env`, hostnames, IPs, or key names
-  committed anywhere. This kit lives ONLY under `C:/tmp/fb-re-kit/` (untracked,
-  outside the repo) -- never copy it into the repo.
+  committed anywhere. Run outputs stay untracked and outside the repo
+  (default lab dir, never this tree) — only the scripts + this README are tracked.
 - Login values: `loginUrl`, `fingerprintHash`, `expiresAt`, `instanceId`
   values are never logged -- shape/presence only (`jq has(...)` checks).
 - Never commit captures: no `*.json` responses, no transcripts, no

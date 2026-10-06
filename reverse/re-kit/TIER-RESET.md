@@ -24,7 +24,9 @@ read-only GETs (shapes/enums only). Server evaluation order is UNVERIFIED
 
 Subscription is NOT in this chain: it widens WHAT a limited account may pick
 (`freebuff-models.ts:4210-4257`), never the tier. US-or-paid is a per-MODEL
-exemption (GPT-6 Luna + MiMo 2.6 Pro, `freebuff-models.ts:3945-3948`).
+exemption (Gemini 3.8 Flash + Muse Spark + GPT-6.1 Sol; GPT-6 Luna + MiMo 2.6 Pro
+have been open to all full-access accounts since 2026-09-25 — see
+`docs/TIERS.md` §5, read-only).
 
 ## Same-host split verdicts
 

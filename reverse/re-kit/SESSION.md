@@ -1,6 +1,6 @@
 # SESSION — none→active→ended machine, chat gates, backoff
 
-> Version: live CLI 0.0.194 vs static pin 0.0.193. All tokens/hosts redacted.
+> Pin-era: CLI side = vendor clone `upstream/freebuff` at the repo pin (values live in `scripts/vendor-version.txt` + `backend/internal/wirefacts/testdata/wire/snapshots.json` [`upstream_sha`]; never pasted into prose). All tokens/hosts redacted.
 
 ## State machine
 none (pre-join; carries rateLimitsByModel picker snapshot, referral, limitedModelOffers, subscription, freebucks meter) --POST(model)--> active {instanceId, model immutable, admittedAt, expiresAt, remainingMs, rateLimit, freebucks} --GET poll--> active…; active --expiry/sweep--> ended {instanceId? grace: chat OK, no new prompts; no instanceId: fully gone, rejoin via POST} --GET--> none.
@@ -24,4 +24,4 @@ none (pre-join; carries rateLimitsByModel picker snapshot, referral, limitedMode
 
 ## UNVERIFIED
 - Server grace-window duration for ended-with-instanceId; server-side expiry vs remainingMs clock source.
-- 0.0.193 vs 0.0.194 timing changes (re-verify on live capture).
+- Pin-to-live timing changes (re-verify on live capture).
