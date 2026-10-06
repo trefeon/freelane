@@ -1,5 +1,26 @@
 # freebuff-proxy deployment configuration.
 #
+# Deploy rule: ALWAYS pin VERSION — never run a bare `docker compose up`.
+# A bare up interpolates image :latest, which only moves on stable release
+# tags and goes stale between releases, so the recreate silently reverts the
+# running build (proven revert cause: a VERSION-less `up` seconds after a pin
+# cutover landed back on the stale :latest).
+#
+#   VERSION=<tag> docker compose pull
+#   VERSION=<tag> docker compose up -d
+#
+# <tag> is the GHCR semver tag WITHOUT the leading v (release v1.9.0 ->
+# VERSION=1.9.0; see .github/workflows/release.yml: stable tags publish
+# 1.9.0 + 1.9 + 1 + :latest, prereleases publish nothing).
+#
+# Hands-free path: scripts/deploy-auto-repin.sh (cron) does pin + pull +
+# backup + verify gate for you; see docs/DEPLOY-AUTO-REPIN.md.
+#
+# `latest` tag-sync belt-and-braces: after a manual pin, also run
+#   docker tag ghcr.io/trefeon/freebuff-proxy:<tag> ghcr.io/trefeon/freebuff-proxy:latest
+# so even an accidental bare `up` lands on the just-deployed build.
+# (The auto-repin script does this itself after every green deploy.)
+#
 # Load-bearing warnings (kept short on purpose — each one earned its line via an outage):
 #  1. VERSION-less `docker compose up` pulls stale `:latest` — always pin VERSION=x (proven revert cause).
 #  2. `.:/app/state` MUST be a directory mount: atomic rename() over a single-file bind fails EBUSY (500s every dashboard save).

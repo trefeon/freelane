@@ -181,6 +181,29 @@ dotenv → static → live → SSE hash → store refresh.
 8. Subagent worktrees & fast lanes: many subagents share ONE tree (one checkout + branch) when editing the same domain — same feature area, disjoint files or tightly-coupled edits, with hub coordination before touching shared files. Split to one-worktree-per-agent only when domains differ or clobber risk is real. In multi-agent parallel lanes touching frontend/, the integrating lane rebuilds + commits dist LAST; parallel lanes NEVER rebuild dist concurrently (stale-bundle races).
 9. Domain-gated CI: CI uses path filtering (`dorny/paths-filter`, one `changes` job feeding job-level `if`s). PRs modifying only frontend bypass backend race tests and Go lint in ~3 seconds; PRs modifying only backend bypass the frontend build in ~3 seconds. SPA e2e is off the PR path (build + dist-freshness diff gates PRs; e2e runs on main/tags/dispatch). Docs PRs bypass all heavy suites. Always keep PR changes tightly scoped to the domain.
 10. Rotating server-suite flake triage: a FAIL set that passes solo is the known pre-existing Windows-host flake — solo-rerun the failing tests, then run the full suite on a pristine `/tmp` worktree at HEAD; rotating-set + pristine-FAIL = note-and-move-on, CI Linux is authority (see §5 flake policy).
+11. Always check the latest FreeBuff CLI before starting upstream work:
+   run `bash scripts/check-upstream.sh` plus `bash scripts/review-wire-drift.sh --exact`
+   FIRST and classify BEFORE refreshing any baseline — refreshing first makes every row
+   report SAME and hides FUNCTIONAL rows. `check-upstream.sh` exits 0 all-SAME,
+   1 DRIFT/MISSING, 2 environment error (incl. a full-SHA ref the snapshots manifest
+   does not pin); the npm wrapper version NEVER flips the exit code (bump alone still
+   exits 0, informational line only; unknown live fails open to the full file check).
+   Live-version triggers, cheapest first: `repository_dispatch` type
+   `freebuff-cli-release` (infra-cron `scripts/watch-freebuff-release.sh`, `*/15`, NOT
+   CI — the payload version is validated and must still differ from pinned, never
+   trusted blindly) → `workflow_dispatch` (optional `version` input, same fast path
+   for manual/dry runs) → 12h schedule (`17 5,17` UTC, npm `freebuff` fallback with
+   15s timeout). Gate semantics live in workflow `if:` conditions only, never script
+   exits: `pinned_version` (`scripts/vendor-version.txt`), `live_version` (empty when
+   unknown), `live_known`, `version_changed` (true only when live is known AND differs),
+   `skip` (true only on positively-confirmed SAME: live known AND equal). Unknown/empty
+   live fails OPEN (`skip=false`) to a full classification run that opens NO PRs.
+   Dual pins advance atomically in ONE commit — `scripts/vendor-version.txt` plus
+   `snapshots.json` `upstream_sha`/`vendor_version` — via `repin-all.sh --bot
+   <live-version>` (exact stamp, no npm lookup; human path never touches
+   `vendor-version.txt`). Serial merge order wire → registry → dashboard → re-pin,
+   one green merge before the next (full chain: item 6; trigger/gate reference:
+   `docs/VERSION-CHECK.md`).
 
 ## 5. Budgets and freezes (as observed)
 

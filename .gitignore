@@ -128,7 +128,8 @@ docs/*
 !docs/upstream/
 !docs/api/
 !docs/maintenance/
-!docs/reverse-guide/
+# ── reverse-engineering kit (tracked intentionally, mirrors devdocs/re-kit) ──
+!reverse/
 
 # ── proxy session persistence (SHA-256 token keys + instance state) ──
 .freebuff-session-state.json
