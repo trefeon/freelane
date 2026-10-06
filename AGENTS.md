@@ -115,6 +115,7 @@ npm --prefix frontend run test:e2e          # Playwright e2e (frontend/e2e/*.spe
 # Rotating server-suite failures that pass solo are the known pre-existing flake
 # (proven on pristine HEAD) — note-and-move-on after 2 reruns. `task verify:full`
 # is the CI mirror (race + e2e + dist-diff); `task verify` is the fast gate.
+FAST lane (see §4 item 12): gate = `task verify:quick` only. FULL lane: `task verify:full` + dist rebuild + e2e.
 
 Knob chain: any `.env` knob must propagate
 dotenv → static → live → SSE hash → store refresh.
@@ -138,8 +139,9 @@ dotenv → static → live → SSE hash → store refresh.
    remote delete via `git ls-remote --heads`). Post-merge: `git checkout main`,
    `git fetch origin --prune`, `git pull origin main`, `git branch -d <branch>`
    (`-D` when squash-merged, the tip is never an ancestor).
+
 2. Conventional Commits (`feat|fix|chore|docs|…(scope): subject`).
-3. Never stage/commit unless asked. Never commit secrets, `reference/`, or devdocs.
+3. Never stage/commit unless asked (FAST lane with standing P1 exempt). Never commit secrets, `reference/`, or devdocs.
    The dev trail (internal plans, machine-local overrides, protection/ruleset
    snapshots, pre-rewrite history bundle) lives in the **private sibling repo
    `trefeon/freebuff-proxy-dev`** — put dev-only artifacts there, never here.
@@ -205,6 +207,7 @@ dotenv → static → live → SSE hash → store refresh.
    `vendor-version.txt`). Serial merge order wire → registry → dashboard → re-pin,
    one green merge before the next (full chain: item 6; trigger/gate reference:
    `docs/VERSION-CHECK.md`).
+12. FAST lane — docs/comment-only, ≤3 files, ≤50 added lines, clean tree, no code/config/`dist`: MAY commit direct to main (owner-only) with pre-push leak scan on touched files (`gitleaks detect --source <file> --no-git`); `verify:quick` suffices. Everything else rides the branch → PR flow in item 1. Unchanged under FAST: §5 hygiene, dist-freshness, serial drift merges, no force-push.
 
 ## 5. Budgets and freezes (as observed)
 
