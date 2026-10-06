@@ -2,6 +2,7 @@ package convert
 
 import (
 	"encoding/json"
+	"freebuff-proxy/backend/internal/convert/packs"
 	"strings"
 )
 
@@ -46,114 +47,24 @@ const (
 	familyPi
 )
 
-// ompSignatureNames are tool names unique to the OMP family across the
-// client corpus (verified: codex declares new_context+wait, pi declares
-// find, Reasonix/kilocode declare task — none declare these). Two or more
-// in one request identifies the family even when intent injection is off
-// (PI_NO_INTENT).
-var ompSignatureNames = map[string]bool{
-	"eval":          true,
-	"learn":         true,
-	"manage_skill":  true,
-	"context_notes": true,
-}
-
-// piToolVocabulary is pi's complete built-in model-facing vocabulary
-// (reference/harnesses/pi packages/coding-agent/src/core/tools/index.ts
-// ToolName union; powershell is registered on Windows in place of bash).
-// A request whose every declared tool name is in this set is pi or a
-// pi-shaped client: across the 21-harness corpus only pi's own sets are
-// subsets (opencode/Claude Code share some names but add glob/todowrite/
-// PascalCase tools, so they never match). Reports from pi with extension/
-// custom tools are not detected — extension schemas may themselves be
-// foreign, and the family heuristic deliberately stays conservative.
-var piToolVocabulary = map[string]bool{
-	"read":       true,
-	"bash":       true,
-	"powershell": true,
-	"edit":       true,
-	"write":      true,
-	"grep":       true,
-	"find":       true,
-	"ls":         true,
-}
-
-// isPiToolset reports whether every raw client tool name is pi vocabulary
-// (pi's default session declares exactly read/bash/edit/write; read-only
-// sessions declare read/grep/find/ls). At least two names are required: a
-// single generic tool (`read`, `edit`) is every client's name and carries no
-// family signal.
-func isPiToolset(tools []any) bool {
-	count := 0
-	for _, t := range tools {
-		m, ok := t.(map[string]any)
-		if !ok {
-			continue
-		}
-		fn, ok := m["function"].(map[string]any)
-		if !ok {
-			continue
-		}
-		name, _ := fn["name"].(string)
-		if name == "" {
-			continue
-		}
-		if !piToolVocabulary[name] {
-			return false
-		}
-		count++
-	}
-	return count >= 2
-}
-
-// hasPiEditFingerprint recognizes pi's batch edit schema — an `edit` tool
-// whose parameters carry `edits` as an array of {oldText,newText} objects
-// (packages/coding-agent/src/core/tools/edit.ts:34-54, the schema every pi
-// session ships). This is the detection path for a pi session carrying
-// extension/custom tools (subagent spawners, MCP bridges, …): the extra
-// names leave piToolVocabulary, so the name-subset rule cannot see it, but
-// the core edit schema still can. OMP never advertises this shape (its
-// replace mode is old_string/new_string, its patch mode op/diff) and no
-// other corpus harness declares a batch edits[] edit.
-func hasPiEditFingerprint(tools []any) bool {
-	for _, t := range tools {
-		m, ok := t.(map[string]any)
-		if !ok {
-			continue
-		}
-		fn, ok := m["function"].(map[string]any)
-		if !ok {
-			continue
-		}
-		if name, _ := fn["name"].(string); name != "edit" {
-			continue
-		}
-		params, _ := fn["parameters"].(map[string]any)
-		props, _ := params["properties"].(map[string]any)
-		edits, _ := props["edits"].(map[string]any)
-		items, _ := edits["items"].(map[string]any)
-		itemProps, _ := items["properties"].(map[string]any)
-		if _, ok := itemProps["oldText"]; !ok {
-			continue
-		}
-		if _, ok := itemProps["newText"]; !ok {
-			continue
-		}
-		return true
-	}
-	return false
-}
+// ompSignatureNames is the OMP pack's signature-name fingerprint
+// (packs.OMPSignatureNames): two or more in one request identifies the
+// family even when intent injection is off (PI_NO_INTENT).
+var ompSignatureNames = packs.OMPSignatureNames
 
 // detectClientFamily classifies the raw client tools for the translation
-// layer. OMP is checked first: a pi-vocabulary-only subset (e.g. an OMP
-// session stripped to read/bash/edit/write, or with intent tracing off)
-// would otherwise read as pi, and the two families restore different arg
-// shapes. pi matches the bare vocabulary subset or the schema fingerprint.
+// layer via the pack registry (packs.PackFor, priority omp → pi-windows →
+// pi → codex → generic). OMP is checked first: a pi-vocabulary-only subset
+// (e.g. an OMP session stripped to read/bash/edit/write, or with intent
+// tracing off) would otherwise read as pi, and the two families restore
+// different arg shapes. Variant and rename-only packs collapse to their
+// translate behavior (pi-windows → familyPi, codex/generic → familyNone),
+// so every pre-pack outcome is preserved exactly.
 func detectClientFamily(tools []any) clientFamily {
-	if isOMPToolset(tools) {
+	switch packs.PackFor(tools).Name {
+	case packs.NameOMP:
 		return familyOMP
-	}
-	if isPiToolset(tools) || hasPiEditFingerprint(tools) {
+	case packs.NamePi, packs.NamePiWindows:
 		return familyPi
 	}
 	return familyNone
@@ -170,48 +81,6 @@ func detectFamilyBody(body []byte) clientFamily {
 		return familyNone
 	}
 	return detectClientFamily(payload.Tools)
-}
-
-// isOMPToolset reports whether raw client tools come from the OMP family:
-// any parameters.properties carrying the injected `i` intent field, a tool
-// named exactly `advise`, or two or more OMP-signature names.
-func isOMPToolset(tools []any) bool {
-	sig := 0
-	seen := map[string]bool{}
-	for _, t := range tools {
-		m, ok := t.(map[string]any)
-		if !ok {
-			continue
-		}
-		fn, ok := m["function"].(map[string]any)
-		if !ok {
-			continue
-		}
-		if params, ok := fn["parameters"].(map[string]any); ok {
-			if props, ok := params["properties"].(map[string]any); ok {
-				if _, ok := props["i"]; ok {
-					return true
-				}
-			}
-		}
-		name, _ := fn["name"].(string)
-		// ADVISOR role (omp 18.4.3): advise+read+grep+glob with
-		// intentTracing:false — no `i` is injected and no other signature
-		// name appears. `advise` is OMP-unique (absent from
-		// BUILTIN/HIDDEN_TOOL_NAMES and every other harness in the corpus),
-		// so the name alone identifies the family.
-		if name == "advise" {
-			return true
-		}
-		if name != "" && ompSignatureNames[name] && !seen[name] {
-			seen[name] = true
-			sig++
-			if sig >= 2 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // floorOnlyOMP rewrites payload["tools"] to the 16 canonical CLI definitions
@@ -471,35 +340,12 @@ func appendAssistantText(mm map[string]any, text string) {
 }
 
 // floorFallbacks routes floor tools the OMP family never declares to the
-// OMP equivalent: the model sees all 16 floor defs (gate requirement) but
-// OMP dispatches only its own names. list_directory rides arg-verbatim
-// (CLI {path} is already valid OMP read shape). The three remaining floor
-// names have no OMP equivalent at all and are handled by the text fallback
-// (tools_textfallback.go): the response leg suppresses the call and renders
-// its payload as assistant text (or absorbs it) instead of relaying a name
-// the OMP dispatcher rejects with "not found".
-var floorFallbacks = map[string]string{
-	// Declared by a full OMP toolset; also registered unconditionally so a
-	// trimmed toolset (--tools, PI_NO_INTENT) can never leak a wire-only
-	// name: resolution must be total, not dependent on what the client
-	// happened to declare. First-claim-wins, so a real mapping still owns
-	// the pair.
-	"run_terminal_command": "bash",
-	"read_files":           "read",
-	"str_replace":          "edit",
-	"write_file":           "write",
-	"code_search":          "grep",
-	"glob":                 "glob",
-	"write_todos":          "todo",
-	"web_search":           "web_search",
-	// Never declared by OMP: the floor still rides (gate requirement) and
-	// these are the only restore target for the call.
-	"ask_user":       "ask",
-	"read_url":       "read",
-	"list_directory": "read",
-	"skill":          "read",
-	"gravity_index":  "web_search",
-}
+// OMP equivalent (the omp pack's fallback routes,
+// packs.OMPFallbackRoutes()): the model sees all 16 floor defs (gate
+// requirement) but OMP dispatches only its own names. Floor names with no
+// OMP equivalent at all are handled by the text fallback instead of
+// relaying a name the OMP dispatcher rejects with "not found".
+var floorFallbacks = packs.OMPFallbackRoutes()
 
 // RegisterFloorFallbacks records the fallback routes on the mapper so
 // response calls to undeclared floor tools restore + reshape to the OMP

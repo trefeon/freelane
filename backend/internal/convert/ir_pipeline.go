@@ -177,11 +177,14 @@ func (r *IRRequest) CheckWire(payload map[string]any, mapper ToolMapper) {
 	}
 }
 
-// NormalizeRequestMappedIR is the IR-structured request pipeline: Decode the
-// body, Own the wire names on the IR, run the established Emit appliers in
-// their documented order, annotate Substitute+Floor on the IR, and CheckWire
-// agreement. Wire bytes are emitted ONLY by the pre-existing appliers, in
-// their pre-existing order.
+// NormalizeRequestMappedIR is the ONE request normalize (IR authoritative,
+// deferred cutover): Decode → Sanitize → Own → Emit → Substitute+Floor →
+// CheckWire. Wire bytes are emitted ONLY by the single floor+substitute owner
+// (ApplyFloorAndSubstitute, ir_single.go) in the pre-existing applier order;
+// the IR annotates and asserts agreement via CheckWire. The legacy appliers
+// and the assertion stay until cutover, when both are deleted together.
+// Sanitize-before-convert (SanitizeBeforeConvert) repairs orphan call/result
+// shapes before ownership; echo_wire_body (EchoWireBody) debugs the wire.
 func NormalizeRequestMappedIR(body []byte, modelOverride string, opts Options) ([]byte, ToolMapper, *IRRequest, error) {
 	ir := DecodeRequestIR(body)
 	ir.Own()
@@ -197,38 +200,21 @@ func NormalizeRequestMappedIR(body []byte, modelOverride string, opts Options) (
 		return out, ToolMapper{}, ir, nil //nolint:NormalizeRequest already validated; unreachable in practice
 	}
 	mapper.ToUpstream(payload)
-	// Foreign-definition substitution: entries renamed onto CLI wire names
-	// carry the canonical CLI description + parameters, so the gate sees
-	// CLI definitions, never foreign schemas under renamed names.
-	SubstituteCanonicalDefinitions(payload)
-	// Family response translation (tools_floor.go). OMP-family toolsets go
-	// floor-only: no foreign-schema rider may reach the gate (live
-	// 2026-09-30). pi-family toolsets keep their substituted wire (every pi
-	// core tool already maps to an official name) and need only the
-	// response-leg pi arg reshape + unroutable text render. Non-family
-	// clients keep the riding top-up.
+	// Sanitize-before-convert: orphan call/result repair before the
+	// floor+substitute owner runs. Total and no-op on well-formed turns.
+	_ = SanitizeBeforeConvert(payload, modelOverride)
+	// ONE floor+substitute owner (ir_single.go): substitution, OMP floor,
+	// floor fallbacks, history rename, resumed-history fold, choice rename —
+	// in the documented Emit order. No caller may invoke the appliers below
+	// directly.
 	mapper.family = family
-	if family == familyOMP {
-		floorOnlyOMP(payload)
-		// Undeclared floor tools route to the OMP equivalent so model
-		// calls to ask_user/read_url/list_directory/skill restore +
-		// reshape instead of failing client-side with "not found".
-		mapper.RegisterFloorFallbacks()
-		// Replay tool calls in historical assistant messages must match
-		// the canonical floor tools on the wire.
-		mapper.RenameMessagesToolCalls(payload)
-		// Resumed history may call harness-only tools the floor dropped
-		// (task/eval/learn/...): fold those calls (and their echoes) into
-		// assistant text so the wire carries no call to an undeclared
-		// tool, which upstream refuses.
-		foldResumedHistoryCalls(payload)
-	}
-	mapper.RenameRequestToolChoice(payload)
+	ApplyFloorAndSubstitute(payload, &mapper)
 	ir.SubstituteAndFloor()
 	ir.CheckWire(payload, mapper)
 	renamed, merr := json.Marshal(payload)
 	if merr != nil {
 		return out, ToolMapper{}, ir, nil // fall back to unrenamed rather than fail the request
 	}
+	EchoWireBody("request", renamed)
 	return renamed, mapper, ir, nil
 }

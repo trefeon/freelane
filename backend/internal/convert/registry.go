@@ -6,21 +6,28 @@ import "strings"
 // tables (Phase 1 of docs/UNIVERSAL-TOOLS-PLAN.md; audit:
 // docs/UNIVERSAL-TOOLS-AUDIT.md).
 //
-// The four tables the request and response legs read live beside the code
-// that owns them, and every access goes through the accessors here so a new
-// family or a new mapping is added in exactly one place:
+// The four tables the request and response legs read live in the packs layer
+// (backend/internal/convert/packs), partitioned by harness family, and every
+// access goes through the accessors here so a new family or a new mapping is
+// added in exactly one place (one pack + corpus rows + one matrix case):
 //
-//   - Name table   — clientToOfficial / officialTools (toolmap_request.go):
-//     NameFor / IsOfficialWireName.
-//   - Arg table    — reshapeRules / reshapeCliKeys / ompClientToWire /
-//     piReshapeWires (tools_reshape.go): ReshapeWireNames.
-//   - Floor table  — floorFallbacks (tools_floor.go): FloorRoutes.
-//   - Detection    — detectFamilyBody (tools_floor.go): FamilyOf.
+//   - Name table   — packs.RenameUnion via clientToOfficial
+//     (toolmap_request.go): NameFor / IsOfficialWireName.
+//   - Arg table    — packs.Rules / packs.CliKeys / packs.OMPClientToWire /
+//     packs.PiReshapeWires via reshapeRules / reshapeCliKeys /
+//     ompClientToWire / piReshapeWires (tools_reshape.go):
+//     ReshapeWireNames.
+//   - Floor table  — packs.OMPFallbackRoutes via floorFallbacks
+//     (tools_floor.go): FloorRoutes.
+//   - Detection    — packs.PackFor via detectFamilyBody (tools_floor.go):
+//     FamilyOf. RequestPack / ClaimLog / CallClaim (claims.go) attribute
+//     the rename-only packs (codex vs generic) that share the identity
+//     behavior.
 //
 // The response leg still selects a rule by client family at the call site
-// (fanoutArgs); these accessors are the stable surface future phases (new
-// families, surface adapters) grow against without reaching into the raw
-// maps.
+// (fanoutArgs → packs.Fanout); these accessors are the stable surface future
+// phases (new families, surface adapters) grow against without reaching into
+// the raw maps.
 
 // NameFor returns the official wire name a client tool maps to, or "" when
 // the client name has no explicit mapping (such names virtualize/passthrough

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"freebuff-proxy/backend/internal/convert"
 	"freebuff-proxy/backend/internal/phasetiming"
 	"io"
@@ -325,11 +326,24 @@ func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, map
 				send("response.reasoning_text.done", map[string]any{"type": "response.reasoning_text.done", "item_id": item.id, "output_index": item.outputIndex, "content_index": item.contentIdx, "text": item.text})
 				send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": item.outputIndex, "item": map[string]any{"id": item.id, "type": "reasoning", "status": "completed", "summary": []any{}, "content": []any{map[string]any{"type": "reasoning_text", "text": item.text}}}})
 			case "function_call":
+				// Nameless live fragments never opened a block (parity with
+				// the Anthropic finalize skip): drop them rather than
+				// emitting an empty-name call no leg could have dispatched.
+				// Fan-out extras synthesized at finalize carry a resolved
+				// name but no wire (they were never an upstream fragment) —
+				// they must survive.
+				if item.wire == "" && item.name == "" {
+					item.dropped = true
+					continue
+				}
 				// The non-streaming leg synthesizes a call id when the upstream
 				// never sent one; mirror it here so every done event and output
 				// item carries a stable non-empty identity clients can echo.
+				// Deterministic within the turn (respID + output index) so
+				// parallel missing-id calls stay distinct yet join the same
+				// way on both legs.
 				if item.callID == "" {
-					item.callID = "call_" + randHexString(12)
+					item.callID = fmt.Sprintf("call_%s_%d", shortRespID(respID), item.outputIndex)
 				}
 				// item is: function_call_arguments.delta*,
 				// function_call_arguments.done, then output_item.done.
@@ -418,6 +432,10 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 		return
 	}
 	// Tool-call fragments: one output item per upstream tool index.
+	// Join + restore discipline: every decision keys pre-restore on the
+	// LEGALIZED wire name recorded on first sight (item.wire); continuation
+	// fragments with no name inherit it. The envelope (function_call name)
+	// renders from that same IR call via RestoreName — no leg invents names.
 	if tcs, ok := delta["tool_calls"].([]any); ok {
 		for _, raw := range tcs {
 			tc, ok := raw.(map[string]any)
@@ -435,21 +453,47 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 				st.toolByUpIdx[upIdx] = item
 				st.items = append(st.items, item)
 			}
+			if item.dropped {
+				continue
+			}
 			// Dispatch id first: later branches continue past this point for
 			// buffered fragments, so capture it before anything can skip it.
+			// Stable through relay: first id wins, stragglers never retarget.
 			if id, ok := tc["id"].(string); ok && id != "" && item.callID == "" {
 				item.callID = id
 			}
 			if fn, ok := tc["function"].(map[string]any); ok {
 				if name, ok := fn["name"].(string); ok && name != "" && item.wire == "" {
+					// Wire-keyed pseudo-tool strip (parity with chat +
+					// Anthropic legs): end_turn/decide never become
+					// function_call items, on the wire name not the
+					// restored client name.
+					if name == "end_turn" || name == "decide" {
+						item.dropped = true
+						continue
+					}
 					item.wire = name
 					item.withhold = st.toolMap.WithholdStreamArgs(name)
 					if !item.withhold {
 						item.name = st.toolMap.RestoreName(name)
 						announceResponsesItem(send, item)
+						// Flush args buffered before the wire name arrived:
+						// they were held (never relayed live with an empty
+						// name) so the client assembles them in order.
+						if buffered := item.args.String(); buffered != "" {
+							send("response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": buffered})
+							send("response.custom_tool_call_input.delta", map[string]any{"type": "response.custom_tool_call_input.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": buffered})
+						}
 					}
 				}
 				if args, ok := fn["arguments"].(string); ok && args != "" {
+					if item.wire == "" {
+						// Wire not yet known: buffer, never relay live with
+						// an empty name (no leg invents names). The flush
+						// above replays this prefix once the wire resolves.
+						item.args.WriteString(args)
+						continue
+					}
 					if item.withhold {
 						if item.flushed {
 							continue
@@ -590,7 +634,7 @@ func (s *Server) relayResponsesJSON(ctx context.Context, w http.ResponseWriter, 
 					out = append(out, item)
 				}
 				if tcs, ok := msg["tool_calls"].([]any); ok {
-					for _, raw := range tcs {
+					for k, raw := range tcs {
 						tc, ok := raw.(map[string]any)
 						if !ok {
 							continue
@@ -599,8 +643,11 @@ func (s *Server) relayResponsesJSON(ctx context.Context, w http.ResponseWriter, 
 						name, _ := fn["name"].(string)
 						args, _ := fn["arguments"].(string)
 						id, _ := tc["id"].(string)
+						// Stable upstream ids through relay; deterministic
+						// synthesis (respID + position) when the upstream
+						// never sent one — same join key on both legs.
 						if id == "" {
-							id = "call_" + randHexString(12)
+							id = fmt.Sprintf("call_%s_%d", shortRespID(respID), k)
 						}
 						out = append(out, map[string]any{
 							"id": "fc_" + randHexString(12), "type": "function_call", "status": "completed",
@@ -625,4 +672,19 @@ func (s *Server) relayResponsesJSON(ctx context.Context, w http.ResponseWriter, 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// shortRespID derives a short deterministic suffix from the Responses id
+// for synthesized call_ids. The response id is unique per turn, so its
+// tail keeps synthesized siblings distinct within the turn while staying
+// stable for the turn's joins.
+func shortRespID(respID string) string {
+	s := strings.TrimPrefix(respID, "resp_")
+	if len(s) > 8 {
+		s = s[len(s)-8:]
+	}
+	if s == "" {
+		s = "00000000"
+	}
+	return s
 }

@@ -72,7 +72,7 @@ var allowed = map[string][]string{
 	"internal/convert": { // pure JSON transforms; see convert/layer_reviewfix_test.go
 		"internal/modelcat",
 		"internal/reasoningcache", // pre-approved, issue #279
-		"internal/tokenestimate",  // pre-approved, issue #279
+		"internal/convert/packs",  // remake: packs are convert's own subpackage (family manifests)
 	},
 	"internal/upstream": {
 		"internal/config",

@@ -340,3 +340,59 @@ Request leg order stays `NewToolMapper` → normalize → `ToUpstream` →
 `SubstituteCanonicalDefinitions` → `floorOnlyOMP` (OMP only); response leg
 restores via `RestoreName`/`FromUpstreamChunk` with the text-fallback and
 fan-out amendments above.
+
+## Amendment 2026-10-06 — IR authoritative (deferred cutover): universal layer layout
+
+Status: accepted · Slice 1 (IRCoreRemake) owns the IR shape + withhold seam + this doc.
+Packs/Egress/Test build against the frozen contract; rebase conflicts resolve toward Slice 1.
+
+1. **Frozen IR contract.** A wire call is `{wireName, clientName, argsObject, callId, index}`
+   (`convert.IRCall`: `WireName`/`ClientName`/`Args` raw JSON/`ID`/`Index` turn position).
+   The wire leg carries EXACTLY the 16 canonical defs in strict form (closed objects,
+   `additionalProperties:false`, complete `required`) byte-pinned by
+   `testdata/cli-tools.json` + `testdata/ir_wire_golden.json`. No non-canonical byte
+   reaches the wire. Egress restores client names/shapes on EVERY path (chat, streaming
+   withhold+flush, Anthropic, Responses). Single-pass streaming + relay overhead budget
+   stay green. Unroutable calls render as text, never relay. Reshape functions are total
+   (unknown/invalid passes through verbatim, never fails the turn).
+2. **Single owners (deferred cutover).** The IR decides, annotates, and asserts agreement
+   via `CheckWire`; the JSON appliers remain the byte-emitting path until cutover, when
+   both the legacy path and the assertion are deleted together. Exactly one of each:
+   - ONE request normalize: `NormalizeRequestMappedIR`
+     (Decode → Sanitize → Own → Emit → Substitute+Floor → CheckWire).
+   - ONE floor+substitute: `ApplyFloorAndSubstitute` (`ir_single.go`) — substitution,
+     OMP floor, floor fallbacks, history rename, resumed-history fold, choice rename,
+     in the documented Emit order. No caller invokes the appliers directly.
+   - ONE withhold/flush owner: `ToolMapper.WithholdStreamArgs` + `FinalizeStreamedCall`
+     (`convert/tools_reshape.go`); entries `WithholdForWire`/`FinalizeWithheldCall`
+     (`ir_withhold.go`). Server adapters (`openai_chunk_pipeline.go`
+     reshapeBuffer/reshapeFlush/stripTextFallbackCalls, `stream_parity.go`
+     noteAnthropicWithhold/finalize) are thin and delegate — no second predicate, order,
+     or renderer in server.
+   - ONE text-fallback renderer: `RenderTextFallbackSingle` (`ir_single.go`) over
+     `ToolMapper.TextFallback`; every leg (incl. `RenderIRCalls`) funnels through it.
+   - ONE wire-def constructor: `LegalizedCanonicalDefs` + `ResolveWireName` +
+     `LegalizeWireName`/`IsWireNameOK` (`ir_legalize.go`), run once at pack-load for
+     packs `omp`, `pi`, `codex`, `generic`, `pi-windows`. Resolve tiers
+     native→reshaped→text; per-claim log carries the call index (`IRCall.Index`).
+3. **Sanitize-before-convert (named stage).** `SanitizeBeforeConvert` (`ir_sanitize.go`)
+   runs before ownership: drops nameless assistant `tool_calls`, synthesizes empty ids
+   deterministically via `SynthesizeCallID(turn, index)` (`<turn>-call-<index>-<6hex>`),
+   `EnsureIRCallIDs` fills `IRCall`s. Orphan `role:tool` echoes are legitimate replay
+   context (Responses `function_call_output` of a previous turn) and ride through;
+   floor-only orphan folding stays in `foldResumedHistoryCalls` (familyOMP-gated).
+   `echo_wire_body` debug (`EchoWireBody`, `FREEBUFF_ECHO_WIRE_BODY=1`) echoes wire bytes
+   off by default, never affecting bytes.
+4. **Files.** `ir.go` (Decode/Own/diagnostics) · `ir_pipeline.go` (ONE normalize) ·
+   `ir_registry.go` (surface codecs) · `ir_render.go` (`IRCall`+`RenderIRCalls`) ·
+   `ir_legalize.go` (constructor) · `ir_sanitize.go` (sanitize+ids) · `ir_single.go`
+   (floor+substitute/text-renderer/sanitize-echo entries) · `ir_withhold.go` (seam doc) ·
+   `ir_core_remake_test.go` (legalize/sanitize/ids/single-owner delegation).
+   Legacy appliers (`toolmap_request.go`, `tools_floor.go`, `tools_reshape.go` (incl.
+   withhold core), `tools_textfallback.go`, `tools_normalize.go` + server
+   `stream_parity.go` withhold side) stay byte-emitters until cutover.
+5. **Verification.** Wire bytes byte-identical: `TestIRCorpusAgreement`,
+   `TestIRGoldenWire`, `TestIRFloorGoldenShape`, `TestRenderParityLegacyRelay`,
+   `TestCorpusToolNameMapping` green unmodified; new `ir_core_remake_test.go`
+   (legalize/strict/sanitize/ids/index/single-owner); full `convert` suite green,
+   `server` suite green modulo the known Windows rotating flake (solo-green).

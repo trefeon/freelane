@@ -2,7 +2,6 @@ package convert
 
 import (
 	"encoding/json"
-	"os"
 	"testing"
 )
 
@@ -14,22 +13,32 @@ import (
 // report_project_profile) have no equivalent and keep failing client-side
 // with "not found" — documented, not silent.
 func TestFloorFallbackRestore(t *testing.T) {
-	raw, err := os.ReadFile("D:/tmp/ompcap/001-req.json")
+	// The eval/learn OMP-signature pair forces the floor-only path without
+	// any capture file (was: D:/tmp/ompcap capture, skipped in CI).
+	mk := func(name string) map[string]any {
+		return map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        name,
+				"description": "client " + name,
+				"parameters":  map[string]any{"type": "object"},
+			},
+		}
+	}
+	body, err := json.Marshal(map[string]any{
+		"model":    "m",
+		"messages": []any{map[string]any{"role": "user", "content": "go"}},
+		"tools":    []any{mk("read"), mk("eval"), mk("learn")},
+	})
 	if err != nil {
-		t.Skip("no capture")
-	}
-	var cap struct {
-		Body string `json:"body"`
-	}
-	if err := json.Unmarshal(raw, &cap); err != nil {
 		t.Fatal(err)
 	}
-	_, mapper, err := NormalizeRequestMappedOpts([]byte(cap.Body), "", DefaultOptions())
+	_, mapper, err := NormalizeRequestMappedOpts(body, "", DefaultOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !mapper.FloorOnly() {
-		t.Fatal("capture did not trigger floor-only")
+		t.Fatal("synthetic OMP-signature toolset did not trigger floor-only")
 	}
 	for wire, client := range map[string]string{
 		"ask_user": "ask", "read_url": "read",

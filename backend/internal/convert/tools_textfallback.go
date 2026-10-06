@@ -1,7 +1,7 @@
 package convert
 
 import (
-	"encoding/json"
+	"freebuff-proxy/backend/internal/convert/packs"
 	"strings"
 )
 
@@ -64,240 +64,36 @@ const (
 	TextFallbackAbsorb
 )
 
-// textFloorRenderers maps an unroutable floor wire name to its renderer. A nil
-// renderer absorbs the call (nothing user-facing in the payload). Only
-// floor-only (OMP-family) requests consult this map: the three names are
-// required on the wire by the gate, so the model can always call them and the
-// response leg is the only place to degrade.
-var textFloorRenderers = map[string]func(map[string]any) string{
-	"suggest_followups":      renderSuggestFollowups,
-	"render_ui":              renderFloatWidget,
-	"report_project_profile": nil, // internal telemetry: nothing to show the user
-}
+// textFloorRenderers maps an unroutable floor wire name to its renderer (the
+// omp pack's table, packs.OMPTextRenderers). A nil renderer absorbs the call
+// (nothing user-facing in the payload). Only floor-family requests consult
+// this map: the floor names are required on the wire by the gate, so the
+// model can always call them and the response leg is the only place to
+// degrade.
+var textFloorRenderers = packs.RendererFuncs(packs.OMPTextRenderers())
 
 // piFloorRenderers maps a canonical wire name pi cannot dispatch to its
-// renderer (nil absorbs). Consulted only when the name does NOT restore to a
-// pi-declared tool (piRoutable), so an extension that declares, say, its own
-// web_search keeps receiving real calls.
-var piFloorRenderers = map[string]func(map[string]any) string{
-	"suggest_followups":      renderSuggestFollowups,
-	"render_ui":              renderFloatWidget,
-	"gravity_index":          renderGravityIndex,
-	"report_project_profile": nil, // internal telemetry: nothing to show the user
-	"write_todos":            renderTodoChecklist,
-	"web_search":             renderMissingWebSearch,
-	"read_url":               renderMissingReadURL,
-	"ask_user":               renderQuestionList,
-	"skill":                  renderMissingSkill,
-}
-
-// renderSuggestFollowups turns the clickable followup cards the client would
-// have shown into a markdown list of the same prompts.
-func renderSuggestFollowups(in map[string]any) string {
-	raw, _ := in["followups"].([]any)
-	lines := make([]string, 0, len(raw))
-	for _, item := range raw {
-		m, _ := item.(map[string]any)
-		if m == nil {
-			continue
-		}
-		prompt := strField(m, "prompt")
-		if prompt == "" {
-			prompt = strField(m, "label")
-		}
-		if prompt == "" {
-			continue
-		}
-		lines = append(lines, "- "+prompt)
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "\n\n**Suggested next steps**\n" + strings.Join(lines, "\n")
-}
-
-// renderFloatWidget turns a render_ui button into a markdown link. A
-// gravity_index link reference carries no URL the proxy can resolve (the
-// client runtime substitutes it), so only a plain string link renders as a
-// link; otherwise the label is emitted bare.
-func renderFloatWidget(in map[string]any) string {
-	w, _ := in["widget"].(map[string]any)
-	if w == nil {
-		return ""
-	}
-	text := strField(w, "text")
-	link := ""
-	switch l := w["link"].(type) {
-	case string:
-		link = l
-	case map[string]any:
-		link = strField(l, "url")
-	}
-	switch {
-	case link != "" && text != "":
-		return "\n\n[" + text + "](" + link + ")"
-	case link != "":
-		return "\n\n" + link
-	case text != "":
-		return "\n\n" + text
-	}
-	return ""
-}
-
-// renderGravityIndex states the discovery request the client cannot service,
-// so the user still sees what the turn wanted to do. The model's next turn
-// sees its own text and can pivot.
-func renderGravityIndex(in map[string]any) string {
-	action := strField(in, "action")
-	if action == "" {
-		action = "search"
-	}
-	note := "\n\n_Gravity Index `" + action + "` is unavailable in this client"
-	if query := strField(in, "query"); query != "" {
-		note += " (requested: " + query + ")"
-	}
-	return note + "._"
-}
-
-// renderTodoChecklist turns the CLI write_todos state dump into a markdown
-// checklist for pi, which has no todo tool: the user still sees the plan the
-// turn recorded, and the model's next turn sees the same text.
-func renderTodoChecklist(in map[string]any) string {
-	todos, _ := in["todos"].([]any)
-	lines := make([]string, 0, len(todos))
-	for _, t := range todos {
-		m, _ := t.(map[string]any)
-		if m == nil {
-			continue
-		}
-		title := strField(m, "task")
-		if title == "" {
-			title = strField(m, "content")
-		}
-		if title == "" {
-			continue
-		}
-		box := "[ ]"
-		if done, _ := m["completed"].(bool); done {
-			box = "[x]"
-		}
-		lines = append(lines, "- "+box+" "+title)
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "\n\n**Tasks**\n" + strings.Join(lines, "\n")
-}
-
-// renderMissingWebSearch states the search request pi cannot service, so the
-// user still sees what the turn wanted to do.
-func renderMissingWebSearch(in map[string]any) string {
-	note := "\n\n_Web search is unavailable in this client"
-	if query := strField(in, "query"); query != "" {
-		note += " (requested: " + query + ")"
-	}
-	return note + "._"
-}
-
-// renderMissingReadURL states the remote-read request pi cannot service
-// (pi's read tool is filesystem-only).
-func renderMissingReadURL(in map[string]any) string {
-	note := "\n\n_Reading remote URLs is unavailable in this client"
-	if url := strField(in, "url"); url != "" {
-		note += " (requested: " + url + ")"
-	}
-	return note + "._"
-}
-
-// renderMissingSkill states the skill request pi cannot dispatch as a tool.
-func renderMissingSkill(in map[string]any) string {
-	note := "\n\n_Skills are unavailable in this client"
-	if name := strField(in, "name"); name != "" {
-		note += " (requested: " + name + ")"
-	}
-	return note + "._"
-}
-
-// renderQuestionList renders an ask_user question as assistant text: pi has
-// no ask tool, so a blocking question can only be asked in the reply and
-// answered on the user's next turn.
-func renderQuestionList(in map[string]any) string {
-	qs, _ := in["questions"].([]any)
-	lines := make([]string, 0, len(qs))
-	for _, q := range qs {
-		qm, _ := q.(map[string]any)
-		if qm == nil {
-			continue
-		}
-		text := strField(qm, "question")
-		if text == "" {
-			continue
-		}
-		lines = append(lines, "- "+text)
-		opts, _ := qm["options"].([]any)
-		for _, o := range opts {
-			om, _ := o.(map[string]any)
-			if om == nil {
-				continue
-			}
-			label := strField(om, "label")
-			if label == "" {
-				continue
-			}
-			line := "  - " + label
-			if desc := strField(om, "description"); desc != "" {
-				line += " — " + desc
-			}
-			lines = append(lines, line)
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "\n\n**Question for you**\n" + strings.Join(lines, "\n")
-}
+// renderer (the pi pack's table, packs.PiTextRenderers; nil absorbs).
+// Consulted only when the name does NOT restore to a pi-declared tool
+// (piRoutable), so an extension that declares, say, its own web_search keeps
+// receiving real calls.
+var piFloorRenderers = packs.RendererFuncs(packs.PiTextRenderers())
 
 // TextFallback classifies one wire name + arguments for the client family's
-// unroutable set. kind is TextFallbackNone for every ordinary call. Rendered
-// text is empty for TextFallbackAbsorb and for a render whose payload carried
-// nothing renderable (callers treat an empty render as an absorb).
-//
-// OMP empty-gravity guard: a gravity_index shape with no query source cannot
-// ride as web_search (query is strict-required), so it renders the discovery
-// note here instead. Query-ful shapes fall through to the web_search reshape
-// — the guard is conditional on the args, which is why gravity_index has no
-// static entry in textFloorRenderers below (the name-based strip cannot see
-// it; the chat-streaming flush consults this same classifier on the whole
-// args before injecting).
+// unroutable set (the pack classifier, packs.ClassifyTextFallback). kind is
+// TextFallbackNone for every ordinary call. Rendered text is empty for
+// TextFallbackAbsorb and for a render whose payload carried nothing
+// renderable (callers treat an empty render as an absorb).
 func (m ToolMapper) TextFallback(wireName, args string) (string, TextFallbackKind) {
-	if m.family == familyOMP && wireName == "gravity_index" {
-		var in map[string]any
-		if args != "" {
-			_ = json.Unmarshal([]byte(args), &in)
-		}
-		if gravityQuery(in) == "" {
-			return renderGravityIndex(in), TextFallbackRender
-		}
+	text, out := packs.ClassifyTextFallback(packsFamilyOf(m.family), wireName, args, m.piRoutable)
+	switch out {
+	case packs.OutcomeRender:
+		return text, TextFallbackRender
+	case packs.OutcomeAbsorb:
+		return "", TextFallbackAbsorb
+	default:
 		return "", TextFallbackNone
 	}
-	render, ok := m.unroutableRenderer(wireName)
-	if !ok {
-		return "", TextFallbackNone
-	}
-	if render == nil {
-		return "", TextFallbackAbsorb
-	}
-	var in map[string]any
-	if args != "" {
-		if err := json.Unmarshal([]byte(args), &in); err != nil {
-			return "", TextFallbackAbsorb
-		}
-	}
-	text := render(in)
-	if strings.TrimSpace(text) == "" {
-		return "", TextFallbackAbsorb
-	}
-	return text, TextFallbackRender
 }
 
 // unroutableRenderer resolves the family renderer for a canonical wire name,
@@ -320,16 +116,11 @@ func (m ToolMapper) unroutableRenderer(wireName string) (func(map[string]any) st
 	return nil, false
 }
 
-// piRoutable reports whether a wire call dispatches on this pi client: the
-// request leg mapped the wire name onto a client tool (upstreamToClient) or
-// the client declared the wire name itself. RestoreName cannot answer the
-// second case — ToUpstream stores no reverse entry when the client's own name
-// IS the wire name — hence the raw clientTools table.
+// piRoutable reports whether a wire call dispatches on this pi client (the
+// pack routability check, packs.Routable): the request leg mapped the wire
+// name onto a client tool or the client declared the wire name itself.
 func (m ToolMapper) piRoutable(wireName string) bool {
-	if m.upstreamToClient[wireName] != "" {
-		return true
-	}
-	return m.clientTools[wireName]
+	return packs.Routable(m.upstreamToClient, m.clientTools, wireName)
 }
 
 // HasTextFallback reports whether wireName is an unroutable canonical name

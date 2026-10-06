@@ -15,6 +15,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"freebuff-proxy/backend/internal/convert"
 	"freebuff-proxy/backend/internal/phasetiming"
 	"io"
@@ -349,12 +350,16 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), st *anthrop
 			// Restore client tool names (#140): the request renamed
 			// mapped client tools to official signature names upstream; a
 			// tool_use block must open with the CLIENT's dispatch name.
-			// Rules below key on the pre-restore wire name.
+			// Rules below key on the pre-restore LEGALIZED wire name.
 			name := wire
 			if name != "" {
 				name = st.toolMap.RestoreName(name)
 			}
-			if name == "end_turn" || name == "decide" {
+			// Join + strip discipline keys on the wire name, never the
+			// restored client name: a client declaring its own end_turn
+			// must not have its dispatch stripped as the proxy-injected
+			// pseudo-tool.
+			if wire == "end_turn" || wire == "decide" {
 				st.endTurnCallIndexes[upIdx] = true
 				continue
 			}
@@ -362,7 +367,11 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), st *anthrop
 				continue
 			}
 			ts := st.toolState(upIdx)
-			if id, ok := tc["id"].(string); ok && id != "" {
+			// Stable upstream ids through the relay: the first id wins.
+			// A straggler fragment retargeting the same index never
+			// rewrites the identity the client already assembles and
+			// echoes back as tool_use_id.
+			if id, ok := tc["id"].(string); ok && id != "" && ts.id == "" {
 				ts.id = id
 				if !st.toolIDsSeen[id] {
 					if st.toolIDsSeen == nil {
@@ -629,6 +638,15 @@ func (st *anthropicStreamState) ensureStarted(ts *anthropicToolState, send func(
 		ts.started = false
 		ts.blockClosed = false
 	}
+	// Deterministic synthesis for upstream turns that never sent an id:
+	// sanitizeToolID("") mints a fresh random toolu_ per call, so the
+	// start/key/done identities would diverge. Anchor once to this turn's
+	// message id so the same missing-id call joins the same way on both
+	// legs (stable through relay, deterministic within the turn).
+	if ts.id == "" {
+		ts.id = fmt.Sprintf("toolu_%s_%d", shortMessageID(st.messageID), ts.index)
+		st.registerToolID(ts.id)
+	}
 	ts.started = true
 	send(map[string]any{
 		"type":  "content_block_start",
@@ -743,4 +761,19 @@ func stringValue(v any) string {
 		return s
 	}
 	return ""
+}
+
+// shortMessageID derives a short deterministic suffix from the Anthropic
+// message id for synthesized tool_use ids. The message id is unique per
+// turn, so its tail keeps synthesized siblings distinct within the turn
+// while staying stable for the turn's joins.
+func shortMessageID(msgID string) string {
+	s := strings.TrimPrefix(msgID, "msg_")
+	if len(s) > 8 {
+		s = s[len(s)-8:]
+	}
+	if s == "" {
+		s = "00000000"
+	}
+	return s
 }

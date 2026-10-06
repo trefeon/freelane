@@ -2,25 +2,42 @@ package convert
 
 import (
 	"encoding/json"
-	"os"
 	"testing"
 )
 
-// RED: an OMP-shaped request (foreign tool definitions) must normalize to the
-// CLI-shape wire: substituted entries carry the canonical CLI description +
-// parameters under the mapped wire name, so the gate sees CLI definitions.
+// An OMP-shaped request (foreign tool definitions carrying the injected
+// intent-`i` field OMP adds per request, plus OMP-signature names) must
+// normalize to the CLI-shape wire: substituted entries carry the canonical
+// CLI description + parameters under the mapped wire name, so the gate sees
+// CLI definitions. Hermetic: the intent-`i` schemas are synthesized inline —
+// the same `i` field plus the eval/learn signature pair isOMPToolset keys on
+// (was: D:/tmp/ompcap capture, skipped in CI).
 func TestNormalizeOMPToolsToCanonicalDefinitions(t *testing.T) {
-	raw, err := os.ReadFile("D:/tmp/ompcap/001-req.json")
+	ompTool := func(name string, props map[string]any) map[string]any {
+		props["i"] = map[string]any{"type": "string"}
+		return map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        name,
+				"description": "client " + name,
+				"parameters":  map[string]any{"type": "object", "properties": props},
+			},
+		}
+	}
+	body, err := json.Marshal(map[string]any{
+		"model":    "deepseek/deepseek-v4-flash",
+		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
+		"tools": []any{
+			ompTool("bash", map[string]any{"command": map[string]any{"type": "string"}}),
+			ompTool("read", map[string]any{"path": map[string]any{"type": "string"}}),
+			ompTool("eval", map[string]any{"code": map[string]any{"type": "string"}}),
+			ompTool("learn", map[string]any{"topic": map[string]any{"type": "string"}}),
+		},
+	})
 	if err != nil {
-		t.Skip("no capture")
-	}
-	var cap struct {
-		Body string `json:"body"`
-	}
-	if err := json.Unmarshal(raw, &cap); err != nil {
 		t.Fatal(err)
 	}
-	wire, _, err := NormalizeRequestMappedOpts([]byte(cap.Body), "", DefaultOptions())
+	wire, _, err := NormalizeRequestMappedOpts(body, "", DefaultOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

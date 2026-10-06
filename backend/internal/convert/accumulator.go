@@ -18,10 +18,16 @@ import (
 
 // toolCall is one assembled tool call: id/type/function.name come from the
 // first fragment, function.arguments is concatenated across fragments.
+// Join discipline: the first upstream id wins and stays stable through the
+// relay (a straggler fragment carrying a different id for the same index
+// never retargets the call the client already assembles); ids synthesized
+// for fragments that never carried one derive deterministically from the
+// accumulator id + index so the same turn always joins the same way.
 type toolCall struct {
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Function toolFunction `json:"function"`
+	ID             string       `json:"id"`
+	Type           string       `json:"type"`
+	Function       toolFunction `json:"function"`
+	idFromUpstream bool
 }
 
 type toolFunction struct {
@@ -144,11 +150,15 @@ func (a *Accumulator) addToolCall(tc map[string]any) {
 	}
 	cur, ok := a.toolCalls[index]
 	if !ok {
-		cur = &toolCall{ID: "call_" + randHex(12), Type: "function"}
+		// Deterministic call_ prefix (OpenAI id convention) anchored to
+		// this turn's accumulator id so parallel missing-id calls stay
+		// distinct yet join the same way on every leg.
+		cur = &toolCall{ID: fmt.Sprintf("call_%s_%d", shortAccID(a.id), index), Type: "function"}
 		a.toolCalls[index] = cur
 	}
-	if id, ok := tc["id"].(string); ok && id != "" {
+	if id, ok := tc["id"].(string); ok && id != "" && !cur.idFromUpstream {
 		cur.ID = id
+		cur.idFromUpstream = true
 	}
 	if typ, ok := tc["type"].(string); ok && typ != "" {
 		cur.Type = typ
@@ -201,6 +211,12 @@ func (a *Accumulator) Finish() []byte {
 			}
 		}
 		for _, tc := range extracted {
+			// Deterministic synthesis: the extractor mints random call_
+			// ids with no stream identity; re-anchor them to this
+			// accumulator so the same turn joins the same way on every
+			// leg (stable through relay, deterministic within the turn).
+			tc.ID = fmt.Sprintf("call_%s_xml_%d", shortAccID(a.id), next)
+			tc.idFromUpstream = false
 			a.toolCalls[next] = tc
 			next++
 		}
@@ -268,6 +284,22 @@ func (a *Accumulator) Finish() []byte {
 	// Values came from encoding/json, so marshaling cannot fail.
 	b, _ := json.Marshal(resp)
 	return b
+}
+
+// shortAccID derives a short deterministic suffix from the accumulator's
+// chatcmpl id for synthesized tool-call ids. The accumulator id is already
+// unique per turn (upstream chatcmpl or a fresh random), so its tail keeps
+// synthesized siblings distinct within the turn while staying stable for
+// the turn's joins.
+func shortAccID(accID string) string {
+	s := strings.TrimPrefix(accID, "chatcmpl-")
+	if len(s) > 8 {
+		s = s[len(s)-8:]
+	}
+	if s == "" {
+		s = "00000000"
+	}
+	return s
 }
 
 // xmlToolCallRegex matches XML-based tool calls such as:

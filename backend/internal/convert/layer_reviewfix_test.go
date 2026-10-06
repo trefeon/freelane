@@ -24,6 +24,8 @@ var allowedInternal = map[string]bool{
 	"freebuff-proxy/backend/internal/modelcat":       true,
 	"freebuff-proxy/backend/internal/reasoningcache": true,
 	"freebuff-proxy/backend/internal/tokenestimate":  true,
+	// convert-owned child pack layer (stdlib-only, no cycle possible).
+	"freebuff-proxy/backend/internal/convert/packs": true,
 }
 
 // TestConvertDoesNotImportPackageBoundary scans the package's non-test

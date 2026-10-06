@@ -21,12 +21,18 @@ import (
 // parity test (ir_wireproof_test.go).
 
 // IRCall is one canonical wire call: the wire name, the client name it
-// restores to, the raw JSON arguments, and the call id.
+// restores to, the raw JSON arguments (argsObject), the call id, and the
+// turn-scoped index. Frozen contract:
+// {wireName, clientName, argsObject, callId, index}.
+// Index is the position in the turn's tool_calls array (0-based); fan-out
+// extras and pack claim logs key on it. Empty IDs are filled
+// deterministically via SynthesizeCallID(turn, index) — see EnsureIRCallIDs.
 type IRCall struct {
 	WireName   string
 	ClientName string
 	Args       string
 	ID         string
+	Index      int
 }
 
 // AssembleIRCalls parses OpenAI-shaped tool_calls entries (message or delta
@@ -34,7 +40,7 @@ type IRCall struct {
 // Entries without a usable name ride through with ClientName == WireName.
 func AssembleIRCalls(set IRToolSet, toolCalls []any) []IRCall {
 	var out []IRCall
-	for _, raw := range toolCalls {
+	for i, raw := range toolCalls {
 		tc, _ := raw.(map[string]any)
 		if tc == nil {
 			continue
@@ -51,7 +57,7 @@ func AssembleIRCalls(set IRToolSet, toolCalls []any) []IRCall {
 		id, _ := tc["id"].(string)
 		out = append(out, IRCall{
 			WireName: wire, ClientName: set.RestoreName(wire),
-			Args: args, ID: id,
+			Args: args, ID: id, Index: i,
 		})
 	}
 	return out
@@ -61,7 +67,7 @@ func AssembleIRCalls(set IRToolSet, toolCalls []any) []IRCall {
 // IRCalls (input marshals back to the JSON args the reshape rules read).
 func AssembleAnthropicCalls(set IRToolSet, blocks []any) []IRCall {
 	var out []IRCall
-	for _, raw := range blocks {
+	for i, raw := range blocks {
 		b, _ := raw.(map[string]any)
 		if b == nil {
 			continue
@@ -84,7 +90,7 @@ func AssembleAnthropicCalls(set IRToolSet, blocks []any) []IRCall {
 		}
 		out = append(out, IRCall{
 			WireName: wire, ClientName: set.RestoreName(wire),
-			Args: args, ID: id,
+			Args: args, ID: id, Index: i,
 		})
 	}
 	return out
@@ -119,7 +125,10 @@ func RenderIRCalls(m ToolMapper, calls []IRCall) []RenderedCall {
 
 func renderIRCall(m ToolMapper, c IRCall) []RenderedCall {
 	client := m.RestoreName(c.WireName)
-	if text, kind := m.TextFallback(c.WireName, c.Args); kind != TextFallbackNone {
+	// Single text-fallback renderer: every unroutable call funnels through
+	// RenderTextFallbackSingle (ir_single.go), which delegates to the one
+	// classifier ToolMapper.TextFallback. No leg consults the tables directly.
+	if text, kind := RenderTextFallbackSingle(m, c.WireName, c.Args); kind != TextFallbackNone {
 		diag := IRDiagnostic{
 			Code: DiagTextRender, Path: "tool_calls",
 			Message:  "unroutable floor call rendered as text",

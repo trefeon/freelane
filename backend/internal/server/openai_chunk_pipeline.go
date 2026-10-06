@@ -269,13 +269,19 @@ func (cr *chunkRewriter) reshapeBuffer(chunk map[string]any) bool {
 			if wire == "" {
 				// Continuation fragments carry no name: the first
 				// fragment of this index named it (pre-restore, so the
-				// recorded name is the wire name — unlike the capture
-				// table, which only ever sees restored client names).
+				// recorded name is the LEGALIZED wire name — unlike the
+				// capture table, which only ever sees restored client
+				// names). Inherit the recorded wire; never invent one.
 				if acc := cr.reshapeBuf[idx]; acc != nil {
 					wire = acc.wire
 				}
 			}
-			if wire == "" || !cr.stats.toolMap.HasReshapeRule(wire) {
+			// Single-owner withhold (convert/client_stream_parity.go):
+			// WithholdStreamArgs is the sole decider; the reshape split
+			// keeps only reshape-ruled wires here (fallback-ruled wires
+			// belong to stripTextFallbackCalls). Gating through Withhold
+			// first keeps both splits under the same owner.
+			if wire == "" || !cr.stats.toolMap.WithholdStreamArgs(wire) || !cr.stats.toolMap.HasReshapeRule(wire) {
 				continue
 			}
 			if cr.reshapeBuf == nil {
@@ -352,9 +358,9 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 	// OMP assembles streaming tool calls keyed by id: an entry without one
 	// is appended to the current buffer, gluing N calls into one malformed
 	// arguments string. Every injected entry therefore carries a distinct
-	// id: the buffered upstream id for the first body, `{id}-fanout-{k}`
-	// for fan-out/split extras, synthesized from the stream id when the
-	// upstream never sent one.
+	// id: the buffered upstream id for the first body (stable through
+	// relay), `{id}-fanout-{k}` for fan-out extras from the single owner,
+	// synthesized from the stream id when the upstream never sent one.
 	streamID, _ := chunk["id"].(string)
 	injected := false
 	for _, idx := range idxs {
@@ -362,60 +368,68 @@ func (cr *chunkRewriter) reshapeFlush(chunk map[string]any) bool {
 		if acc.args.Len() == 0 {
 			continue
 		}
-		bodies, ok := cr.stats.toolMap.ReshapeArgsFanout(acc.wire, acc.args.String())
-		if !ok || len(bodies) == 0 {
-			// Flush-time fallback parity: a withheld call whose whole args
-			// classify as unroutable (conditional guards the name-based
-			// strip cannot see — OMP empty-gravity shapes, which would
-			// otherwise flush verbatim as a query-less web_search the
-			// strict dispatcher rejects) never injects as a tool call.
-			// The full args ride the text-fallback buffers so the terminal
-			// render (stage 6b) turns them into assistant text exactly like
-			// a stripped call. Residual: the name-only fragment relayed
-			// before the flush stays assembled client-side with empty args
-			// (and the strip already counted a real call, so no finish
-			// flip) — the turn still errors, but with the note attached
-			// instead of a bare strict rejection.
-			if _, kind := cr.stats.toolMap.TextFallback(acc.wire, acc.args.String()); kind != convert.TextFallbackNone {
-				if cr.textFallbackArgs == nil {
-					cr.textFallbackArgs = make(map[int]*bytes.Buffer)
-				}
-				buf := cr.textFallbackArgs[idx]
-				if buf == nil {
-					buf = &bytes.Buffer{}
-					cr.textFallbackArgs[idx] = buf
-				}
-				buf.WriteString(acc.args.String())
-				if cr.textFallbackWires == nil {
-					cr.textFallbackWires = make(map[int]string)
-				}
-				cr.textFallbackWires[idx] = acc.wire
-				if cr.textFallbackIndexes == nil {
-					cr.textFallbackIndexes = make(map[int]bool)
-				}
-				cr.textFallbackIndexes[idx] = true
-				continue
+		whole := acc.args.String()
+		// Single-owner finalize (convert/client_stream_parity.go): the same
+		// IR call every leg finalizes through — restore + text-fallback
+		// first, then reshape/fan-out, verbatim when unreshapable (never
+		// drops the turn). The chat envelope below renders OpenAI
+		// tool_calls from that same call; other surfaces render their own
+		// envelopes from it.
+		calls, _, absorb := cr.stats.toolMap.FinalizeStreamedCall(acc.wire, acc.id, whole)
+		if absorb || len(calls) == 0 {
+			// Withheld call whose whole classifies as unroutable on flush
+			// (conditional guards the name-based strip cannot see — OMP
+			// empty-gravity shapes, which would otherwise flush verbatim
+			// as a query-less web_search the strict dispatcher rejects)
+			// never injects as a tool call. The full args ride the
+			// text-fallback buffers so the terminal render (stage 6b)
+			// turns them into assistant text exactly like a stripped call.
+			// Residual: the name-only fragment relayed before the flush
+			// stays assembled client-side with empty args (and the strip
+			// already counted a real call, so no finish flip) — the turn
+			// still errors, but with the note attached instead of a bare
+			// strict rejection.
+			if cr.textFallbackArgs == nil {
+				cr.textFallbackArgs = make(map[int]*bytes.Buffer)
 			}
-			bodies = []string{acc.args.String()}
+			buf := cr.textFallbackArgs[idx]
+			if buf == nil {
+				buf = &bytes.Buffer{}
+				cr.textFallbackArgs[idx] = buf
+			}
+			buf.WriteString(whole)
+			if cr.textFallbackWires == nil {
+				cr.textFallbackWires = make(map[int]string)
+			}
+			cr.textFallbackWires[idx] = acc.wire
+			if cr.textFallbackIndexes == nil {
+				cr.textFallbackIndexes = make(map[int]bool)
+			}
+			cr.textFallbackIndexes[idx] = true
+			continue
 		}
-		for k, args := range bodies {
+		for k, call := range calls {
 			useIdx := idx
-			callID := acc.id
+			callID := call.ID
 			if k > 0 {
 				useIdx = next
 				next++
 			}
+			// Stable upstream ids through relay; deterministic synthesis
+			// from the stream id when the upstream never sent one (the
+			// single owner leaves those empty; the chat envelope must not
+			// emit empty ids two parallel calls would share). Fan-out
+			// suffixes for extras already arrive from Finalize when the
+			// upstream id was present.
 			if callID == "" {
 				callID = fmt.Sprintf("%s-call-%d", streamID, useIdx)
-			} else if k > 0 {
-				callID = fmt.Sprintf("%s-fanout-%d", acc.id, k)
 			}
 			entry := map[string]any{
 				"index": useIdx,
 				"id":    callID,
 				"function": map[string]any{
-					"name":      cr.stats.toolMap.RestoreName(acc.wire),
-					"arguments": args,
+					"name":      call.Name,
+					"arguments": call.Arguments,
 				},
 			}
 			tcs = append(tcs, entry)
@@ -542,9 +556,13 @@ func (cr *chunkRewriter) stripTextFallbackCalls(chunk map[string]any) bool {
 			name, _ := fn["name"].(string)
 			wire := name
 			if wire == "" {
+				// Continuation inherits the recorded LEGALIZED wire name.
 				wire = cr.textFallbackWires[idx]
 			}
-			if wire != "" && cr.stats.toolMap.HasTextFallback(wire) {
+			// Single-owner withhold: WithholdStreamArgs owns the buffering
+			// decision; this split keeps only fallback-ruled wires (the
+			// reshape split owns the rest).
+			if wire != "" && cr.stats.toolMap.WithholdStreamArgs(wire) && cr.stats.toolMap.HasTextFallback(wire) {
 				if name != "" {
 					if cr.textFallbackWires == nil {
 						cr.textFallbackWires = make(map[int]string)

@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"freebuff-proxy/backend/internal/convert"
 	"io"
 	"net/http"
@@ -59,6 +60,10 @@ func (s *Server) relayAnthropicJSON(ctx context.Context, w http.ResponseWriter, 
 	}
 	// Unroutable floor emissions (OMP): suppress calls the client cannot
 	// dispatch into assistant text before the reshape/restore passes run.
+	// Every non-streaming leg keys pre-restore on the LEGALIZED wire name
+	// and renders its own envelope from the same restored call — no leg
+	// invents names.
+	convert.StripEndTurnToolCalls(completion)
 	stats.toolMap.ApplyTextFallbacks(completion)
 	// Floor-only (OMP) arg reshape + fan-out BEFORE the name restore below:
 	// CLI-shaped args become OMP shape keyed by wire name, multi-path reads
@@ -203,20 +208,28 @@ func anthropicMessageFromCompletionStrict(completion map[string]any, servedModel
 					content = append(content, map[string]any{"type": "text", "text": text})
 				}
 				if tcs, ok := msg["tool_calls"].([]any); ok {
-					for _, raw := range tcs {
+					for k, raw := range tcs {
 						tc, ok := raw.(map[string]any)
 						if !ok {
 							continue
 						}
 						fn, _ := tc["function"].(map[string]any)
 						name, _ := fn["name"].(string)
+						// Wire-keyed strip already ran (StripEndTurnToolCalls
+						// pre-restore); this restored-name guard is safety
+						// for end_turn-shaped emissions that survived as
+						// identity (end_turn/decide restore by identity).
 						if name == "end_turn" || name == "decide" {
 							continue // strip proxy-injected pseudo tool
 						}
 						args, _ := fn["arguments"].(string)
 						toolID, _ := tc["id"].(string)
+						// Stable upstream ids through relay; deterministic
+						// synthesis (message id + position) when the
+						// upstream never sent one — same join key on both
+						// legs (tool_use_id joins the tool_call_id).
 						if toolID == "" {
-							toolID = "toolu_" + randHexString(6)
+							toolID = fmt.Sprintf("toolu_%s_%d", shortMessageID(id), k)
 						}
 						hasToolCall = true
 						input, err := parseJSONArgsForTool(args, name, strictTools)
