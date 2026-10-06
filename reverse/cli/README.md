@@ -37,7 +37,9 @@ Per-flow notes live in `reverse/re-kit/` (`CLI-FLOW.md` synthesis;
 `ENDPOINTS.md`, `HEADERS.md`, `SESSION.md`, `LOGIN-TUI.md`,
 `MODEL-SELECT.md`, `ACCOUNT-REQUEST.md`, `DIVERGENCES.md`, `PORT-MAP.md`,
 `TIER-RESET.md`, `ADS.md`, `ADS-VERDICT.md`, `WEB.md`,
-`LOCAL-EMU.md` (+ `local-emu.sh`), `capture/` capture scripts + README).
+`LOCAL-EMU.md` (+ `local-emu.sh`), `CATALOG-DEVICE.md` (0.2.12+ catalog +
+device plane), `DESKTOP-ORCHESTRATOR.md` (desktop app session/wire model),
+`capture/` capture scripts + README).
 Kit line numbers are pin-era; lines
 re-verified at a newer tip carry a mark — check the header before trusting
-a line number. The full set is 14 `.md` notes + `capture/`.
+a line number. The full set is 16 `.md` notes + `capture/`.
