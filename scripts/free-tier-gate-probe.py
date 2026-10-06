@@ -228,7 +228,7 @@ def parse_args(argv):
     parser.add_argument("--token-file", default="",
                         help="path OUTSIDE the repo to JSON with authToken "
                              "(from device-login.py poll)")
-    parser.add_argument("--base", default="http://127.0.0.1:3457",
+    parser.add_argument("--base", default="http://vps-us:3457",  # vps-us gateway
                         help="proxy base URL for --mode proxy|both")
     parser.add_argument("--api-key", default="",
                         help="proxy API key; default $FP_API_KEY")

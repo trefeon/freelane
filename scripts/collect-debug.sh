@@ -8,7 +8,7 @@
 #   --container  docker container to read (default: freebuff-proxy)
 #   --since      docker logs window (default: 24h, docker --since syntax)
 #   --out        bundle directory (default: ./debug-YYYYMMDD-HHMMSS)
-#   --base       dashboard base URL (default: http://127.0.0.1:3457)
+#   --base       dashboard base URL (default: http://vps-us:3457)
 #
 # Collects docker logs (ANSI-stripped), GET /healthz, and the dashboard
 # /admin/api/logs/export + /admin/api/logs/rollup documents via the
@@ -16,7 +16,7 @@
 # flag or literal). The bundle dir is chmod 0600; the cookie jar lives in
 # mktemp and is deleted on exit.
 #
-# Remote gateway: point docker at it (e.g. DOCKER_HOST=ssh://user@host)
+# Remote gateway: point docker at it (e.g. DOCKER_HOST=ssh://vps-us)
 # and pass --base for the dashboard URL; needs only curl/jq/docker/ssh.
 #
 # Windows: run under Git Bash, e.g.
@@ -28,7 +28,7 @@ set -eu
 CONTAINER="freebuff-proxy"
 SINCE="24h"
 OUT="./debug-$(date +%Y%m%d-%H%M%S)"
-BASE="http://127.0.0.1:3457"
+BASE="http://vps-us:3457"  # vps-us gateway
 
 die() { echo "collect-debug: error: $1" >&2; exit "${2:-1}"; }
 
