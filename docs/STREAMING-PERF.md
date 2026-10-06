@@ -2,7 +2,9 @@
 
 Where the proxy's per-frame cost goes, what was optimized, and which knobs
 bound first-token latency. Numbers are from the in-repo benchmarks on this
-host (11th Gen i7-11800H), Go 1.26, `-benchmem`.
+host (11th Gen i7-11800H), Go 1.26, `-benchmem` — but are ASSUMED until
+re-run: the #85 streaming-parity rework touched every relay, so re-run the
+commands below before quoting any figure.
 
 ## 1. Where latency goes
 
@@ -45,7 +47,7 @@ Contract: `clean` is byte-for-byte what `SanitizeChunkOpts` returned; `chunk`
 carries JSON number semantics (`float64`) on both the fast and sanitize paths,
 so existing `.(float64)` assertions in the pipeline are unchanged.
 
-### Measurements
+### Measurements (ASSUMED since #85 — re-run before quoting)
 
 Per-chunk decode (`BenchmarkSanitizeChunkDecode`, `-benchmem`):
 
@@ -73,10 +75,12 @@ These are the real single-request latency levers; the defaults keep them
 deliberate.
 
 - **`REQUEST_JITTER`** — random delay in `[0, REQUEST_JITTER)` before *every*
-  upstream chat call (`upstream/chat.go`). Default `0`; `SAFE_MODE=true` sets
-  200 ms and `.env.example` ships `200ms`. This is the single largest
-  proxy-side TTFT cost when set. `REQUEST_JITTER=0` removes it; it is an
-  anti-ban tradeoff, not a free win.
+  upstream chat call (`upstream/chat.go`). Default `0`; `SAFE_MODE=true`
+  presets 200 ms only for knobs left unset — and the stock `.env.example`
+  sets `REQUEST_JITTER=200ms` explicitly, so a stock deploy jitters
+  regardless of `SAFE_MODE` (explicit values always win, including
+  `REQUEST_JITTER=0` to disable). This is the single largest
+  proxy-side TTFT cost when set. It is an anti-ban tradeoff, not a free win.
 - **`HTTP2_UPSTREAM`** — `true` (default) negotiates HTTP/2 so the ALPN matches
   a real browser. `false` forces HTTP/1.1: separate connections can stream a
   burstier single stream under TCP head-of-line blocking, at the cost of an

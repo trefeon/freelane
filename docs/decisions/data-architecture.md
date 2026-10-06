@@ -23,14 +23,22 @@ on every connection, single-writer `writeMu`, file `DB_PATH` else
 `./data/freebuff.db` (`0600`), live store `/app/data/freebuff.db` on the
 `db_data` volume. Corrupt/missing file degrades to live-only, never fails boot.
 
-Knob chain (`backend/internal/config/settings_overlay.go`, `config_load.go`):
+Knob chain (`backend/internal/config/settings_overlay.go`, `config_load.go`) —
+> Historical on the `.env` runtime tier: the unified-store decision (accepted
+> 2026-09-25, retired; record folded into the addendum below) governs instead —
+> `.env` (and JSON `-config`) are boot seed only, never re-read after boot, never written by
+> the dashboard. The dual-write `.env` leg (`updateEnvKeys` /
+> `updateAuthTokensEnv` / `restoreEnvFile` via
+> `backend/internal/server/admin_env.go`) is removed; the explicit break-glass
+> `POST /admin/config` is the one remaining file writer.
 
 ```text
 defaults < JSON -config (explicit path only) < dotenv ./.env (cwd-wins seed)
   < DB overlay config:* rows < process env
 ```
 
-`POST /admin/api/settings` dual-writes overlay, `/admin/reload` fans out via
+`POST /admin/api/settings` writes the overlay and swaps the live snapshot
+synchronously in the same handler (no `.env` leg, no reload fan-out), via
 `applyReloadedConfig` (`backend/internal/server/admin.go`).
 
 ## Decision
@@ -46,7 +54,7 @@ Authority + staleness + latency decides the home:
   outside explicit `-config`.
 
 > Superseded-in-part by the unified-store decision (accepted 2026-09-25,
-> folded here 2026-10-05; `unified-store.md` retired): the `.env`/JSON
+> retired into the addendum below): the `.env`/JSON
 > runtime tier below is historical — files are boot seed only, the DB
 > overlay + mem snapshot govern at runtime. The knob-chain diagram and the
 > per-plane home table stand, read through that lens.

@@ -24,10 +24,11 @@ client-settable country; a client-chosen country is what abusive clients
 rotate). Reputation signals ride `ipPrivacySignals`
 (`anonymous`/`vpn`/`proxy`/`relay`/`res_proxy`/`tor`/`hosting`/`service`;
 see `common/src/types/freebuff-session.ts` in the vendor clone), and
-`anonymous_network` caps trust + gates Tier-1 seats. The 0.2.1 vendor
-release added explicit residential-proxy enforcement
-(`isResidentialProxyOnly`, "We lose money on every VPN user…"), which is
-when the VPS exit started failing.
+`anonymous_network` caps trust + gates Tier-1 seats. A later vendor release
+reportedly added explicit residential-proxy enforcement (the exact export
+name is unpinned — no such symbol is present at tip — so treat the
+`isResidentialProxyOnly` name as an observed-behavior note, not a cite),
+which is when the VPS exit started failing.
 
 Declarable signals (timezone header, direct dial, no proxy env) are already
 maximally consistent — `transport.Proxy = nil` is deliberate
@@ -98,7 +99,10 @@ cd ~/freebuff-proxy && docker compose restart && sleep 12
 ```
 
 Fire exactly one chat turn, then read the admission verdict from the dump
-(`DEBUG_DUMP=true` writes `~/freebuff-proxy/dump/session-*-admission.dump`):
+(`DEBUG_DUMP=true` writes timestamped `*.dump` files under `dump/` —
+`Client.dump` in `backend/internal/upstream/dump.go` names them
+`<kind>-<nanos>-<path>.dump`, so the exact admission filename varies;
+look for the admission dump among them):
 
 - `[status 200]` + `"accessTier":"full"` → exit is clean. Keep it.
 - `country_blocked` / `anonymous_network` / `proxy` signals → exit is

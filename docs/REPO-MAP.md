@@ -14,46 +14,61 @@ dashboard (`frontend/`) embedded via `go:embed` and served at `/admin`.
 Health probe: `GET /healthz` → 200.
 
 **Pool-only.** `Config.EffectiveMode()` always returns `"pooled"`
-(`backend/internal/config/config.go:335-336`); `API_KEYS` gates pool access
+(`backend/internal/config/config.go`); `API_KEYS` gates pool access
 (401 otherwise). There are no bridge/hybrid/relay paths
-(`backend/internal/config/config_pooled_test.go:8-9`).
+(pinned by `TestPooledDefault` in `config_pooled_test.go`).
 
 ## Backend (`backend/`)
 
-Boot: `cmd/freebuff-proxy/main.go` → `internal/cli/cli_serve.go:44-70`
-(config load + DB overlay → store open → registry + pool wiring → HTTP serve).
+Boot: `cmd/freebuff-proxy/main.go` → `cli.Serve` (`internal/cli/cli_serve.go`:
+config load + DB overlay → store open → registry + pool wiring → HTTP serve).
 Codegen tools: `cmd/openapi-emit` (dashboard `openapi.json`),
 `cmd/wiregen` (catalog/wirecodes/notices/toolmap emission).
 
 Request layers, top-down: `server` → `pool` → `session`+`runs` → `upstream`
 → `convert`. Dependency layering is enforced by
-`backend/internal/archtest/arch_test.go:1-90`.
+`TestBackendDependencyMatrix` in `backend/internal/archtest/arch_test.go`.
 
 | Package | Purpose — key files, owned state |
 |---|---|
-| `config` | Load/validate; `config.go` struct, `config_keys.go` defaults (`SESSION_CALL_TIMEOUT "30s"`), `config_load.go` dotenv→static→live→SSE→store chain, `keycatalog.go` dashboard catalog |
-| `server` | HTTP surface: `server_init.go`, `server_routes.go:190-305`; chat entry `openai.go:17-98`; acquire→relay core `engine.go:68-151,152-248`; single-attempt path `engine_attempt.go:65-103`; Anthropic layer `anthropic*.go`; dashboard JSON `admin*.go`, `dashboard_pages_test.go` |
-| `pool` | Multi-token front door: `pool.go:48-80` Lease, `:652` Acquire, `:976-1002` AddToken; routing `acquire_route.go` (smart scan/walk/park vs legacy loop); liveness cadence `pool_lifecycle.go:26-47` (30s±20%); quarantine/cooldown on terminal states |
-| `session` | Per-token lifecycle: `session_manager.go:142-149`, `session_admission.go` (incl. `model_unavailable` fallback `:659`, window cache `model_unavailable.go`), `session_poll.go:42-155` (purchase arms `:118`), `sessions_persist` DB rows |
-| `runs` | Per-agent run lifecycle: `runs.go:1-43` (lazy START, 6h rotation, FINISH drain) |
-| `upstream` | Single-token wire client. `client.go` (transport/TLS/redirect/egress), `client_chat.go` (request build, retry), `chat.go` (envelope `injectEnvelope :444-563`), `session.go` (admission/poll/DELETE, header consts `:18-61`, streak logic; `session_streak_test.go` is test-only — no standalone `streak` file), `session_parse.go`, `classify.go` + `errors.go` (typed errors), `wirecodes_gen.go` (marker vocab), `notices_gen.go`, `ads.go` + `ads_chat.go`, `auth_login.go` + `auth_github.go`, `login/fingerprint.go`, `tokenhealth.go`, `ratelimit.go`, `availability*.go`, `consistency.go`, `dump.go` |
-| `convert` | Pure OpenAI normalization (`convert.go`, `convert_request.go:159-168`), tool-name translation (`toolmap_request.go`, `foreign_signals.go`, rules in `docs/decisions/tool-name-translation.md`), OMP floor-only wire (`tools_floor.go`, hooked at `convert_request.go:182-187`) + response arg reshape (`tools_reshape.go`) |
-| `registry` | Model→agent mapping (`registry.go:106-127`), upstream TS refresh |
-| `modelcat` | Generated picker mirror: `catalog_gen.go:12-61` (`ModelInfo{Served,Tiers,Premium,PlanRequired}`) |
-| `wirefacts` | Pinned upstream snapshots (`testdata/wire/`), codegen contract (`wirefacts_gen.go`: UpstreamSHA, VendorVersion, LlmProvidersVersion, BunVersion) |
-| `store` | Single SQLite file (modernc, goose `migrations/00001..00005`, schema v5): history + settings overlay + persist; `store.go:1-46` |
+| `config` | Load/validate; `config.go` struct, `keycatalog.go` dashboard catalog + defaults (`SESSION_CALL_TIMEOUT` default `"30s"`), `config_load.go` dotenv→static→live→SSE→store chain (`US_CONSISTENCY` preset in `consistency.go`: `EffectiveSessionTimezone`, `USConsistencyZone`) |
+| `server` | HTTP surface: `server_init.go` (`New`, `SetEgressTracker`), `Handler` in `server_routes.go`; chat entry `openai.go`; acquire→relay core `engine.go` (single-attempt path `engine_attempt.go`); Anthropic layer `anthropic*.go`; dashboard JSON `admin*.go` |
+| `pool` | Multi-token front door: `Acquire` (`acquire_route.go`), `AddToken` (`pool.go`); lease lifecycle split out in `lifecycle.go` (`LeaseRelease`, `LeaseAbandon`); routing `acquire_route.go` (smart scan/walk/park vs legacy loop); liveness cadence `pool_lifecycle.go` (`Start`, `maintainLoop`, `sessionPollTick`) with 30s±20% smart-probe cadence; quarantine/cooldown on terminal states |
+| `session` | Per-token lifecycle: `NewManager` / `EnsureSessionForModel` (`session_manager.go`), admission (`session_admission.go`, incl. `model_unavailable` fallback + window cache `model_unavailable.go`), poll (`session_poll.go`, purchase arms), `sessions_persist` DB rows |
+| `runs` | Per-agent run lifecycle: `NewRunManager` / `NewRunManagerOpts` (`runs.go`: lazy START, retired 6h rotation, FINISH drain) |
+| `upstream` | Single-token wire client. `client.go` (transport/TLS/redirect/egress; admission POSTs never transport-retried: `isSessionAdmissionRequest`), `client_chat.go` (request build, `ChatCompletions`), `chat.go` (envelope `injectEnvelope`), `session.go` (admission/poll/DELETE, header consts, streak logic), `session_parse.go`, `classify.go` (`classifyError`, `parseCountryBlock`) + `errors.go` (typed errors), `wirecodes_gen.go` (marker vocab), `notices_gen.go`, `ads.go` + `ads_chat.go`, `auth_login.go` + `auth_github.go`, `login/fingerprint.go`, `tokenhealth.go` (`TokenHealth`, `NoteAdmissionTerminal`), `ratelimit.go`, `availability*.go`, `consistency.go` (ads-device side of `US_CONSISTENCY`), `dump.go`, `catalog.go` |
+| `convert` | Pure OpenAI normalization (`convert.go`, `convert_request.go`), tool-name translation (`NewToolMapper` / `ToolMapper.ToUpstream` in `toolmap_request.go`, rules in `docs/decisions/tool-name-translation.md`), OMP floor-only wire (`floorOnlyOMP` in `tools_floor.go`, wired through the convert pipeline `ir_pipeline.go`) + response arg reshape (`tools_reshape.go`) |
+| `clicreds` | CLI credential discovery: `DiscoverToken`, `ConfigDir` (`clicreds.go`; `~/.config/manicode/credentials.json`) — see `docs/UPSTREAM-CLI.md` §15 |
+| `egress` | Locality rule + probe: `SessionTimezone`, `BoringZone`, `ValidZone`, `CountryTimezone` (`locality.go`); `NewTracker` (`tracker.go`); `Probe`, `NewCache` (`probe.go`) |
+| `telemetry` | Logging + secret hygiene: `NewLogger`, `RedactSecrets`, `RedactHeaders` (`telemetry.go`) |
+| `tokenhealth` | Admission-visibility probes: `CheckTokenHealth`, `TokenHealth`, `ClassifyEmailDomain`, `MaskEmail` (`tokenhealth.go`; admission feedback lands here via `Client.NoteAdmissionTerminal` in `upstream/tokenhealth.go`) |
+| `stealth` | TLS egress fingerprints: `Dialer` (`tls.go`); `DefaultProfile`, `Lookup` (`profiles.go`); `SanitizeHeaders` (`headers.go`) |
+| `ratelimit` | Client-side per-IP limiting: `New`, `Limiter.Allow` (`limiter.go`) |
+| `reasoningcache` | Reasoning LRU/TTL: `New`, `CanonicalToolKey` (`cache.go`) |
+| `notify` | Webhook sender: `New`, `Sender`, `Event`, `RedactURL` (`notify.go`) |
+| `logring` | Bounded in-memory log ring: `NewHandler`, `Ring` (`logring.go`) |
+| `phasetiming` | Per-request phase timers: `New`, `WithContext`, `FromContext`, `Phases.Since` (`phasetiming.go`) |
+| `updatecheck` | Release-version checks: `New`, `UpdateAvailable`, `CompareVersions` (`updatecheck.go`) |
+| `archtest` | Layering enforcement: `TestBackendDependencyMatrix` (`arch_test.go`) |
+| `registry` | Model→agent mapping (`New` in `registry.go`), upstream TS refresh |
+| `modelcat` | Generated picker mirror: `ModelInfo` (`catalog_gen.go`: `Served`, `Tiers`, `Premium`, `PlanRequired`) |
+| `wirefacts` | Pinned upstream snapshots (`testdata/wire/`), codegen contract (`wirefacts_gen.go`: `UpstreamSHA`, `VendorVersion`, `LlmProvidersVersion`, `BunVersion`, `WireFiles`, `RegistryPins`) |
+| `store` | Single SQLite file (modernc, goose `migrations/00001..00005`, schema v5): history + settings overlay + persist; `Open`, `DBPathFromEnv` (`store.go`) |
 | `dashboard` | View models over pool/registry/upstream (`dashboard_cards.go`), `data/openapi.json`, committed bundle `dist/` (CI freshness-diffed) |
-| `cli` | Serve/boot wiring (`cli_serve.go`) |
+| `cli` | Serve/boot wiring (`Serve` in `cli_serve.go`) + subcommands: `doctor/`, `port/`, `refreshtoken/`, `service/`, `setup/`, `update/`, `validate/` |
 
 ### Chat path, end to end
 
-`POST /v1/chat/completions` (`server/openai.go`) → sanitize → `chatCore` →
-`engine.go` acquire→relay (API_KEYS 401 gate; `ErrRunInvalid`
-rotate-and-retry-once; release/abandon) → `pool` Lease/Acquire/Chat →
-`session` EnsureSessionForModel (admission, single-flight, persist) →
-`runs` lazy START → `upstream` ChatCompletions + envelope →
-`convert` relay back. Typed sentinels (`upstream/errors.go`,
-`classify.go:225-228`): `ErrSessionInvalid`, `ErrRunInvalid`,
+`POST /v1/chat/completions` (`server/openai.go`, served via `Server.Handler`)
+→ sanitize → chat core → acquire→relay (`server/engine.go`: API_KEYS 401
+gate; `ErrRunInvalid` rotate-and-retry-once; `Pool.LeaseRelease` /
+`Pool.LeaseAbandon` in `pool/lifecycle.go`) → `pool` (`Acquire` in
+`acquire_route.go`, `Chat` in `pool.go`) → `session`
+(`Manager.EnsureSessionForModel`: admission, single-flight, persist) →
+`runs` (lazy START via `NewRunManager`) → `upstream` (`Client.ChatCompletions`
++ envelope `injectEnvelope`) → `convert` relay back (`SanitizeChunkMapped`).
+Typed sentinels (`upstream/errors.go`, matrix `classifyError` in
+`classify.go`): `ErrSessionInvalid`, `ErrRunInvalid`,
 `ErrAuthRejected`, `ErrWaitingRoom`.
 
 ## Frontend (`frontend/`)

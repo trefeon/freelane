@@ -89,7 +89,7 @@ client-credential gate, not a routing mode:
 |---|---|
 | `AUTH_TOKENS` set, `API_KEYS` set | Pool serving; clients must send a listed key (`Authorization: Bearer` or `x-api-key`), else `401` |
 | `AUTH_TOKENS` set, `API_KEYS` empty | Pool serving; no client auth |
-| `AUTH_TOKENS` empty | Gateway serves errors — configure pool tokens (or CLI-credential auto-discovery via env-only `AUTO_DISCOVER_TOKEN`) |
+| `AUTH_TOKENS` empty | Errors only when CLI auto-discovery finds nothing: default `AUTO_DISCOVER_TOKEN=true` (`Config.AutoDiscoverToken` in `backend/internal/config/config.go`, catalog default `true` in `backend/internal/config/keycatalog.go`, resolved env-only in `backend/internal/config/config_load.go`) fills the pool from the official CLI login files — errors mean discovery found no credentials, or was suppressed via explicit-empty `AUTH_TOKENS=` / `AUTO_DISCOVER_TOKEN=false` |
 
 Decision record: `docs/decisions/pool-only-removal.md`.
 
@@ -123,11 +123,15 @@ Anthropic does not; `model` is any served model id (allowlist via
   restored on every response path. Parameters pass through after structural
   normalization — only names are rewritten.
 - OMP / pi-family: **floor-only replacement** — tool defs become exactly the
-  16 canonical CLI definitions plus the `end_turn` pin (`floorOnlyOMP`,
-  `backend/internal/convert/tools_floor.go`); response args are reshaped to
-  OMP shape (`tools_reshape.go`). Zero foreign riders reach the wire — the
-  upstream gate keys on tool *definitions* (live bisect 2026-09-30).
-- Missing `end_turn` sentinel is appended, never duplicated; `decide` is
+  16 canonical CLI definitions plus the `end_turn` + `decide` pins (18 tools on
+  the wire: `floorOnlyOMP` in `backend/internal/convert/tools_floor.go`,
+  `injectEndTurnTool` in `backend/internal/convert/schemacache_endturn.go`,
+  pinned by `TestIRFloorGoldenShape` in
+  `backend/internal/convert/ir_wireproof_test.go`: 16 floor + `end_turn` +
+  `decide`); response args are reshaped to OMP shape (`tools_reshape.go`).
+  Zero foreign riders reach the wire — the upstream gate keys on tool
+  *definitions* (live bisect 2026-09-30).
+- Missing `end_turn` / `decide` pins are appended, never duplicated; `decide` is
   stripped before egress (`backend/internal/upstream/clitools.go`).
 - `POST /v1/embeddings` answers `400 unsupported_endpoint` by design — this
   proxy serves chat completions only. **gemini-cli is not usable** via its
@@ -178,22 +182,22 @@ field changes it, and VPN/proxy/Tor/hosting/relay egress reads as
 ## Configuration
 
 `.env.example` documents the safe defaults; `.env.full-example` is the
-complete reference (every key); `.env.minimal` is the 7-key starter. The
+complete reference (every key); `.env.minimal` is the 6-key starter. The
 dashboard settings form schema is `GET /admin/api/config/meta`
 (`backend/internal/config/keycatalog.go`). Precedence, low to high:
 built-in defaults < JSON `-config` < `.env` < DB overlay < process env.
 
 | Area | Key knobs (defaults) |
 |---|---|
-| Pool | `AUTH_TOKENS` (empty serves errors), `API_KEYS` (empty = no client auth), `PIN_MODEL`, `MODELS_ALLOW` |
+| Pool | `AUTH_TOKENS` (empty serves errors only when CLI auto-discovery finds nothing), `API_KEYS` (empty = no client auth), `PIN_MODEL`, `MODELS_ALLOW` |
 | Safety | `SAFE_MODE=true` (anti-ban preset: 30m idle rotation, 200ms `REQUEST_JITTER`), `COST_MODE=free`, `TRANSIENT_RETRIES` (transport failures only — never 429/403/401), `ACTING_USER_ID` (leave empty; any foreign id is impersonation) |
 | Sessions | `SESSION_PERSIST=true` (restart resumes, `SESSION_STATE_FILE`, 0600, token never written), `SESSION_TIMEZONE` (auto), `US_CONSISTENCY=false`, `UPSTREAM_EGRESS_PROXY` (restart-only), `SESSION_PARK_ENABLED=true` (≤15m cooldowns park, fatal refusals stay terminal) |
 | Cost/queue | `SLOTS_PER_ACCOUNT=3`, `QUEUE_WAIT=30s`, `QUEUE_DEPTH=16`, `MAX_SPILL_ACCOUNTS=0`, `MATURITY_ENABLED=true` (nightly streak touch), `SMART_PROBE_ENABLED=true` (+ `SMART_PROBE_BACKOFF_MAX=30m`) |
 | Cooldowns | `COOLDOWN_*_MS` family (auth 30m, country-block 15m, ceiling 7d, `COOLDOWN_IP_MAX_READMITS=3` re-admits/Pacific day ±20% jitter) |
 | Access | `LISTEN_ADDR=127.0.0.1:3457`, `ADMIN_TOKEN=123456`, `DASHBOARD_ENABLED=true`, `RATE_LIMIT_PER_IP=0`, `HTTP_READ_TIMEOUT=60s` (restart-only) |
-| Observability | `LOG_LEVEL=info`, `LOG_FORMAT=text`, `LOG_ACCESS=true`, `DEBUG_DUMP=false` (redact-and-dump to `./dump/`, debugging only) |
+| Observability | `LOG_LEVEL=debug` (built-in default in `backend/internal/config/keycatalog.go`; `.env.example` ships `info`), `LOG_FORMAT=text`, `LOG_ACCESS=true`, `DEBUG_DUMP=false` (redact-and-dump to `./dump/`, debugging only) |
 | Upstream | `UPSTREAM_BASE_URL=https://www.codebuff.com`, `REGISTRY_REFRESH`, `HTTP2_UPSTREAM` (false = force HTTP/1.1 escape hatch) |
-| Translation | `COMPRESS_PROMPT=false`, `CACHE_CONTROL_INJECTION=true`, `REASONING_IN_CONTENT=false` (all **env-only**: inert as `.env` lines in native installs — export them; compose `env_file` exports them) |
+| Translation | `COMPRESS_PROMPT=false`, `CACHE_CONTROL_INJECTION=true`, `REASONING_IN_CONTENT=""` (built-in default empty = off in `backend/internal/config/keycatalog.go`; all **env-only**: inert as `.env` lines in native installs — export them; compose `env_file` exports them) |
 
 First boot imports the effective config into the dashboard DB (`DB_PATH`,
 SQLite, mode `0600`) as `config:` overlay rows plus a

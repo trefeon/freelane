@@ -17,6 +17,7 @@ tests/free-tier/
 ├── 04_agentic_tool_loop.py            # 2-step agentic cycle (tool_calls -> execution -> final synthesis)
 ├── 05_harness_tools_normalizer.py     # OMP/foreign tool translation (bash -> run_terminal_command) & restoration
 ├── 06_model_concurrency_lifecycle.py  # 1-hour purchase seat, slotLimit=1 409 gate, 0-cost seat resumption & DELETE
+├── test_all_user_flows.py             # 8-flow end-to-end user-flow simulation (auth → chat → tools → 409 → resumption → DELETE)
 └── run_all.py                         # Master test runner with formatted reporting table
 ```
 

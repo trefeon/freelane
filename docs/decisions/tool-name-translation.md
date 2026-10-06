@@ -103,9 +103,12 @@ to the EXACT client name (case preserved) through `RestoreName` and both
 
 Status: accepted · 2026-09-30 · amends (does not rewrite) the above; live
 image `rel` (post-`82d896bb`; PRs #34/#35/#36 floor+restore, #38/#39
-fallback routes + OMP-vocabulary reshape). Pins: vendor `0.0.204` /
-UpstreamSHA `775383b3` (`scripts/vendor-version.txt`,
-`backend/internal/wirefacts/wirefacts_gen.go:7`).
+fallback routes + OMP-vocabulary reshape). Pins (re-pinned 2026-10-06 at head
+`abc2a409`): vendor `0.2.12` / UpstreamSHA
+`8d42f6d5257bb323282c7975f3203a382be1bcea` (symbol `VendorVersion`/`UpstreamSHA`
+in `backend/internal/wirefacts/wirefacts_gen.go`, agreeing with
+`scripts/vendor-version.txt` and `testdata/wire/snapshots.json`; at write time
+the pins were `0.0.204` / `775383b3`).
 
 1. **The tools-keyed foreign gate is a historical mirror.** The "Why this
    exists" paragraph above cites `foreign_toolset`, `foreign_tool_names`
@@ -165,15 +168,16 @@ relays). Zero new wire names: every route lands on the 16 floor names.
    separately; fragment-split args covered). Extra entries copy their parent
    and take suffixed ids (`<id>-fanout-<k>`) so each dispatched call keeps a
    unique identity for result echo.
-2. **OMP `find` routes to `glob`.** The repo fixture (`find {pattern}`,
-   required) and the live prompt (`query`+`grep_keywords` vocabulary) are
+2. **OMP `find` routes to `glob`.** The repo fixture and the live prompt are
    both file-pattern search, which is what CLI `glob {pattern, ...}` is — so
    `find` maps to the official floor name `glob` on the request leg and
    restores shape-aware on the response leg: a wire glob claimed by `find`
-   reshapes to OMP `find {pattern}` (source: first present of
-   `pattern`/`query`), a native glob keeps OMP `glob {path}`, and an
-   already-OMP-shaped emission (`find {pattern}`, native `glob {path}`)
-   passes through untouched. A verbatim `find` def never rides (gate risk).
+   reshapes to the live OMP 18.5.0 strict `find {query, grep_keywords}` shape
+   (`fanoutGlobArgs` + the find rule in `tools_reshape.go`; supersedes the old
+   `find {pattern}` note below via #91 — see the `clientToOfficial` OMP-find
+   comment in `toolmap_request.go`), a native glob keeps OMP `glob {path}`,
+   and an already-OMP-shaped emission passes through untouched. A verbatim
+   `find` def never rides (gate risk).
 3. **Kept drops (documented, not silent).** Whole tools with no CLI
    equivalent never reach the wire — `eval`, `task`, `wait`, `learn`,
    `manage_skill`, `new_context`, `context_notes` (`floorOnlyOMP` cut; the
@@ -184,14 +188,8 @@ relays). Zero new wire names: every route lands on the 16 floor names.
    drops per rule: `bash` background extras + intent-`i`; `write`
    `instructions`; `grep` `flags`/`maxResults` (+`cwd`→`path` kept); `web_search`
    `depth`; `read` per-item `offset`/`limit`; `edit` `allowMultiple`;
-   `glob` `cwd`/`max_results`; ex-`find` `cwd`/`max_results`/`grep_keywords`.
-4. **Deferred: streaming Anthropic/Responses fan-out.** Those translators
-   relay argument fragments live as delta events before the whole is known,
-   so a multi-path turn cannot expand mid-stream without a withhold-buffer
-   redesign of both state machines (unlike the chat relay, which withholds
-   and injects at the terminal chunk). OMP speaks the OpenAI chat surface,
-   where both legs fan out; the non-streaming Anthropic/Responses relays fan
-   out via the shared helper. Deferral noted at both streaming call sites.
+   `glob` `cwd`/`max_results`; ex-`find` `cwd`/`max_results` (with `grep_keywords` defaulting to the query per #91 — no longer a drop).
+4. **LANDED (2026-10-06): streaming Anthropic/Responses fan-out — the former §4 deferral in this amendment is closed by #85.** The two delta translators no longer relay argument fragments live: they accumulate silently per `ToolMapper.WithholdStreamArgs` and finalize via `ToolMapper.FinalizeStreamedCall` (`convert/client_stream_parity.go`, wired through `server/stream_parity.go`), so a multi-path turn expands at finalize on all three surfaces. OMP speaks the OpenAI chat surface, where both legs fan out; the non-streaming Anthropic/Responses relays fan out via the shared helper. Historical note (kept for the record): those translators used to relay delta events live with no withhold architecture, which is why the deferral existed.
 
 ## Amendment 2026-09-30 — text fallback for unroutable floor calls
 
@@ -231,9 +229,9 @@ non-streaming relays.
    `server/floor_omp_surface_test.go`.
 4. **Scope.** Gated on floor-only: every other client keeps byte-identical
    behavior (non-floor `ApplyTextFallbacks`/`HasTextFallback` are inert).
-   Streaming Anthropic/Responses have no withhold architecture (deferred with
-   their fan-out, §4 above); OMP speaks the chat surface, where both legs
-   apply the fallback.
+   Streaming Anthropic/Responses apply the fallback through the landed #85
+   withhold→finalize path (`server/stream_parity.go`); OMP speaks the chat
+   surface, where both legs apply the fallback.
 
 ## Amendment 2026-10-01 — pi is its own family; delegation is client-side
 

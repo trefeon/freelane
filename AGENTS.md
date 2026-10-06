@@ -14,26 +14,27 @@ Machine-readable rules for agents working in this repo. Human overview lives in
 - Svelte 5 dashboard (`frontend/`, `freebuff-proxy-dashboard`) embedded via
   `go:embed` (`backend/internal/dashboard/assets_embed.go`) and served at `/admin`.
   Health probe: `GET /healthz` → 200.
-- Pooled-only (`backend/internal/config/config.go:EffectiveMode` always
-  returns `"pooled"`): `AUTH_TOKENS` holds the upstream pool token(s);
-  `API_KEYS` is an optional client-credential gate (401 otherwise). Empty
-  `AUTH_TOKENS` serves errors — there are no bridge/hybrid/relay paths
-  (see `docs/decisions/pool-only-removal.md`).
+- Mode: pool-only. `Config.EffectiveMode` (`backend/internal/config/config.go`,
+  @abc2a409) always returns `"pooled"` — no bridge/hybrid modes exist.
+  `AUTH_TOKENS` holds the pool token(s) serving every client; `API_KEYS` is an
+  optional client-credential gate, not a routing mode (see README "Modes" and
+  the decision record `docs/decisions/pool-only-removal.md`).
 - Upstream credits meter (wire fields: `freebucks*`): the wire `prices` map is
   the sole cost source; charge-once at session start; 1h sessions; `DELETE`
   refund. The daily refill follows the reset the session payload advertises
   (`resetTimeZone`/`resetAt` — the account's own local midnight; Pacific
   midnight only on servers that omit the zone), while the proxy's own counters
   bucket on the Pacific day (`pool/spend.go:bucketStart`).
-  `deepseek/deepseek-v4-flash` bills 15 Freebucks/hour with a server-sent
-  off-peak offer (vendor fixture: 10 in the 22:00-06:00 UTC window,
-  `common/src/util/__tests__/freebuff-off-peak-price.test.ts:4-9`), and its
-  peak PRICE card still doubles even though the peak-serving pause was
-  removed (`common/src/constants/freebuff-models.ts:1406-1409` — the vendor
-  comment is explicit that only the pause went away). Daily allowances differ
-  per country group (`common/src/constants/freebuff-countries.ts:19-62`; the
-  amounts themselves are server-side). The wire `prices`/`offPeak` maps —
-  never this note — are the source of truth.
+  Per-model cost and any off-peak offer are server-sent per session on
+  `FreebucksInfo.Prices` / `FreebucksInfo.OffPeak`
+  (`backend/internal/upstream/session_types_freebucks.go`, @abc2a409:
+  `FreebuffOffPeakPrice` carries one model id's daily `[StartHourUtc,
+  EndHourUtc)` window with `Price` against `RegularPrice`; `Prices` is what
+  admission charges, and an admitted charge never changes). No per-model
+  figure is pinned here — the wire maps, never this note, are the source of
+  truth. Peak-hour doubling, when the server declares it, arrives as a 429 the
+  classifier reads under `WireCodePeakHours`
+  (`backend/internal/upstream/classify.go`, @abc2a409).
 
 ## 2. Topology
 

@@ -26,8 +26,9 @@ and §3 (accepted gaps and why).
    (`common/src/constants/freebuff-signup-block.ts`, `env-schema.ts`) —
    fresh/shallow accounts (no established GitHub) get suspended. The
    `account_banned` hint says it outright: use established GitHub logins.
-6. **Country/tier.** US + 13 + 10 allowlist, VPN → limited, hard-gated
-   server-side by IP (`common/src/constants/freebuff-countries.ts`).
+6. **Country/tier.** Allowlist enforced server-side by IP — proxy side, the
+   verdict lands in `parseCountryBlock` / `countryBlockFromBody`
+   (`backend/internal/upstream/classify.go`): VPN → limited, hard gate.
 
 ## 2. How genuine clients behave (the model to follow)
 
@@ -37,8 +38,11 @@ and §3 (accepted gaps and why).
   models at one active session per user (`slotLimit: 1`,
   `freebuff-desktop-sessions.ts`).
 - **Admission is rare.** Startup GET-probes first; POST only on
-  join/rejoin/takeover/model-change (`:591-595,686-700`). POST retries only
-  408/429/503 — never blind-retry (a POST may already have committed).
+  join/rejoin/takeover/model-change. Admission POSTs are NEVER
+  transport-retried — neither by the CLI (a POST network failure leaves
+  disposition unknown) nor by the proxy (`isSessionAdmissionRequest` in
+  `backend/internal/upstream/client.go` exempts admission — like agent-runs
+  START/FINISH — from the transient-retry loop).
 - **Spend is paced.** Slots pace bursts; per-turn spend ceilings kill runaway
   turns (`turn_spend_limit` terminal for the turn, session survives).
 - **Render-gated legs fire only on render.** Clicks, first-party acks,

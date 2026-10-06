@@ -19,3 +19,5 @@ eligibility conditions, the constants and knobs with their defaults, the files
 it touches, and how it is verified. Citations are `path:line` into this repo (or
 the gitignored vendor clone, named as such) — a decision record that cannot be
 checked against the code is a bug in the record.
+
+Citation policy (2026-10-06 rewrite): cite code SYMBOLS plus the HEAD SHA they were read at (e.g. `Config.EffectiveMode` in `backend/internal/config/config.go` @abc2a409), never bare `path:line` numbers, which rot on every edit. Claims about the gitignored vendor clone (e.g. `freebuff-*.ts`, npm/CLI internals) carry the clone SHA + fetch date or are labeled ASSUMED; live-meter figures (per-model prices, allowances, off-peak windows) are never pinned as fact — the wire maps (`FreebucksInfo.Prices` / `FreebucksInfo.OffPeak`) are the source of truth.
