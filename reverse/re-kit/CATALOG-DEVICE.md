@@ -1,4 +1,4 @@
-# Catalog + device plane (CLI 0.2.12+; clone SOURCE-PRESENT)
+# Catalog + device plane (CLI 0.2.12+; plane SOURCE-PRESENT, 0.2.19 extras BINARY-AHEAD)
 
 > Pin-verbatim: procedures + paths only. Clone read at `107d74b5a`
 > (tip; pinned `8d42f6d52` is an ancestor — plane present in both).
@@ -67,8 +67,10 @@
   `x-freebuff-client`/device-key x5/`freebuff-device-v1`/Ed25519).
 - 0.2.19: plane unchanged; `-first-tab-discount` (1->0), `account?tab`
   x2 (adds `?tab=country` region string), +`freebuff_desktop`
-  agent-category mapping, +`version-conflict` error classifier
-  (telemetry bucket + version-solving regex).
+  agent-category mapping, +full ~20-bucket error taxonomy + regex table
+  (THL list + [name,regex] pairs — NOT one classifier; absent 0.2.12),
+  +localhost stale-lock reaper (lockfile + kill(pid,0) +
+  127.0.0.1:49152+pid%16384 bind + unlink; sole new `net` import edge).
 
 ## 7. Clone verdict: SOURCE-PRESENT (binary matches source here)
 
@@ -80,9 +82,11 @@
 - `cli/src/state/freebuff-catalog-store.ts`,
   `utils/freebuff-session-api.ts:204` (409-stale retry),
   `common/src/constants/freebuff-client-descriptor.ts:12`,
-  `common/src/constants/freebuff-desktop-sessions.ts:90`
-  (`x-freebuff-client`). No BINARY-AHEAD: every bundle surface has
-  a named source file.
+  `x-freebuff-client`). BINARY-AHEAD (rea deep pass, clone @107d74b5a):
+  20-bucket taxonomy, subscription-tab URL, and lock-reaper port-bind are
+  absent from source (reaper half-present: instance-owner pid logic only);
+  `?tab=country` present (freebuff-model-availability.ts); desktop surface
+  SOURCE-PRESENT (gravitySurface, FREEBUFF_DESKTOP_THREAD_AGENT_ID).
 
 ## 8. Gateway parity (0.2.19 bundle vs `backend/internal/`)
 
@@ -93,6 +97,20 @@
 | `freebuff_catalog_stale` classifier | MIRRORED | `classify.go` + `errors.go` |
 | `x-freebuff-env` + `x-freebuff-client: cli` | MIRRORED | `client_env.go` + `session.go` + `ads.go` |
 | `freebuff_client_env` + `freebuff_input_profile` in chat metadata | GAP (minor: never minted; extras pass through) | `upstream/chat.go` injectEnvelope |
-| `freebuff_desktop` agent-category | MIRRORED | `registry/testdata/upstream/free-agents.ts` |
-| version-conflict classifier | CLI-LOCAL (telemetry-only) | n/a |
-| account-tab strings / first-tab-discount removal | CLI-LOCAL (picker URL) | n/a |
+| `freebuff_desktop` agent-category | CLI-LOCAL (backend has zero hits; agent IDs testdata-mirrored only) | `registry/testdata/upstream/free-agents.ts` (IDs only) |
+| 20-bucket error taxonomy + regex table | CLI-LOCAL (no bucket codes in gateway) | n/a |
+| stale-lock reaper (`net` lock-socket) | CLI-LOCAL (loopback only) | n/a |
+| account-tab strings / first-tab-discount removal | CLI-LOCAL (picker URL; 409 handling fully retained) | n/a |
+
+## 9. rea deep pass (method + graph verdict)
+
+- Full-bundle `analyze-javascript-application` on the 5.8MB minified
+  bundle fails (`unreadable_output`); workaround = AST-complete statement
+  chunks (`node --check` clean) graph fully. Bundle lines are NOT statement
+  boundaries (newline mid-template-literal proven) — statement-carve, not
+  line-slice. String/route seeds never match (fetch hides behind wrapper);
+  no rea call chains — chains above are static, byte-pinned.
+- Graph compare 0.2.12-vs-0.2.19 (wire plane): same module set (6+/6- are
+  re-hashed availability identities), 5 semantic-key content changes,
+  entrypoint unchanged — NO new/removed modules, routes, or renamed IPC
+  beyond the string pass. Evidence: `C:/tmp/fb-re-rea/cli/`.

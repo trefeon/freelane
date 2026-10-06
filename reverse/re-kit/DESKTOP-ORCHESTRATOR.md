@@ -104,5 +104,33 @@ render-delay) + `Freebuff-Desktop/<ver>` UA — not part of the 14.
    14-header const block; any 15th header = note update.
 3. Pins: app `package.json` version, `Chrome/*` UA string, electron-updater
    channel, `scripts/fetch-bun.ts` Bun rev, `FREEBUFF_DESKTOP_*_AGENT_ID`s.
-4. Update feed: updater base verified as `.../api/desktop/download`; exact
-   per-platform path unconfirmed — confirm win-x64 feed path still served.
+4. Update feed: `freebuff.com/api/desktop/download/{windows,windows-baseline,\
+   windows-arm64,mac-arm64,mac-intel,linux,linux-arm64}` (rea, shell
+   updater.cjs) — drift-watch CLOSED.
+
+## 7. rea deep pass (beyond §§1-6; all NO gateway change)
+
+- Shell lifetime token fans out over a Worker thread to socket IPC
+  endpoints (update busy/pause/resume, mcp tokens, /healthz, /mint,
+  /secret) — 587 nodes / 910 edges / 22 terminal paths (rea HIT;
+  endpoint list partly test-polluted by shipped `.test.ts`).
+- Concurrency table: free{slot-bound:1, multi-tab:3} /
+  subscriber{3,8}, limited-tier multi-tab:0, per-model slot-bound list
+  (SHARED source, DESKTOP-enforced client-side; gateway passes through).
+- Heartbeat GET omits timezone; admission POST always sends it; GET sends
+  first-tab `0` (DESKTOP-ONLY nuance, already mirrored).
+- Refund leg `GET ?refundClaim=` + SessionEndRecovery + preflight
+  user-info check (SOURCE-PRESENT desktop services; CLI has none;
+  DESKTOP-ONLY — gateway refund is DELETE-receipt based).
+- Extended error taxonomy: first_tab_discount_changed, consent_required
+  wallet-spend confirm, purchase_capacity slotLimit/concurrency,
+  superseded refund-vs-takeover split (SHARED — gateway maps already).
+- `request_elevation` (user-approved, no sudo wrapper) + elevation-hook
+  sudo/doas/pkexec detector + `windows-command.exe` owner-model exec
+  (DESKTOP-ONLY loopback-local).
+- `x-freebuff-compact-session`: CLI=1, desktop=0 — CLI-ONLY poll leg.
+  Consent wording micro-drift desktop-vs-CLI is cosmetic, upstream-owned.
+- rea limits hit: asar `analyze` FAILs (serializer cap — pruned shell dir
+  graphs OK); orchestrator.js outside shell-graph scope (5/7 seeds
+  static-only); no Hopper/Ghidra; evidence secret-scan clean.
+  Evidence: `C:/tmp/fb-re-rea/desktop/`.
