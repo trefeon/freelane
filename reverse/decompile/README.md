@@ -8,7 +8,7 @@ When the clone (TypeScript sources) and the wire disagree, the binary wins:
 
 - Carve in the lab, publish shapes. Binaries, dumps and decompiler project
   files never enter the repo (no rule allowlists them — keep it that way).
-- Recovered structs land as tracked notes in `devdocs/re-kit/` or as
+- Recovered structs land as tracked notes in `reverse/re-kit/` or as
   pinned testdata (`backend/internal/registry/testdata/upstream/`,
   `backend/internal/wirefacts/testdata/wire/`), never as pasted binary blobs.
 - Every recovered claim cites binary version + capture date + clone SHA so

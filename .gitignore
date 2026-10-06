@@ -68,29 +68,29 @@ Desktop.ini
 # ── SDD scratch ──
 .superpowers/
 
-# ── devtools: private-repo backup allowlist (vetted 2026-10-06: gitleaks hits
-# are exactly the 3 mitm private keys, trufflehog 0 verified, all 118 Bearer
-# occurrences [redacted], tokens env-only). Stays OUT: *.pem/*.key (global
-# rules keep keys out regardless), nothing else excluded.
-devtools/*
-!devtools/README.md
-!devtools/chain-20260929.log
-!devtools/chain-repro.py
-!devtools/fb-smoke.json
-!devtools/fb-smoke2.json
-!devtools/fb-smoke3.json
-!devtools/ffsmoke/
-!devtools/probe/
-!devtools/probe729.py
-!devtools/mitm/
-devtools/mitm/*
-!devtools/mitm/mitm.py
-!devtools/mitm/summarize.py
-!devtools/mitm/hosts-toggle.ps1
-!devtools/mitm/leaf.ext
-!devtools/mitm/flows-prev.log
-!devtools/mitm/flows.log
-# NOTE: parent uses devtools/* (not devtools/) so the exceptions can match;
+# ── reverse/rig: lab rig backup allowlist (moved from devtools/ 2026-10-06;
+# vetted: gitleaks hits are exactly the 3 mitm private keys, trufflehog 0
+# verified, all Bearers [redacted], tokens env-only). Stays OUT: *.pem/*.key
+# (global rules keep keys out regardless), nothing else excluded.
+reverse/rig/*
+!reverse/rig/README.md
+!reverse/rig/chain-20260929.log
+!reverse/rig/chain-repro.py
+!reverse/rig/fb-smoke.json
+!reverse/rig/fb-smoke2.json
+!reverse/rig/fb-smoke3.json
+!reverse/rig/ffsmoke/
+!reverse/rig/probe/
+!reverse/rig/probe729.py
+!reverse/rig/mitm/
+reverse/rig/mitm/*
+!reverse/rig/mitm/mitm.py
+!reverse/rig/mitm/summarize.py
+!reverse/rig/mitm/hosts-toggle.ps1
+!reverse/rig/mitm/leaf.ext
+!reverse/rig/mitm/flows-prev.log
+!reverse/rig/mitm/flows.log
+# NOTE: parent uses reverse/rig/* (not reverse/rig/) so the exceptions match;
 # mitm/ needs the two-level form (excluded dir cannot re-include files).
 # Host-specific dev deploy scripts (ssh targets, LAN names) stay local.
 scripts/dev-acer.sh

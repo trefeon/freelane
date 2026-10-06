@@ -12,7 +12,7 @@ Replays the exact captured CLI flow that answered 200 + tool call:
   8. DELETE session                          (releases slot + refund receipt)
 
 Credential travels via env only, never printed or logged:
-  FB_AUTH_TOKEN=<pool-token> python3 devtools/chain-repro.py | tee devtools/chain-<date>.log
+  FB_AUTH_TOKEN=<pool-token> python3 reverse/rig/chain-repro.py | tee reverse/rig/chain-<date>.log
 
 Step 4 bills a session hour; step 8 refunds the remainder. Do not run
 bare admission probes without the trailing DELETE.
@@ -113,7 +113,7 @@ print("start:", st, json.dumps(start)[:200])
 run_id = start["runId"]
 
 print("== 6. chat (exact captured body, fresh ids) ==")
-with open("devtools/mitm/flows.log", encoding="utf-8") as f:
+with open("reverse/rig/mitm/flows.log", encoding="utf-8") as f:
     for i, line in enumerate(f, 1):
         if i == 176:
             exact = json.loads(json.loads(line)["body"])

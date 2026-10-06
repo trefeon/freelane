@@ -3,7 +3,7 @@
 > Source pins: CLI side = vendor clone `upstream/freebuff` at tip `a9ef994`
 > (npm wrapper 0.0.193-generation tree; live CLI 0.0.194 vs static pin 0.0.193
 > gap is UNVERIFIED — see §11). Proxy side = repo `backend/` at current checkout.
-> This doc SYNTHESIZES `devdocs/re-kit/*.md` (ENDPOINTS, HEADERS, SESSION,
+> This doc SYNTHESIZES `reverse/re-kit/*.md` (ENDPOINTS, HEADERS, SESSION,
 > LOGIN-TUI, MODEL-SELECT, ACCOUNT-REQUEST, DIVERGENCES, ADS, LOCAL-EMU) and
 > deepens only where the port map needs proxy owners. No tokens/hosts; all
 > samples redacted. Each step: **trigger → CLI file:line → wire effect →

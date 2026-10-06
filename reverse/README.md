@@ -35,7 +35,8 @@ knowledge lands in the gateway without hand-copy drift.
 | `reverse/cli/` | Official-CLI reference: clone handling, pin rules, codegen flow, plus the six `CLI-*.md` analysis notes (moved in from `upstream/` 2026-10-06 so all tracked context lives here; raw `upstream/freebuff` clone + npm dirs stay ignored in place — scripts address them by path) |
 | `reverse/mitm/` | Capture rig: probes, shapes-only rule, lab-only note |
 | `reverse/decompile/` | Binary carve + struct recovery, authority notes |
-| `devdocs/re-kit/` | Tracked finding notes (CLI flow, endpoints, session, login, tiers…) |
+| `reverse/rig/` | Lab rig (absorbed `devtools/` 2026-10-06): repro/probe scripts, smoke samples, mitm tooling + redacted dumps |
+| `reverse/re-kit/` | Tracked finding notes (CLI flow, endpoints, session, login, tiers…) |
 | `docs/UPSTREAM.md` | Single upstream note: wire order, pin procedure, port ledger |
 
 ## Pins (by path only — values live in the files)
@@ -51,7 +52,7 @@ knowledge lands in the gateway without hand-copy drift.
 - `upstream/freebuff` — vendor clone. Point `FREEBUFF_REFERENCE_DIR` at a fresh
   clone; every drift script refuses a stale gitignored default without it.
 - `reference/` — large local vendor mirror, read-only source material.
-- `devtools/mitm/` — capture tooling and raw dumps; lab-only.
+- `reverse/rig/mitm/` — capture tooling and redacted dumps; keys (`*.pem`) stay gitignored and local-only.
 
 ## Where the pre-purge docs went
 
@@ -63,11 +64,11 @@ the old paths would undo the purge. Mapping for archaeologists:
 |---|---|
 | `docs/UPSTREAM-CLI.md` | Absorbed by `docs/UPSTREAM.md` (§4 + ledger); method by `reverse/cli/` |
 | `docs/UPSTREAM-CARVE.md` | `reverse/decompile/` |
-| `docs/CLI-PARITY-PORT.md` | Absorbed by `docs/UPSTREAM.md`; residue in `devdocs/re-kit/DIVERGENCES.md`, `PORT-MAP.md` |
-| `docs/MITM-CAPTURE.md`, `docs/LIVE-CAPTURE.md` | `reverse/mitm/`; capture scripts in `devdocs/re-kit/capture/` |
+| `docs/CLI-PARITY-PORT.md` | Absorbed by `docs/UPSTREAM.md`; residue in `reverse/re-kit/DIVERGENCES.md`, `PORT-MAP.md` |
+| `docs/MITM-CAPTURE.md`, `docs/LIVE-CAPTURE.md` | `reverse/mitm/`; capture scripts in `reverse/re-kit/capture/` |
 | `docs/UNIVERSAL-GATEWAY-PLAN.md`, `docs/UNIVERSAL-GATEWAY-PROBES.md`, `docs/UNIVERSAL-CLIENTS.md` | Design landed in `backend/internal/convert/` (see `docs/decisions/tool-name-translation.md`); method by `reverse/` |
 | `docs/UPSTREAM-PORT-QUEUE.md` | Absorbed by `docs/UPSTREAM.md` (§3 ledger) |
-| `docs/reverse-guide/*` | `reverse/` + `devdocs/re-kit/` |
+| `docs/reverse-guide/*` | `reverse/` (incl. `reverse/re-kit/`) |
 
 Known residue: Go comments plus a few probe/kit notes still cite the old
 `docs/` paths as historical provenance (the purge left them; Go edits are

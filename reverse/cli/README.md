@@ -33,7 +33,7 @@ without schemas fail the gate).
 
 ## Finding notes
 
-Per-flow notes live in `devdocs/re-kit/` (`CLI-FLOW.md` synthesis;
+Per-flow notes live in `reverse/re-kit/` (`CLI-FLOW.md` synthesis;
 `ENDPOINTS.md`, `HEADERS.md`, `SESSION.md`, `LOGIN-TUI.md`,
 `MODEL-SELECT.md`, `ACCOUNT-REQUEST.md`, `DIVERGENCES.md`, `PORT-MAP.md`,
 `TIER-RESET.md`, `ADS.md`, `WEB.md`). Kit line numbers are pin-era; lines

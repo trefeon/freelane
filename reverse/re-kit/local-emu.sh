@@ -4,7 +4,7 @@
 #   device-code login (browser) -> local token store -> model select ->
 #   session admission -> one chat turn -> DELETE cleanup.
 #
-# Static sources: devdocs/re-kit/LOGIN-TUI.md (device-code + poll + persist),
+# Static sources: reverse/re-kit/LOGIN-TUI.md (device-code + poll + persist),
 #   MODEL-SELECT.md (picker hero + admission POST + chat envelope),
 #   ACCOUNT-REQUEST.md (credential -> admission -> chat -> release),
 #   SESSION.md (single seat + DELETE release), HEADERS.md (Bun vs ai-sdk UA),
@@ -36,7 +36,7 @@ DRY_RUN=0
 
 # Static default free-model list (MODEL-SELECT.md catalog snapshot):
 # [0] is the recommended hero = upstream DEFAULT_FREEBUFF_MODEL_ID.
-# Extend from devdocs/re-kit/MODEL-SELECT.md when the served set moves.
+# Extend from reverse/re-kit/MODEL-SELECT.md when the served set moves.
 MODELS=(
   "z-ai/glm-5.3-flash"
   "deepseek/deepseek-v4-flash"

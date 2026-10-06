@@ -19,7 +19,7 @@ Wire sources: `LOGIN-TUI.md`, `MODEL-SELECT.md`, `ACCOUNT-REQUEST.md`,
 ## Run (exact user steps)
 
 1. Run the script:
-   `MSYS_NO_PATHCONV=1 ./devdocs/re-kit/local-emu.sh`
+   `MSYS_NO_PATHCONV=1 ./reverse/re-kit/local-emu.sh`
 2. Open the printed link (`https://freebuff.com/onboard?auth_code=...`) in your
    browser and complete the login. The script polls `GET .../api/auth/cli/status`
    every 5 s (401 = pending, silent) for up to 10 min, then saves the token.

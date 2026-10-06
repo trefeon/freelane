@@ -24,7 +24,7 @@ def digest(obj, depth=0, maxw=120):
     s = str(obj)
     return s if len(s) <= maxw else s[:maxw] + f"...<{len(s)}ch>"
 
-path = sys.argv[1] if len(sys.argv) > 1 else "devtools/mitm/flows.log"
+path = sys.argv[1] if len(sys.argv) > 1 else "reverse/rig/mitm/flows.log"
 want = sys.argv[2:]  # line numbers (1-based)
 lines = open(path, encoding="utf-8").read().splitlines()
 for i, line in enumerate(lines, 1):

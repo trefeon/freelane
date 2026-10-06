@@ -5,7 +5,7 @@
 > **PORTED** (proxy mirrors CLI), **DIVERGED** (both do it, differently —
 > the 9 kit divergences D1–D9), **MISSING** (CLI does, proxy does not),
 > **PROXY-ONLY** (proxy does, CLI has no counterpart).
-> Sources: `devdocs/re-kit/*.md`; CLI side = vendor clone `upstream/freebuff`
+> Sources: `reverse/re-kit/*.md`; CLI side = vendor clone `upstream/freebuff`
 > at tip `a9ef994` (kit pins are 0.0.193; rows re-verified 2026-09-24 carry
 > ✓ tip / ✓ repo); proxy side = repo `backend/` + `frontend/` at checkout.
 > No tokens/hosts; samples redacted.
