@@ -1,0 +1,9 @@
+== 1. /me ==
+me: 200 {"id": "26639f63-e05e-4017-9553-9eb747625c4c", "email": "akmalrzn15@gmail.com"}
+== 2. streak ==
+streak: 200 {"streak": 1, "todayUsed": true, "lastUsageDate": "2026-09-28", "timeZone": "America/Los_Angeles", "freebucksDailyBonus": 15}
+== 3. ads waiting_room ==
+ads: 200 count=1
+== 4. session admission (bills the hour) ==
+admission: 409 "{\"status\":\"purchase_capacity\",\"accessTier\":\"limited\",\"requestedModel\":\"z-ai/glm-5.3-flash\",\"currentInstanceId\":\"cli:33af721a-12d3-4763-9701-8d220947be01\",\"concurrency\":\"slot-bound\",\"slotLimit\":1,\"desktopSessionCounts\":{\"premium\":1,\"unlimited\":0,\"nextExpiryAt\":\"2026-09-28T20:56:13.862Z\"},\"desktopPurchases\":[{\"model\":\"z-ai/glm-5.3-flash\",\"expiresAt\":\"2026-09
+admission refused, aborting before spend

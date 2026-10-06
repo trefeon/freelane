@@ -1,0 +1,6 @@
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
+subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:freebuff.com,DNS:www.freebuff.com,DNS:codebuff.com,DNS:www.codebuff.com
