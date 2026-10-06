@@ -76,6 +76,13 @@
   });
 
   const rowReqId = (t) => t.req_id ?? t.reqId ?? "";
+  // Client-canceled rows (chatErrClass "client_canceled"): the downstream
+  // client hung up, so the access line keeps its 200 default — a disconnect,
+  // not a failure. Render neutral gray, never red, and keep such rows out
+  // of error counts.
+  function isCanceledTrace(t) {
+    return t?.error === "client_canceled";
+  }
   let rowsHaveReqId = $derived((data?.traces || []).some((t) => rowReqId(t)));
   let visibleTraces = $derived.by(() => {
     const all = data?.traces || [];
@@ -246,7 +253,10 @@
         <span>{$tr("req_id: {id}", { id: rowReqId(t) })}</span>
       {/if}
       {#if t.error}
-        <span class="text-[var(--fp-error)]"
+        <span
+          class={isCanceledTrace(t)
+            ? "text-[var(--fp-muted)]"
+            : "text-[var(--fp-error)]"}
           >{$tr("Error: {msg}", { msg: t.error })}</span
         >
       {/if}
@@ -425,15 +435,19 @@
                   <td class="whitespace-nowrap">
                     <span class="flex items-center gap-1.5 min-w-0">
                       <span
-                        class={t.status === "error"
-                          ? "text-[var(--fp-error)] font-semibold"
-                          : "text-[var(--fp-success)]"}
+                        class={isCanceledTrace(t)
+                          ? "text-[var(--fp-muted)]"
+                          : t.status === "error"
+                            ? "text-[var(--fp-error)] font-semibold"
+                            : "text-[var(--fp-success)]"}
                       >
                         {t.status || "ok"}
                       </span>
                       {#if t.error}
                         <span
-                          class="truncate text-[11px] text-[var(--fp-error)]"
+                          class={isCanceledTrace(t)
+                            ? "truncate text-[11px] text-[var(--fp-muted)]"
+                            : "truncate text-[11px] text-[var(--fp-error)]"}
                           title={t.error}>{t.error}</span
                         >
                       {/if}
@@ -510,14 +524,18 @@
                 <span class="flex items-center gap-2 min-w-0">
                   {#if t.error}
                     <span
-                      class="truncate text-[11px] text-[var(--fp-error)]"
+                      class={isCanceledTrace(t)
+                        ? "truncate text-[11px] text-[var(--fp-muted)]"
+                        : "truncate text-[11px] text-[var(--fp-error)]"}
                       title={t.error}>{t.error}</span
                     >
                   {/if}
                   <span
-                    class={t.status === "error"
-                      ? "text-[var(--fp-error)] font-semibold text-xs"
-                      : "text-[var(--fp-success)] text-xs"}
+                    class={isCanceledTrace(t)
+                      ? "text-[var(--fp-muted)] text-xs"
+                      : t.status === "error"
+                        ? "text-[var(--fp-error)] font-semibold text-xs"
+                        : "text-[var(--fp-success)] text-xs"}
                   >
                     {t.status || "ok"}
                   </span>

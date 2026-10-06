@@ -372,9 +372,15 @@
     if (e.level === "error") return true;
     if (ERROR_MESSAGES.has(e.message)) return true;
     if (e.message === "chat trace") {
+      // Client-canceled rows (error=client_canceled) are disconnects, not
+      // failures — they stay out of the recent-errors list.
+      let failed = false;
+      let canceled = false;
       for (const f of parseLogFields(e.fields)) {
-        if (f.key === "status" && f.value === "error") return true;
+        if (f.key === "status" && f.value === "error") failed = true;
+        if (f.key === "error" && f.value === "client_canceled") canceled = true;
       }
+      if (failed && !canceled) return true;
     }
     return false;
   }

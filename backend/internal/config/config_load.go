@@ -136,6 +136,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	overrideInt(&raw.QueueDepth, "QUEUE_DEPTH")
 	overrideInt(&raw.MaxSpillAccounts, "MAX_SPILL_ACCOUNTS")
 	overrideBool(&raw.PoolOrderedPlacement, "POOL_ORDERED_PLACEMENT")
+	overrideBool(&raw.ConcurrentTurns, "CONCURRENT_TURNS")
 	overrideFloat(&raw.RateLimitPerIP, "RATE_LIMIT_PER_IP")
 	overrideInt(&raw.RateLimitBurst, "RATE_LIMIT_BURST")
 	overrideString(&raw.PinModel, "PIN_MODEL")
@@ -417,6 +418,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 		QueueDepth:               queueDepth,
 		MaxSpillAccounts:         maxSpillAccounts,
 		PoolOrderedPlacement:     raw.PoolOrderedPlacement,
+		ConcurrentTurns:          raw.ConcurrentTurns,
 		RateLimitPerIP:           rateLimitPerIP,
 		RateLimitBurst:           rateLimitBurst,
 		DashboardEnabled:         raw.DashboardEnabled,
@@ -598,6 +600,7 @@ func applyMappedValues(raw *rawConfig, get func(string) string) {
 	overrideIntFrom(&raw.QueueDepth, get, "QUEUE_DEPTH")
 	overrideIntFrom(&raw.MaxSpillAccounts, get, "MAX_SPILL_ACCOUNTS")
 	overrideBoolFrom(&raw.PoolOrderedPlacement, get, "POOL_ORDERED_PLACEMENT")
+	overrideBoolFrom(&raw.ConcurrentTurns, get, "CONCURRENT_TURNS")
 	overrideFloatFrom(&raw.RateLimitPerIP, get, "RATE_LIMIT_PER_IP")
 	overrideIntFrom(&raw.RateLimitBurst, get, "RATE_LIMIT_BURST")
 	overrideBoolFrom(&raw.DashboardEnabled, get, "DASHBOARD_ENABLED")

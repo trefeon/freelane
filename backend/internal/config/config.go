@@ -266,6 +266,17 @@ type Config struct {
 	// (preferring it would rotate that turn's session out). Off, the warm
 	// arrival scan is unchanged. Live-apply (read per Acquire).
 	PoolOrderedPlacement bool
+	// ConcurrentTurns opens the experimental shared-instance overlap
+	// (CONCURRENT_TURNS; default false): when set, Pool.Chat skips the
+	// FIFO turn-gate wait and POSTs on the already-open session instance
+	// — but only while the lease still names the entry's current session.
+	// A rotated lease still fails fast with the typed 409
+	// session_superseded and zero upstream contact, and every chat keeps
+	// its own independent response body (no singleflight sharing) with
+	// unchanged per-lease spend accounting. Off, overlapping same-model
+	// turns on one account serialize on the first turn's stream.
+	// Live-apply (read per Chat).
+	ConcurrentTurns bool
 	// Cooldown backoffs (COOLDOWN_*_MS, integer milliseconds): every
 	// upstream-refusal backoff the pool and classifier apply, tunable
 	// without a restart. Zero-tolerant: unset or non-positive values fall

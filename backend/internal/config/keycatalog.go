@@ -156,6 +156,11 @@ var keyCatalog = []KeyDef{
 		Description: `Comma-separated upstream FreeBuff tokens. Managed in the Pool page and Device Login.`,
 	},
 	{
+		Key: "CONCURRENT_TURNS", Group: GroupPool, Kind: "bool",
+		Default:     "false",
+		Description: `EXPERIMENTAL: let same-account turns POST overlapping chats on the already-open session instance instead of waiting FIFO on the turn gate (default false = today's serialized wire). Only opens when the lease still names the entry's current session; a rotated lease still fails fast with 409 session_superseded and zero upstream contact. Upstream keeps one session per account for CLI-surface clients, so overlapping turns may still collide upstream with 409 — keep off unless you are proving otherwise. Applies live on reload.`,
+	},
+	{
 		Key: "IDLE_ROTATION_TIMEOUT", Group: GroupPool, Kind: "text",
 		Default:     "0",
 		Description: `Finish runs after this idle period (0 = disabled; SAFE_MODE sets 30m when unset).`,

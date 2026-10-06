@@ -40,14 +40,26 @@
 //   - No new session is admitted per turn, the active session is never
 //     replaced by the gate, no error is swallowed or faked, and chat bodies
 //     stay fully independent (no singleflight sharing of responses).
+//   - CONCURRENT_TURNS (default off, experimental) opens a bypass in
+//     Pool.Chat: when the lease still names the entry's current session the
+//     chat skips the gate wait and POSTs on the shared instance, so one
+//     account serves overlapping turns on the already-open session. The
+//     stale-lease fail-fast above still applies first (a rotated lease 409s
+//     with zero upstream contact), bodies stay independent, and spend
+//     accounting is unchanged. Upstream keeps one session per account for
+//     CLI-surface clients, so overlapping turns may still collide upstream
+//     with 409 — the knob trades the proxy-side serialization for a live
+//     proof attempt, never for retry storms or shared responses.
 package pool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"freebuff-proxy/backend/internal/upstream"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -199,6 +211,25 @@ func (p *Pool) turnStale(entry *tokenEntry, instanceID string) error {
 		Status: http.StatusConflict,
 		Body:   fmt.Sprintf("proxy: lease session %q superseded before chat (current %q); no upstream contact", instanceID, current),
 	}
+}
+
+// IsStaleLease reports whether err is the pre-chat zero-contact stale lease
+// refusal: the turn gate's typed 409 session_superseded emitted when a
+// rotation landed between Acquire and Chat (expiry, model switch, or a
+// concurrent invalidation). The marker is the proxy-authored Body wording
+// ("superseded before chat ... no upstream contact") — zero upstream contact
+// happened, so a single fresh re-acquire + chat retry cannot double-spend
+// and cannot storm. Upstream-issued 409s (post-chat, vendor JSON bodies)
+// never carry the marker and return false here: they must NEVER retry (the
+// takeover holder is live; re-acquiring would ping-pong). Nil and non-
+// superseded errors return false.
+func IsStaleLease(err error) bool {
+	var sse *upstream.SessionSupersededError
+	if !errors.As(err, &sse) {
+		return false
+	}
+	body := strings.ToLower(sse.Body)
+	return strings.Contains(body, "superseded before chat") && strings.Contains(body, "no upstream contact")
 }
 
 // entryCurrent reports whether entry is still in the pool roster. Pointer

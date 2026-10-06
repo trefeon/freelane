@@ -93,17 +93,36 @@ func (b pooledBackend) FinishRun(ctx context.Context, lease *pool.Lease) {
 // chatAttempt runs one chat through the pool, fail-fast: gate refusals
 // (waiting-room, capacity, superseded, run-refusal, rate limits) never
 // retry in-request — the turn fails, the poll resyncs, and the client's
-// next attempt rides a fresh row. ONE documented exception: a refunded
-// purchase 409 (session_superseded + refund wording) retries exactly once —
-// the turn was never billed, no competing instance holds the seat, and
-// chatAttemptOnce already invalidated the dead session, so the retry
-// re-admits on a fresh row (cost if wrong: one extra Acquire+Chat per
-// refunded 409, bounded, never a loop). A takeover 409 (live holder)
-// still surfaces immediately.
+// next attempt rides a fresh row. TWO documented exceptions, each exactly
+// once (bounded: at most one extra Acquire+Chat per request, never a loop):
+// a zero-contact stale lease 409 (pool.IsStaleLease: rotation landed
+// between Acquire and Chat — common with parallel tool calls in one
+// assistant turn — so no upstream contact happened, no double-spend, and
+// chatAttemptOnce already released the dead lease and left the fresh session
+// untouched via the instance guard, so the retry re-acquires fresh), and a
+// refunded purchase 409 (session_superseded + refund wording: the turn was
+// never billed, no competing instance holds the seat, and chatAttemptOnce
+// already invalidated the dead session, so the retry re-admits on a fresh
+// row). A takeover 409 (live holder) still surfaces immediately, and any
+// second stale or any other error after a retry surfaces unchanged.
 // Coordinator ruling (b), 2026-10-04: keep behavior, pin by test.
 func (s *Server) chatAttempt(ctx context.Context, model string, normalized []byte, st *chatTraceState, backend chatBackend) (io.ReadCloser, *pool.Lease, error) {
 	up, lease, err := s.chatAttemptOnce(ctx, model, normalized, st, backend)
-	if err == nil || !refundedSuperseded(err) {
+	if err == nil {
+		return up, lease, nil
+	}
+	if pool.IsStaleLease(err) {
+		// Zero-contact stale (rotation between Acquire and Chat): no
+		// upstream call burned, so re-acquire fresh and retry the chat
+		// exactly once. The second attempt surfaces unchanged — a second
+		// stale or any other error is returned as-is with no further
+		// retry (no loops, no storm). Upstream-issued 409s never land
+		// here (IsStaleLease is false for vendor bodies) so the
+		// takeover-never-retry arm is untouched.
+		st.retried = true
+		return s.chatAttemptOnce(ctx, model, normalized, st, backend)
+	}
+	if !refundedSuperseded(err) {
 		return up, lease, err
 	}
 	// Refunded purchase (409 session_superseded, refund wording): the
@@ -297,10 +316,14 @@ func (s *Server) chatAttemptOnce(ctx context.Context, model string, normalized [
 		release()
 		return nil, nil, err
 	case errors.Is(err, upstream.ErrSessionSuperseded):
-		// #159: 409 session_superseded is TERMINAL for this request —
-		// another instance took over the account. Drop the cached session
-		// (reason "superseded") so the NEXT request re-admits fresh, and
-		// surface. NEVER retry on the dead instance.
+		// #159: 409 session_superseded is TERMINAL for this attempt —
+		// another instance took over the account (or the lease went stale
+		// pre-chat). Drop the cached session (reason "superseded"; the
+		// instance guard leaves a fresh row untouched) so the NEXT
+		// acquire re-admits fresh, and surface. NEVER retry on the dead
+		// instance here: the single stale-lease retry (zero-contact only,
+		// pool.IsStaleLease) lives in chatAttempt and re-acquires a FRESH
+		// lease — upstream-issued 409s never retry.
 		failTurn()
 		release()
 		backend.InvalidateSessionSuperseded(lease)

@@ -625,3 +625,30 @@ func TestWriteErrorWaitingRoomFallbackFloor(t *testing.T) {
 		t.Errorf("Retry-After = %q, want 10 (honor floor on the windowless fallback)", got)
 	}
 }
+
+// TestWriteErrorAdmissionSocksEOFHint pins the operator hint for a 502
+// upstream_unavailable raised by a session-admission SOCKS transport EOF
+// (live shape: unable to acquire run ... socks connect ... EOF). The hint
+// must name transient egress plus safe retry — hint text only, no
+// retry-policy change (transport-no-replay / 428 fail-fast stay pinned by
+// the session-admission policy tests).
+func TestWriteErrorAdmissionSocksEOFHint(t *testing.T) {
+	err := errors.New("unable to acquire run from any token: token-1: upstream: POST https://api.freebuff.com/v1/admission failed: socks connect tcp 10.0.0.1:1080->api.freebuff.com:443: EOF")
+	status, _, body := errorResponse(t, err)
+	if status != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", status)
+	}
+	if body.Error.Code != "upstream_unavailable" {
+		t.Errorf("code = %q, want upstream_unavailable", body.Error.Code)
+	}
+	for _, want := range []string{"ransient", "egress", "retry"} {
+		if !strings.Contains(body.Error.Hint, want) {
+			t.Errorf("hint = %q, want it to name %q", body.Error.Hint, want)
+		}
+	}
+	for _, banned := range []string{"fresh token", "gen-token"} {
+		if strings.Contains(body.Error.Hint, banned) {
+			t.Errorf("hint = %q, must never suggest key rotation for a transport EOF", body.Error.Hint)
+		}
+	}
+}

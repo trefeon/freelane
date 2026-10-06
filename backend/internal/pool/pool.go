@@ -1097,6 +1097,35 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 	if t == nil {
 		return nil, errors.New("pool: chat: invalid lease")
 	}
+	// CONCURRENT_TURNS (default off, experimental): when enabled AND the
+	// lease still names the entry's current session, skip the FIFO gate
+	// wait and POST on the shared instance — one account serves overlapping
+	// same-model turns on the ALREADY-OPEN session (no per-turn re-admit;
+	// admission still happens once per lease in Acquire, and the cached
+	// instance is reused while usable). The stale-lease fail-fast stays:
+	// a rotated instance returns the typed 409 session_superseded WITHOUT
+	// upstream contact, so the fresh session is never disturbed. Bodies
+	// stay fully independent (one upstream response per Chat call, never
+	// shared) and per-lease spend accounting is unchanged. No gate hold is
+	// taken here, so there is nothing to release on any path below.
+	if cfg := p.cfg.Load(); cfg != nil && cfg.ConcurrentTurns {
+		if stale := p.turnStale(t.entry, lease.SessionInstanceID); stale != nil {
+			return nil, stale
+		}
+		rc, err := t.client.ChatCompletions(ctx, opts, body)
+		if err != nil {
+			return nil, err
+		}
+		// Only the success-side usage records live here: the rolling 24h chat
+		// history that feeds the dashboard's messages_24h display and the
+		// Pacific-day request count for the per-day display and maturity skip.
+		if t.entry != nil {
+			p.recordChatEntry(t.entry)
+			p.markProbeDirty(t.entry)
+		}
+		p.requestsServed.Add(1)
+		return rc, nil
+	}
 	// Turn gate (turn_gate.go): overlapping same-model turns on this account
 	// share one session instance, so their wire chats must not overlap —
 	// upstream refuses the collision with 409 session_superseded. The second

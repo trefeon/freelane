@@ -88,6 +88,14 @@ func defaultHintForCode(code, message string) string {
 		return "A tool declared strict:true but its schema does not meet the strict contract: parameters must be type object with every property listed in required and additionalProperties false."
 	case code == "invalid_tool_arguments":
 		return "The model returned unusable arguments for a tool declared strict:true. Retry the turn; a strict tool's arguments must be a JSON object."
+	case code == "upstream_unavailable":
+		// Session-admission transport death (live shape: SOCKS connect EOF
+		// on the admission POST): transient egress, safe to retry — never
+		// a credential problem, so never a rotate-keys hint.
+		if strings.Contains(lowerMsg, "socks") || strings.Contains(lowerMsg, "admission") || strings.Contains(lowerMsg, "eof") {
+			return "Transient egress failure reaching upstream session admission (SOCKS transport EOF). Safe to retry — no key rotation needed; if it persists, check egress/proxy connectivity."
+		}
+		return "Transient upstream failure — safe to retry with backoff; if it persists, check egress connectivity and upstream status."
 	case code == "model_not_found":
 		return "Check available models via GET /v1/models"
 	default:
