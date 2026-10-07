@@ -121,7 +121,7 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 	send := func(ev map[string]any) {
 		b, _ := json.Marshal(ev)
 		_, _ = io.WriteString(w, "event: "+stringValue(ev["type"])+"\n")
-		_, _ = w.Write(convert.EncodeSSE(b))
+		_, _ = convert.WriteSSE(w, b)
 		flusher.Flush()
 	}
 	sendAnthropicMessageStart(send, st)

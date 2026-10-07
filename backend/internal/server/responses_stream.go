@@ -105,7 +105,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 	send := func(event string, ev map[string]any) {
 		b, _ := json.Marshal(ev)
 		_, _ = io.WriteString(w, "event: "+event+"\n")
-		_, _ = w.Write(convert.EncodeSSE(b))
+		_, _ = convert.WriteSSE(w, b)
 		flusher.Flush()
 	}
 	send("response.created", map[string]any{"type": "response.created", "response": responsesBase(model, respID, createdAt, "in_progress", stats.responsesEcho)})

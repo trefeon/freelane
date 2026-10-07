@@ -498,6 +498,12 @@ func (p *Pool) Shutdown(ctx context.Context) {
 				errs = append(errs, fmt.Sprintf("token-%d: %d runs left after shutdown", i+1, snap.ActiveRuns))
 			}
 		}
+		// Sessions are ended above; now drop the pooled upstream sockets
+		// that went idle. Active streams are untouched — only unused warm
+		// connections close, so a lingering client drain never loses bytes.
+		if tok.client != nil {
+			tok.client.CloseIdleConnections()
+		}
 	}
 
 	if len(errs) > 0 {

@@ -53,13 +53,13 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 		if err != nil {
 			return false
 		}
-		frame := convert.EncodeSSE(b)
-		if _, err := w.Write(frame); err != nil {
+		n, err := convert.WriteSSE(w, b)
+		if err != nil {
 			s.logger.Debug("stream write failed", "err", err)
 			return false
 		}
 		stats.chunks++
-		stats.bytes += len(frame)
+		stats.bytes += n
 		*lastWrite = time.Now()
 		flusher.Flush()
 		return true
@@ -204,14 +204,14 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 				first = false
 				phasetiming.FromContext(ctx).Since(phasetiming.UpstreamTTFBMS, chatStart)
 			}
-			frame := convert.EncodeSSE(clean)
-			if _, err := w.Write(frame); err != nil {
+			n, err := convert.WriteSSE(w, clean)
+			if err != nil {
 				stats.aborted = true
 				s.logger.Debug("stream write failed", "err", err)
 				return
 			}
 			stats.chunks++
-			stats.bytes += len(frame)
+			stats.bytes += n
 			*lastWrite = time.Now()
 			flusher.Flush()
 		}

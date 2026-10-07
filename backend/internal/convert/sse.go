@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"sync"
 	"time"
@@ -19,6 +20,26 @@ func EncodeSSE(data []byte) []byte {
 	out := append([]byte("data: "), data...)
 	out = append(out, '\n', '\n')
 	return out
+}
+
+var ssePrefix = []byte("data: ")
+var sseSuffix = []byte("\n\n")
+
+// WriteSSE writes one SSE frame (data payload + terminator) without
+// building an intermediate frame buffer: the relay hot path calls this
+// per streamed chunk, so the EncodeSSE allocation + copy per chunk is
+// pure overhead. Returns bytes written and the first write error, if any.
+func WriteSSE(w io.Writer, data []byte) (int, error) {
+	n1, err := w.Write(ssePrefix)
+	if err != nil {
+		return n1, err
+	}
+	n2, err := w.Write(data)
+	if err != nil {
+		return n1 + n2, err
+	}
+	n3, err := w.Write(sseSuffix)
+	return n1 + n2 + n3, err
 }
 
 // DONE is the "[DONE]" SSE frame that terminates a stream.
@@ -358,10 +379,7 @@ func needsSanitize(chunk map[string]any) bool {
 		}
 	}
 	for k := range chunk {
-		switch k {
-		case "id", "object", "created", "model", "choices", "system_fingerprint", "usage",
-			"service_tier", "obfuscation", "moderation":
-		default:
+		if !sseTopLevelKeys[k] {
 			return true // unknown top-level keys are dropped
 		}
 	}
@@ -405,14 +423,25 @@ func needsSanitize(chunk map[string]any) bool {
 			return true // null logprobs dropped
 		}
 		for k := range c {
-			switch k {
-			case "index", "delta", "finish_reason", "logprobs":
-			default:
+			if !sseChoiceKeys[k] {
 				return true // unknown choice keys are dropped
 			}
 		}
 	}
 	return false
+}
+
+// sseTopLevelKeys / sseChoiceKeys are the allowlists of keys a chunk may
+// carry and still relay verbatim: hoisted out of needsSanitize so the hot
+// path does not rebuild the switch tables per chunk.
+var sseTopLevelKeys = map[string]bool{
+	"id": true, "object": true, "created": true, "model": true,
+	"choices": true, "system_fingerprint": true, "usage": true,
+	"service_tier": true, "obfuscation": true, "moderation": true,
+}
+
+var sseChoiceKeys = map[string]bool{
+	"index": true, "delta": true, "finish_reason": true, "logprobs": true,
 }
 
 // isJSONInteger reports whether v is a JSON number whose sanitize conversion

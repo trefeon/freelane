@@ -467,6 +467,9 @@ func (m ToolMapper) RenameMessagesToolCalls(payload map[string]any) {
 // unchanged (same semantics as callers' other in-place mutators). raw is the
 // already-marshaled JSON; callers re-marshal only when this returns true.
 func (m ToolMapper) FromUpstreamChunk(chunk map[string]any) bool {
+	if len(m.upstreamToClient) == 0 {
+		return false
+	}
 	changed := false
 	restore := func(fn map[string]any) {
 		if fn == nil {

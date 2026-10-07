@@ -71,6 +71,11 @@ type Client struct {
 	// matches real browsers ("h2,http/1.1") instead of the h1-only list that
 	// is itself a JA4 ALPN mismatch (#51). false forces HTTP/1.1.
 	http2Upstream bool
+	// h2transport is the custom stealth HTTP/2 transport registered on the
+	// outer transport for the "https" scheme (nil on the plain path).
+	// Retained so CloseIdleConnections can drop its idle conns too.
+	//nolint:staticcheck // SA1019: x/net http2.Transport required — std http.Transport cannot drive HTTP/2 over *utls.UConn.
+	h2transport *http2.Transport
 
 	// mock is the optional simulated upstream for dummy/mock tokens (test
 	// fixtures, issue #271). nil means real network calls. Request methods
@@ -337,6 +342,7 @@ func NewWithIndex(token string, tokenIndex int, cfg *config.Config) (*Client, er
 				MaxDecoderHeaderTableSize: 65536,   // Chrome SETTINGS_HEADER_TABLE_SIZE
 				MaxHeaderListSize:         262_144, // Chrome SETTINGS_MAX_HEADER_LIST_SIZE
 			}
+			c.h2transport = h2t
 			transport.RegisterProtocol("https", h2t)
 			// The stdlib runs onceSetNextProtoDefaults on the
 			// transport's first use; its bundled h2 configure would
@@ -630,6 +636,24 @@ func (c *Client) FingerprintRotations() int64 { return c.fingerprintRotations.Lo
 // test seam for retry-injection tests (substituting a flaky RoundTripper);
 // production code never calls it.
 func (c *Client) SetTransport(rt http.RoundTripper) { c.http.Transport = rt }
+
+// CloseIdleConnections drops idle pooled connections to upstream without
+// touching in-flight streams: active requests keep their sockets, only
+// connections sitting unused in the pool are closed. Called on pool
+// shutdown after the session drain; during serving the IdleConnTimeout
+// is the only reaper, so warm connections are never dropped mid-use.
+func (c *Client) CloseIdleConnections() {
+	if c == nil || c.http == nil {
+		return
+	}
+	if tr, ok := c.http.Transport.(*http.Transport); ok && tr != nil {
+		tr.CloseIdleConnections()
+	}
+	if c.h2transport != nil {
+		//nolint:staticcheck // SA1019: x/net http2.Transport required — see field decl.
+		c.h2transport.CloseIdleConnections()
+	}
+}
 
 // SetLocalityResolver installs fn as the session-locality zone resolver: the
 // IANA zone declared in x-fb-timezone on every session call. nil restores the
