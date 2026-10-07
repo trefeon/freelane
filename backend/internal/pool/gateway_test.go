@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"freebuff-proxy/backend/internal/config"
 	"freebuff-proxy/backend/internal/testutil"
 	"testing"
 	"time"
@@ -158,5 +159,82 @@ func TestGatewayFallbackDefaultIsStrict(t *testing.T) {
 	}
 	if resolved := p.resolveModel(modelA); resolved != modelA {
 		t.Errorf("resolveModel(no table) = %q, want identity", resolved)
+	}
+}
+
+func TestGatewayRoundRobinPolicyRotates(t *testing.T) {
+	mock0 := testutil.NewMock()
+	t.Cleanup(mock0.Close)
+	mock1 := testutil.NewMock()
+	t.Cleanup(mock1.Close)
+	p := newSmartTestPool(t, nil, mock0, mock1)
+	p.SetRoutePolicy(RouteRoundRobin)
+
+	first := p.routeOrder(modelA, []int{0, 1})
+	if len(first) != 2 || first[0] != 0 || first[1] != 1 {
+		t.Fatalf("first routeOrder = %v, want [0 1]", first)
+	}
+
+	second := p.routeOrder(modelA, []int{0, 1})
+	if len(second) != 2 || second[0] != 1 || second[1] != 0 {
+		t.Fatalf("second routeOrder = %v, want [1 0] (rotated)", second)
+	}
+
+	third := p.routeOrder(modelA, []int{0, 1})
+	if len(third) != 2 || third[0] != 0 || third[1] != 1 {
+		t.Fatalf("third routeOrder = %v, want [0 1] (wrapped)", third)
+	}
+}
+
+func TestGatewayLeastBusyPolicyReorders(t *testing.T) {
+	mock0 := testutil.NewMock()
+	t.Cleanup(mock0.Close)
+	mock1 := testutil.NewMock()
+	t.Cleanup(mock1.Close)
+	p := newSmartTestPool(t, nil, mock0, mock1)
+	p.SetRoutePolicy(RouteLeastBusy)
+	p.SetRouteStats(func(model string) []LaneStat {
+		return []LaneStat{
+			{Account: 0, LiveTurns: 3, Queued: 2},
+			{Account: 1, LiveTurns: 0, Queued: 0},
+		}
+	})
+
+	got := p.routeOrder(modelA, []int{0, 1})
+	if len(got) != 2 || got[0] != 1 || got[1] != 0 {
+		t.Fatalf("routeOrder(least_busy) = %v, want [1 0] (idle lane first)", got)
+	}
+}
+
+func TestGatewaySpendBalancedPolicyReorders(t *testing.T) {
+	mock0 := testutil.NewMock()
+	t.Cleanup(mock0.Close)
+	mock1 := testutil.NewMock()
+	t.Cleanup(mock1.Close)
+	p := newSmartTestPool(t, nil, mock0, mock1)
+	p.SetRoutePolicy(RouteSpendBalanced)
+	p.SetRouteStats(func(model string) []LaneStat {
+		return []LaneStat{
+			{Account: 0, SpendDay: 1500},
+			{Account: 1, SpendDay: 100},
+		}
+	})
+
+	got := p.routeOrder(modelA, []int{0, 1})
+	if len(got) != 2 || got[0] != 1 || got[1] != 0 {
+		t.Fatalf("routeOrder(spend_balanced) = %v, want [1 0] (lower spend first)", got)
+	}
+}
+
+func TestGatewayConfigRoutingPolicy(t *testing.T) {
+	mock0 := testutil.NewMock()
+	t.Cleanup(mock0.Close)
+	mock1 := testutil.NewMock()
+	t.Cleanup(mock1.Close)
+	p := newSmartTestPool(t, func(c *config.Config) {
+		c.RoutingPolicy = "round_robin"
+	}, mock0, mock1)
+	if p.gateway().policy != RouteRoundRobin {
+		t.Fatalf("policy = %q, want %q", p.gateway().policy, RouteRoundRobin)
 	}
 }

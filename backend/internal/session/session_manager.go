@@ -189,7 +189,7 @@ func (m *Manager) EnsureSessionForModel(ctx context.Context, model string) (stri
 				// session whose instance id survives the 30-minute grace
 				// drain (FREEBUFF_SESSION_GRACE_MS: within grace the row
 				// stays alive and chat passes).
-				if (model == "" || s.model == "" || s.model == model) && sessionUsable(s) {
+				if modelsMatch(s.model, s.requestedModel, model) && sessionUsable(s) {
 					instance := s.instanceID
 					// Issue #99/#163: pre-emptive re-admit — pre-expiry
 					// (within reAdmitLead of expiresAt-5s) or while the
@@ -362,4 +362,15 @@ func (m *Manager) EnsureSessionForModel(ctx context.Context, model string) (stri
 		}
 	}
 	return "", errors.New("session: not ready after repeated refreshes")
+}
+
+// modelsMatch reports whether a session bound to cachedModel/requestedModel can serve queryModel.
+func modelsMatch(cachedModel, requestedModel, queryModel string) bool {
+	if queryModel == "" || cachedModel == "" {
+		return true
+	}
+	if cachedModel == queryModel || (requestedModel != "" && requestedModel == queryModel) {
+		return true
+	}
+	return false
 }

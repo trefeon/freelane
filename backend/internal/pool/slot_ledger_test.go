@@ -600,3 +600,41 @@ func TestSlotLedgerPerModelIsolation(t *testing.T) {
 		t.Fatalf("account #2 touched (%d requests), want 0", n)
 	}
 }
+
+func TestSlotImmediateSpillToSibling(t *testing.T) {
+	mock0 := testutil.NewMock()
+	defer mock0.Close()
+	mock1 := testutil.NewMock()
+	defer mock1.Close()
+	p := newSmartTestPool(t, func(c *config.Config) {
+		c.SlotsPerAccount = 1
+		c.ImmediateSpill = true
+	}, mock0, mock1)
+	smartWarmLane(t, p, modelA, 0)
+	smartWarmLane(t, p, modelA, 1)
+
+	// Acquire 1 leases token 0 (slots = 1 is now full on token 0)
+	lease0, err := p.Acquire(context.Background(), modelA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.LeaseRelease(lease0)
+	if lease0.Token != 0 {
+		t.Fatalf("first lease on token %d, want 0", lease0.Token)
+	}
+
+	// Acquire 2 arrives: token 0 is full. With ImmediateSpill=true, it should
+	// immediately lease token 1 without queue waiting!
+	start := time.Now()
+	lease1, err := p.Acquire(context.Background(), modelA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.LeaseRelease(lease1)
+	if lease1.Token != 1 {
+		t.Fatalf("second lease on token %d, want 1 (spilled immediately)", lease1.Token)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("acquire took %s, want near-instant spill", d)
+	}
+}

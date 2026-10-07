@@ -246,7 +246,7 @@ func (c *Client) requestAdsForSurface(ctx context.Context, provider, surface str
 	// Header UA: Freebuff-CLI/<version> (getCliAdRequestUserAgent), NOT the
 	// chat ai-sdk UA newRequest set — the CLI's ads POST carries exactly
 	// this product UA (#124).
-	req.Header.Set("User-Agent", freebuffCliUA)
+	req.Header.Set("User-Agent", GetFreebuffCliUA())
 	// The environment descriptor rides every ad request (vendor
 	// clientEnvironmentHeaders spread into ad-request.ts / partner-ads.ts /
 	// use-gravity-ad.ts fetches).
@@ -599,7 +599,7 @@ func (c *Client) postFirstPartyAttempt(ctx context.Context, body []byte, eventID
 	if err != nil {
 		return 0, false, err
 	}
-	req.Header.Set("User-Agent", freebuffCliUA)
+	req.Header.Set("User-Agent", GetFreebuffCliUA())
 	req.Header.Set(adEventIDHeader, eventID)
 	stampClientEnv(req.Header)
 	resp, err := c.http.Do(req)
@@ -658,7 +658,7 @@ func (c *Client) postAdEvent(ctx context.Context, path string, payload map[strin
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("User-Agent", freebuffCliUA)
+	req.Header.Set("User-Agent", GetFreebuffCliUA())
 	eventID, _ := payload["clientEventId"].(string)
 	if eventID == "" {
 		eventID = mintAdsUUID()
@@ -668,7 +668,7 @@ func (c *Client) postAdEvent(ctx context.Context, path string, payload map[strin
 		if err != nil {
 			return 0, err
 		}
-		req.Header.Set("User-Agent", freebuffCliUA)
+		req.Header.Set("User-Agent", GetFreebuffCliUA())
 	}
 	req.Header.Set(adEventIDHeader, eventID)
 	stampClientEnv(req.Header)

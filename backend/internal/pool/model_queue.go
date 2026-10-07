@@ -151,7 +151,7 @@ func sessionUsableForModel(tok *tokenEntry, model string) bool {
 		return false
 	}
 	ss := tok.session.Snapshot()
-	return ss.Usable() && (ss.Model == "" || ss.Model == model)
+	return ss.Usable() && (ss.Model == "" || ss.Model == model || (ss.RequestedModel != "" && ss.RequestedModel == model))
 }
 
 // laneAdmissible is the side-effect-free eligibility predicate: it mirrors

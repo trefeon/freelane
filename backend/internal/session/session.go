@@ -191,6 +191,7 @@ type cachedState struct {
 	status             string
 	instanceID         string
 	model              string
+	requestedModel     string
 	accessTier         string
 	expiresAt          time.Time
 	gracePeriodEndsAt  time.Time
@@ -531,6 +532,7 @@ func (m *Manager) Snapshot() SessionSnapshot {
 		Status:             m.state.status,
 		InstanceID:         m.state.instanceID,
 		Model:              m.state.model,
+		RequestedModel:     m.state.requestedModel,
 		AccessTier:         m.state.accessTier,
 		QueuePosition:      m.state.position,
 		QueueDepth:         m.state.queueDepth,

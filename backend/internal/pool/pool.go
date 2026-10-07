@@ -794,6 +794,7 @@ func New(cfg *config.Config, clients []*upstream.Client, sessions []*session.Man
 		toks = append(toks, entry)
 	}
 	p.roster = *newTokenRoster(toks)
+	p.applyRoutingPolicy(cfg)
 	return p, nil
 }
 
@@ -844,6 +845,7 @@ func (p *Pool) applyLocality(c *upstream.Client) {
 // Acquire/maintain pass without rebuilding the pool, except that an AUTH_TOKENS slot change rebuilds that entry (see below).
 func (p *Pool) SetConfig(cfg *config.Config) {
 	p.cfg.Store(cfg)
+	p.applyRoutingPolicy(cfg)
 
 	// Runtime-adjustable knobs: the session re-admit lead (#99) follows
 	// config reloads. (Retired: SESSION_PROBE_CACHE_TTL — the admission

@@ -10,6 +10,7 @@
 package pool
 
 import (
+	"freebuff-proxy/backend/internal/config"
 	"freebuff-proxy/backend/internal/upstream"
 	"maps"
 	"time"
@@ -119,14 +120,58 @@ func (p *Pool) resolveModel(model string) string {
 // other policies log their verbatim reason. A nil reorder (all lanes
 // cooling under rotation) keeps the strict order so exhaustion semantics
 // stay today's 429/waiting-room shapes.
+func (p *Pool) defaultRouteStats(model string) []LaneStat {
+	toks := p.roster.Load()
+	if toks == nil || len(*toks) == 0 {
+		return nil
+	}
+	stats := make([]LaneStat, 0, len(*toks))
+	for idx, tok := range *toks {
+		live, queued, _ := p.slotEntryStats(tok)
+		_, spend, _ := p.ledgerSnapshot(idx)
+		stats = append(stats, LaneStat{
+			Account:   idx,
+			LiveTurns: live,
+			Queued:    queued,
+			SpendDay:  spend.Day,
+		})
+	}
+	return stats
+}
+
+// applyRoutingPolicy updates gateway routing policy from config.
+func (p *Pool) applyRoutingPolicy(cfg *config.Config) {
+	if cfg == nil {
+		return
+	}
+	policy := RoutePolicy(cfg.RoutingPolicy)
+	switch policy {
+	case RouteRoundRobin, RouteLeastBusy, RouteSpendBalanced, RouteCheapest, RouteFastest:
+		p.SetRoutePolicy(policy)
+	default:
+		p.SetRoutePolicy(RouteFallback)
+	}
+}
+
 func (p *Pool) routeOrder(model string, order []int) []int {
 	g := p.gateway()
 	if g.policy == "" || g.policy == RouteFallback {
 		return order
 	}
+	if g.policy == RouteRoundRobin {
+		out := g.keys.RotateOrder(model, order)
+		if out == nil {
+			return order
+		}
+		p.logger.Debug("pool: routing decision", "model", model,
+			"policy", string(g.policy), "reason", "rotation: round-robin skipping cooling lanes")
+		return out
+	}
 	var stats []LaneStat
 	if g.statsFn != nil {
 		stats = g.statsFn(model)
+	} else {
+		stats = p.defaultRouteStats(model)
 	}
 	if len(stats) == 0 {
 		out := g.keys.RotateOrder(model, order)

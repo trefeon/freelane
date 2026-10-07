@@ -103,7 +103,9 @@ type rawConfig struct {
 	// PoolOrderedPlacement records POOL_ORDERED_PLACEMENT (default false):
 	// prefer the lowest roster index that can serve a request, so a warm
 	// later lane never grants while an earlier lane can take the request.
-	PoolOrderedPlacement bool `json:"POOL_ORDERED_PLACEMENT"`
+	PoolOrderedPlacement bool   `json:"POOL_ORDERED_PLACEMENT"`
+	RoutingPolicy        string `json:"ROUTING_POLICY"`
+	ImmediateSpill       bool   `json:"IMMEDIATE_SPILL"`
 	// ConcurrentTurns records CONCURRENT_TURNS (default false): the
 	// experimental overlap bypass on the already-open session instance.
 	ConcurrentTurns bool `json:"CONCURRENT_TURNS"`
@@ -174,10 +176,12 @@ func defaultRawConfig() rawConfig {
 		SlotsPerAccount:        ptrInt(3),  // per account-model live turns (floor 1; bunker strictness is 1)
 		MaxSpillAccounts:       ptrInt(0),  // spill walk bound (0 = unbounded index chain)
 		PoolOrderedPlacement:   false,      // warm-lane grant keeps winning: prefer the lowest-index lane that can serve (set true to enable)
-		ConcurrentTurns:        false,      // FIFO turn gate keeps serializing the wire: overlapping chats wait (set true for the experimental shared-instance overlap)
-		MaturityEnabled:        true,       // streak maintenance on by default; set MATURITY_ENABLED=false to disable
-		MaturityTouchModel:     "",         // "" = auto: cheapest unmetered catalog row
-		MaturityTargetDays:     ptrInt(7),  // default 7-day streak target
+		RoutingPolicy:          "fallback",
+		ImmediateSpill:         false,
+		ConcurrentTurns:        false,     // FIFO turn gate keeps serializing the wire: overlapping chats wait (set true for the experimental shared-instance overlap)
+		MaturityEnabled:        true,      // streak maintenance on by default; set MATURITY_ENABLED=false to disable
+		MaturityTouchModel:     "",        // "" = auto: cheapest unmetered catalog row
+		MaturityTargetDays:     ptrInt(7), // default 7-day streak target
 	}
 }
 

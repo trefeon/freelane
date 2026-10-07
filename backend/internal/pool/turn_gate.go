@@ -72,6 +72,13 @@ type turnGate struct {
 	queue  []*turnWaiter
 }
 
+// busy reports whether the gate currently has an active wire turn or queued waiters.
+func (g *turnGate) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.holder != nil || len(g.queue) > 0
+}
+
 // turnHold is one granted wire turn. Identity (not the lease) guards release
 // so a double close or a resigned waiter can never free another turn's hold.
 type turnHold struct {

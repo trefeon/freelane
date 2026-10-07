@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -345,21 +346,89 @@ func sanitizeSystemMessageContent(content any) any {
 	}
 }
 
+var reWindowsDrive = regexp.MustCompile(`(?i)\b[a-zA-Z]:[\\/]`)
+
+// detectClientOS detects whether the client is on Windows, macOS, or Linux based on
+// explicit client hints, message contents (drive letters, platform markers), or fallback.
+func detectClientOS(payload map[string]any) string {
+	if payload == nil {
+		return defaultOS()
+	}
+	if v, ok := payload["client_os"].(string); ok && v != "" {
+		switch strings.ToLower(v) {
+		case "win32", "windows":
+			return "win32"
+		case "darwin", "macos":
+			return "darwin"
+		case "linux":
+			return "linux"
+		}
+	}
+
+	if rawMsgs, ok := payload["messages"].([]any); ok {
+		for _, m := range rawMsgs {
+			msg, ok := m.(map[string]any)
+			if !ok {
+				continue
+			}
+			content, _ := msg["content"].(string)
+			if content == "" {
+				if parts, ok := msg["content"].([]any); ok {
+					for _, p := range parts {
+						if partMap, ok := p.(map[string]any); ok {
+							if txt, ok := partMap["text"].(string); ok {
+								content += " " + txt
+							}
+						}
+					}
+				}
+			}
+			if content == "" {
+				continue
+			}
+			if strings.Contains(content, "win32") ||
+				strings.Contains(content, "OS: win32") ||
+				strings.Contains(content, "Windows NT") ||
+				strings.Contains(content, "powershell") ||
+				reWindowsDrive.MatchString(content) {
+				return "win32"
+			}
+			if strings.Contains(content, "darwin") ||
+				strings.Contains(content, "macOS") ||
+				strings.Contains(content, "/Users/") {
+				return "darwin"
+			}
+		}
+	}
+	return defaultOS()
+}
+
+func defaultOS() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "darwin"
+	case "windows":
+		return "win32"
+	default:
+		return "linux"
+	}
+}
+
 // systemMarkerFor picks the canonical identity matching the run's root agent
 // family: base3 roots speak base3, everything else keeps the base2 marker.
-func systemMarkerFor(agentID, model string) string {
+func systemMarkerFor(agentID, model string, osName ...string) string {
 	if strings.HasPrefix(agentID, "base3") {
 		if model == "" {
 			model = "z-ai/glm-5.3-flash"
 		}
-		osName := "win32"
-		switch runtime.GOOS {
-		case "darwin":
-			osName = "darwin"
-		case "linux":
-			osName = "linux"
+		os := ""
+		if len(osName) > 0 {
+			os = osName[0]
 		}
-		return fmt.Sprintf(cliSystemMarkerBase3Instructions, time.Now().Format("January 2, 2006"), model, osName)
+		if os == "" {
+			os = defaultOS()
+		}
+		return fmt.Sprintf(cliSystemMarkerBase3Instructions, time.Now().Format("January 2, 2006"), model, os)
 	}
 	return cliSystemMarker
 }
@@ -388,7 +457,8 @@ func ensureCliSystemMarker(payload map[string]any, agentID string, model ...stri
 	if len(model) > 0 {
 		m = model[0]
 	}
-	marker := systemMarkerFor(agentID, m)
+	clientOS := detectClientOS(payload)
+	marker := systemMarkerFor(agentID, m, clientOS)
 	rawMsgs, ok := payload["messages"].([]any)
 	if !ok || len(rawMsgs) == 0 {
 		payload["messages"] = []any{

@@ -428,12 +428,10 @@ func (p *Pool) walkGates(ws *walkState, idx int, tok *tokenEntry) (skip bool) {
 // accounts. Off, the scan is byte-identical to the legacy arrival scan.
 func (p *Pool) scanWarmFree(ws *walkState, cap int) (tok *tokenEntry, idx int, permit *slotPermit) {
 	ordered := ws.cfg.PoolOrderedPlacement
-	// unsafeColdFree records an earlier admissible lane with a free slot
-	// whose seat is held by another model's turn: the walk WILL admit (and
-	// rotate) there, so a later warm grant must not be suppressed into that
-	// rotation. Only a cold lane nobody is currently dispatching on can
-	// pre-empt the warm scan.
 	unsafeColdFree := false
+	now := time.Now()
+	// Pass 1: Ideal warm grant — find an admissible lane with a usable warm session
+	// that is completely IDLE (not executing an active wire turn or holding the seat).
 	for _, i := range ws.order {
 		if err := ws.ctx.Err(); err != nil {
 			return nil, -1, nil
@@ -442,7 +440,7 @@ func (p *Pool) scanWarmFree(ws *walkState, cap int) (tok *tokenEntry, idx int, p
 			continue
 		}
 		t := (*ws.toks)[i]
-		now := time.Now()
+
 		if !p.laneAdmissible(t, i, ws.model, ws.cfg, now, ws.skipHinted) {
 			continue
 		}
@@ -460,9 +458,52 @@ func (p *Pool) scanWarmFree(ws *walkState, cap int) (tok *tokenEntry, idx int, p
 			if unsafeColdFree {
 				continue
 			}
-			// The walk takes this lane; do not hand the request to a
-			// later warm lane first.
+			// Ordered placement: walk takes this earlier cold lane.
 			return nil, -1, nil
+		}
+		// Subagent concurrency: if an upstream wire turn is actively running on this account,
+		// skip in Pass 1 so we find an idle warm lane first.
+		if t.turn.busy() {
+			continue
+		}
+		if permit, _, ok := p.slotTry(slotKey{entry: t, model: ws.model}, cap); ok {
+			return t, i, permit
+		}
+	}
+
+	// Pass 2: If every warm lane is currently executing a turn, and subagent scale-out
+	// or immediate spill is enabled, check if an idle sibling account exists in the pool.
+	// If so, do not stack on the busy warm lane; return nil so scaleoutFrom admits and
+	// opens a session on the idle account, allowing concurrent subagent execution!
+	if ws.cfg.ImmediateSpill || ws.cfg.RoutingPolicy == "least_busy" {
+		for _, i := range ws.order {
+			if i < 0 || i >= len(*ws.toks) {
+				continue
+			}
+			t := (*ws.toks)[i]
+			if !p.laneAdmissible(t, i, ws.model, ws.cfg, now, ws.skipHinted) {
+				continue
+			}
+			if !t.seat.busy() && !t.turn.busy() && p.slotHasFree(slotKey{entry: t, model: ws.model}, cap) {
+				return nil, -1, nil
+			}
+		}
+	}
+	// Pass 3: All admissible lanes are busy. Fall back to standard warm grant
+	// on the first lane with a free slot.
+	for _, i := range ws.order {
+		if err := ws.ctx.Err(); err != nil {
+			return nil, -1, nil
+		}
+		if i < 0 || i >= len(*ws.toks) {
+			continue
+		}
+		t := (*ws.toks)[i]
+		if !p.laneAdmissible(t, i, ws.model, ws.cfg, now, ws.skipHinted) {
+			continue
+		}
+		if !sessionUsableForModel(t, ws.model) {
+			continue
 		}
 		if permit, _, ok := p.slotTry(slotKey{entry: t, model: ws.model}, cap); ok {
 			return t, i, permit
@@ -592,7 +633,7 @@ func (p *Pool) scaleoutFrom(ws *walkState, start, cap, depth int, wait time.Dura
 		}
 		permit, live, ok := p.slotTry(slotKey{entry: tok, model: ws.model}, cap)
 		if !ok {
-			if park {
+			if park && p.shouldParkOnFull(ws, pos, cap) {
 				return p.parkOnFullLane(ws, pos, cap, depth, wait)
 			}
 			// A full lane is not an upstream refusal, so it writes no
@@ -602,6 +643,16 @@ func (p *Pool) scaleoutFrom(ws *walkState, start, cap, depth int, wait time.Dura
 			if !ws.spill.note(copyQueueSignal(entryQerr, idx, cap, live), cap) {
 				return p.walkTail(ws)
 			}
+			continue
+		}
+		// Subagent concurrency scale-out: if this lane is already executing a
+		// wire turn or holds a seat, and an idle sibling account is available,
+		// Subagent concurrency scale-out: if this lane is already executing a
+		// wire turn, and an idle sibling account is available, bypass this busy
+		// lane so the sibling can execute concurrently.
+		if (ws.cfg.ImmediateSpill || ws.cfg.RoutingPolicy == "least_busy") &&
+			tok.turn.busy() && p.hasIdleSibling(ws, pos, cap) {
+			permit.Release()
 			continue
 		}
 		switch res := p.admitOnLane(ws, idx, tok, permit); res.outcome {
@@ -667,6 +718,50 @@ func (p *Pool) parkOnFullLane(ws *walkState, pos, cap, depth int, wait time.Dura
 		// grant; a fresh full wait would stack two QUEUE_WAITs.
 		return p.scaleoutFrom(ws, posInOrder(ws, idx)+1, cap, depth, wait, nil, false)
 	}
+}
+
+// shouldParkOnFull reports whether the walk should park on a full lane's
+// FIFO queue (true) or immediately spill past it because a sibling candidate
+// has a free slot ready right now (false).
+func (p *Pool) shouldParkOnFull(ws *walkState, pos, cap int) bool {
+	if !ws.cfg.ImmediateSpill {
+		return true
+	}
+	now := time.Now()
+	for nextPos := pos + 1; nextPos < len(ws.order); nextPos++ {
+		nextIdx := ws.order[nextPos]
+		if nextIdx < 0 || nextIdx >= len(*ws.toks) {
+			continue
+		}
+		nextTok := (*ws.toks)[nextIdx]
+		if !p.laneAdmissible(nextTok, nextIdx, ws.model, ws.cfg, now, ws.skipHinted) {
+			continue
+		}
+		if p.slotHasFree(slotKey{entry: nextTok, model: ws.model}, cap) && !nextTok.seat.busy() {
+			return false // Sibling has an idle slot ready to serve immediately
+		}
+	}
+	return true // No sibling has an idle slot; must park on queue
+}
+
+// hasIdleSibling reports whether an eligible sibling lane later in ws.order
+// has an idle turn and seat ready to serve concurrently without queueing.
+func (p *Pool) hasIdleSibling(ws *walkState, pos, cap int) bool {
+	now := time.Now()
+	for nextPos := pos + 1; nextPos < len(ws.order); nextPos++ {
+		nextIdx := ws.order[nextPos]
+		if nextIdx < 0 || nextIdx >= len(*ws.toks) {
+			continue
+		}
+		nextTok := (*ws.toks)[nextIdx]
+		if !p.laneAdmissible(nextTok, nextIdx, ws.model, ws.cfg, now, ws.skipHinted) {
+			continue
+		}
+		if p.slotHasFree(slotKey{entry: nextTok, model: ws.model}, cap) && !nextTok.seat.busy() && !nextTok.turn.busy() {
+			return true
+		}
+	}
+	return false
 }
 
 // modelRequeue parks the caller for a same-lane quota requeue (I5): it

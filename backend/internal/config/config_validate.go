@@ -56,6 +56,14 @@ func (c Config) Validate() error {
 		return errors.New("MAX_SPILL_ACCOUNTS cannot be negative (0 = unbounded)")
 	case c.MaturityTargetDays < 1 || c.MaturityTargetDays > 28:
 		return fmt.Errorf("MATURITY_TARGET_DAYS must be an integer in 1..28 (got %d)", c.MaturityTargetDays)
+	case c.RoutingPolicy != "" &&
+		c.RoutingPolicy != "fallback" &&
+		c.RoutingPolicy != "least_busy" &&
+		c.RoutingPolicy != "round_robin" &&
+		c.RoutingPolicy != "spend_balanced" &&
+		c.RoutingPolicy != "cheapest" &&
+		c.RoutingPolicy != "fastest":
+		return fmt.Errorf("ROUTING_POLICY %q invalid: must be fallback, least_busy, round_robin, spend_balanced, cheapest, or fastest", c.RoutingPolicy)
 	}
 	// PIN_MODEL cross-check: legacy slot keys must address a configured
 	// AUTH_TOKENS position, so a typo surfaces at load instead of silently

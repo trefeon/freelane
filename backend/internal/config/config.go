@@ -266,6 +266,12 @@ type Config struct {
 	// (preferring it would rotate that turn's session out). Off, the warm
 	// arrival scan is unchanged. Live-apply (read per Acquire).
 	PoolOrderedPlacement bool
+	// RoutingPolicy selects the pool lane-choice policy (ROUTING_POLICY;
+	// default "fallback", valid "fallback" | "least_busy" | "round_robin" | "spend_balanced" | "cheapest" | "fastest").
+	RoutingPolicy string
+	// ImmediateSpill skips parking on a full lane when any sibling account
+	// has a free slot ready to serve immediately (IMMEDIATE_SPILL; default true).
+	ImmediateSpill bool
 	// ConcurrentTurns opens the experimental shared-instance overlap
 	// (CONCURRENT_TURNS; default false): when set, Pool.Chat skips the
 	// FIFO turn-gate wait and POSTs on the already-open session instance

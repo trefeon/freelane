@@ -9,11 +9,12 @@ import (
 // SessionSnapshot is a lock-free best-effort view of the cached session
 // state, for healthz-style reporting (pool.TokenSnapshot).
 type SessionSnapshot struct {
-	Status        string
-	InstanceID    string
-	Model         string
-	QueuePosition int
-	QueueDepth    int
+	Status         string
+	InstanceID     string
+	Model          string
+	RequestedModel string
+	QueuePosition  int
+	QueueDepth     int
 	// RemainingMs is the server-authoritative milliseconds left in the active
 	// session (wire remainingMs); 0 when absent.
 	RemainingMs int64

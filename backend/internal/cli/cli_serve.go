@@ -403,6 +403,11 @@ func Serve(configPath string, verbose bool, version string) int {
 	}
 	// Prewarm + the 60s maintain loop run until ctx is canceled (shutdown).
 	p.Start(ctx)
+	// Upstream version watcher polls npm registry periodically to detect
+	// CLI releases and safely hot-reload runtime facts, preventing account bans.
+	versionWatcher := upstream.NewVersionWatcher(15*time.Minute, logger)
+	versionWatcher.Start(ctx)
+	defer versionWatcher.Stop()
 
 	// Egress probing is NOT a risk-engine feed (#123): nothing in the request
 	// path consults the probe's IP/country. It IS wired into startup now, with

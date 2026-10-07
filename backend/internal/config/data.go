@@ -148,6 +148,10 @@ func renderKey(c *Config, key string) (val string, valueIsSecret bool) {
 		return strconv.Itoa(c.MaxSpillAccounts), false
 	case "POOL_ORDERED_PLACEMENT":
 		return strconv.FormatBool(c.PoolOrderedPlacement), false
+	case "ROUTING_POLICY":
+		return c.RoutingPolicy, false
+	case "IMMEDIATE_SPILL":
+		return strconv.FormatBool(c.ImmediateSpill), false
 	case "CONCURRENT_TURNS":
 		return strconv.FormatBool(c.ConcurrentTurns), false
 	case "COMPRESS_PROMPT":

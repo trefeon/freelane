@@ -32,17 +32,27 @@ const (
 	// rolling TTFT — a cold lane may be the fastest, and it must be
 	// measured before it can rank.
 	RouteFastest RoutePolicy = "fastest"
+	// RouteRoundRobin rotates across healthy accounts skipping cooling keys.
+	RouteRoundRobin RoutePolicy = "round_robin"
+	// RouteLeastBusy walks accounts with the lowest live turns and queued waiters first.
+	RouteLeastBusy RoutePolicy = "least_busy"
+	// RouteSpendBalanced walks accounts with the lowest daily spend first.
+	RouteSpendBalanced RoutePolicy = "spend_balanced"
 )
 
 // LaneStat is one eligible lane's routing signal. Cost unknown means
 // HasCost is false (not zero cost); TTFT unknown means Cold is true (not
 // instant).
 type LaneStat struct {
-	Account int
-	Cost    float64
-	HasCost bool
-	TTFT    time.Duration
-	Cold    bool
+	Account   int
+	Cost      float64
+	HasCost   bool
+	TTFT      time.Duration
+	Cold      bool
+	LiveTurns int
+	Queued    int
+	SpendDay  int64
+	Freebucks float64
 }
 
 // RoutingDecision is one reorder answer: the lane visit order plus the
@@ -63,6 +73,10 @@ func (p RoutePolicy) Reorder(order []int, stats []LaneStat) RoutingDecision {
 		return reorderCheapest(order, stats)
 	case RouteFastest:
 		return reorderFastest(order, stats)
+	case RouteLeastBusy:
+		return reorderLeastBusy(order, stats)
+	case RouteSpendBalanced:
+		return reorderSpendBalanced(order, stats)
 	default:
 		out := append([]int(nil), order...)
 		return RoutingDecision{Policy: RouteFallback, Order: out, Reason: "fallback: strict roster order"}
@@ -148,6 +162,64 @@ func reorderFastest(order []int, stats []LaneStat) RoutingDecision {
 		}
 	}
 	return RoutingDecision{Policy: RouteFastest, Order: out, Reason: "fastest: " + strings.Join(chain, " → ")}
+}
+
+func reorderLeastBusy(order []int, stats []LaneStat) RoutingDecision {
+	byAcct := statByAccount(stats)
+	out := append([]int(nil), order...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, aok := byAcct[out[i]]
+		b, bok := byAcct[out[j]]
+		if !aok && !bok {
+			return false
+		}
+		if !aok {
+			return false
+		}
+		if !bok {
+			return true
+		}
+		aload := a.LiveTurns + a.Queued
+		bload := b.LiveTurns + b.Queued
+		return aload < bload
+	})
+	var chain []string
+	for _, idx := range out {
+		if s, ok := byAcct[idx]; ok {
+			chain = append(chain, fmt.Sprintf("%d(turns=%d,queue=%d)", idx, s.LiveTurns, s.Queued))
+		} else {
+			chain = append(chain, fmt.Sprintf("%d(unknown-last)", idx))
+		}
+	}
+	return RoutingDecision{Policy: RouteLeastBusy, Order: out, Reason: "least_busy: " + strings.Join(chain, " → ")}
+}
+
+func reorderSpendBalanced(order []int, stats []LaneStat) RoutingDecision {
+	byAcct := statByAccount(stats)
+	out := append([]int(nil), order...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, aok := byAcct[out[i]]
+		b, bok := byAcct[out[j]]
+		if !aok && !bok {
+			return false
+		}
+		if !aok {
+			return false
+		}
+		if !bok {
+			return true
+		}
+		return a.SpendDay < b.SpendDay
+	})
+	var chain []string
+	for _, idx := range out {
+		if s, ok := byAcct[idx]; ok {
+			chain = append(chain, fmt.Sprintf("%d(spend=%d)", idx, s.SpendDay))
+		} else {
+			chain = append(chain, fmt.Sprintf("%d(unknown-last)", idx))
+		}
+	}
+	return RoutingDecision{Policy: RouteSpendBalanced, Order: out, Reason: "spend_balanced: " + strings.Join(chain, " → ")}
 }
 
 // CompileAliases resolves a virtual-model alias table to terminal model

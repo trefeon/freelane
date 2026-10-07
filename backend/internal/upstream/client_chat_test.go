@@ -544,6 +544,18 @@ func TestEnsureCliSystemMarkerBranches(t *testing.T) {
 		}
 	})
 
+	t.Run("base3 agent detects windows client from path", func(t *testing.T) {
+		p := map[string]any{"messages": []any{
+			map[string]any{"role": "user", "content": `Working directory: D:\github_repo\testing_all_here`},
+		}}
+		ensureCliSystemMarker(p, "base3-free-luna")
+		msgs := p["messages"].([]any)
+		got := msgs[0].(map[string]any)["content"].(string)
+		if !strings.Contains(got, "Operating System: win32") {
+			t.Errorf("base3 opening did not detect win32 from Windows path: %s", got)
+		}
+	})
+
 	t.Run("empty agent id keeps base2 marker", func(t *testing.T) {
 		p := map[string]any{"messages": []any{
 			map[string]any{"role": "user", "content": "u"},

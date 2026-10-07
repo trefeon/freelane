@@ -438,8 +438,13 @@ func (m *Manager) adoptHolderSeat(ctx context.Context, st *upstream.SessionState
 func (m *Manager) releaseHeldSlotForTarget(ctx context.Context, targetModel string) {
 	m.mu.Lock()
 	held := m.state
-	if held == nil || held.instanceID == "" || held.model == "" || held.model == targetModel || held.status != "active" || !sessionUsable(held) {
+	if held == nil || held.instanceID == "" || held.model == "" || modelsMatch(held.model, held.requestedModel, targetModel) || held.status != "active" || !sessionUsable(held) {
 		m.mu.Unlock()
+		return
+	}
+	if m.reAdmitGate != nil && !m.reAdmitGate() {
+		m.mu.Unlock()
+		slog.Debug("session: model switch release deferred, seat in use", "instance_id", held.instanceID, "held_model", held.model, "target_model", targetModel)
 		return
 	}
 	oldID := held.instanceID
@@ -590,6 +595,7 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 				status:             "active",
 				instanceID:         st.InstanceID,
 				model:              model,
+				requestedModel:     targetModel,
 				expiresAt:          st.ExpiresAt,
 				gracePeriodEndsAt:  graceEndFromState(st.ExpiresAt, st.GracePeriodEndsAt),
 				countryCode:        st.CountryCode,
@@ -657,11 +663,15 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 				pollAt = time.Now().Add(wait)
 			}
 			model := st.Model
+			if model == "" {
+				model = targetModel
+			}
 			m.mu.Lock()
 			m.commit(&cachedState{
 				status:             "queued",
 				instanceID:         st.InstanceID,
 				model:              model,
+				requestedModel:     targetModel,
 				position:           st.Position,
 				queueDepth:         st.QueueDepth,
 				pollAt:             pollAt,
@@ -703,6 +713,7 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 						status:            "ended",
 						instanceID:        st.InstanceID,
 						model:             model,
+						requestedModel:    targetModel,
 						expiresAt:         st.ExpiresAt,
 						gracePeriodEndsAt: graceEnd,
 					})
