@@ -166,6 +166,11 @@ var keyCatalog = []KeyDef{
 		Description: `Finish runs after this idle period (0 = disabled; SAFE_MODE sets 30m when unset).`,
 	},
 	{
+		Key: "IMMEDIATE_SPILL", Group: GroupPool, Kind: "bool",
+		Default:     "false",
+		Description: `Skip parking on a full account when a sibling can serve immediately, and let a same-model lane mid-turn yield to an idle sibling so subagents run concurrently (default false). Cross-model isolation is unconditional and does not consult this knob. Applies live on reload.`,
+	},
+	{
 		Key: "MATURITY_ENABLED", Group: GroupPool, Kind: "bool",
 		Default:     "true",
 		Description: `Global kill-switch for streak-maturity automation (default true). When false, no maturity touch ever fires.`,
@@ -229,6 +234,12 @@ var keyCatalog = []KeyDef{
 		Key: "ROTATION_INTERVAL", Group: GroupPool, Kind: "text", RestartOnly: true, Hidden: true,
 		Default:     "6h",
 		Description: `Agent-run rotation interval.`,
+	},
+	{
+		Key: "ROUTING_POLICY", Group: GroupPool, Kind: "select",
+		Enum:        []string{"fallback", "least_busy", "round_robin", "spend_balanced", "cheapest", "fastest"},
+		Default:     "fallback",
+		Description: `Lane-choice policy: "fallback" walks strict account order; "least_busy" prefers the lowest live turns; "round_robin" rotates across healthy accounts; "spend_balanced" prefers the lowest daily spend; "cheapest" ranks by each account's own server-sent Freebucks price (unpriced accounts rank last); "fastest" prefers the lowest rolling time-to-first-byte, measuring unmeasured accounts first. Eligibility, refusals and tail precedence are unchanged. Applies live on reload.`,
 	},
 	{
 		Key: "RUNS_DRAIN_QUEUE_CAP", Group: GroupPool, Kind: "int", RestartOnly: true, Hidden: true,

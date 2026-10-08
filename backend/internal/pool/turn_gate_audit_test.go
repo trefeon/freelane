@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"freebuff-proxy/backend/internal/config"
 	"freebuff-proxy/backend/internal/session"
 	"freebuff-proxy/backend/internal/testutil"
 	"freebuff-proxy/backend/internal/upstream"
@@ -498,16 +499,29 @@ func TestOmpAuditTurnGateGraceExpiryReusesSession(t *testing.T) {
 	ompAuditAssertGateIdle(t, leaseB)
 }
 
-// TestOmpAuditTurnGateModelSwitchStaleSafe proves a model switch that rotates
-// the account's single seat leaves no corruption: the switching turn serves
-// on the new row while the displaced same-account lease fails fast and
-// honestly, each run FINISHed exactly once.
-func TestOmpAuditTurnGateModelSwitchStaleSafe(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	mock.InstanceID = "inst-modelA"
-	mock.ChatBody = testutil.SSEEvent(`{"id":"chatcmpl-sw","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"sw"},"finish_reason":"stop"}]}`)
-	p := newTestPool(t, mock)
+// TestOmpAuditTurnGateModelSwitchFailsOver proves a request for a second
+// model NEVER rotates an account that is already serving the first: the
+// switch lands on another pooled account and the in-flight turn is left
+// alone.
+//
+// This test previously asserted the OPPOSITE contract — that the switch
+// rotates the account's single seat and the displaced lease then fails fast
+// with 409 session_superseded ("no corruption"). That is precisely the
+// "hot account is affected" behavior this project was asked to eliminate: the
+// displaced turn dies because the session moved out from under it. The seat
+// gate already refused to DELETE the old row in that situation; the defect
+// was that refresh then admitted anyway. Now the rotation is refused
+// outright (session.ErrAccountSessionInUse) and the walk fails over.
+func TestOmpAuditTurnGateModelSwitchFailsOver(t *testing.T) {
+	mock0 := testutil.NewMock()
+	defer mock0.Close()
+	mock0.InstanceID = "inst-modelA"
+	mock1 := testutil.NewMock()
+	defer mock1.Close()
+	mock1.InstanceID = "inst-modelB"
+	mock0.ChatBody = testutil.SSEEvent(`{"id":"chatcmpl-sw","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"sw"},"finish_reason":"stop"}]}`)
+	mock1.ChatBody = mock0.ChatBody
+	p := newSmartTestPool(t, func(c *config.Config) { c.SlotsPerAccount = 1 }, mock0, mock1)
 
 	leaseA, err := p.Acquire(context.Background(), modelA)
 	if err != nil {
@@ -515,39 +529,49 @@ func TestOmpAuditTurnGateModelSwitchStaleSafe(t *testing.T) {
 	}
 	runA := leaseA.Run.RunID
 
-	mock.InstanceID = "inst-modelB"
 	leaseB, err := p.Acquire(context.Background(), modelB)
+	if err != nil {
+		t.Fatalf("modelB acquire: %v (must fail over to the idle account, not rotate the busy one)", err)
+	}
+	if leaseB.Token == leaseA.Token {
+		t.Fatalf("modelB landed on account #%d, the one already serving modelA", leaseB.Token+1)
+	}
+	if leaseA.SessionInstanceID != "inst-modelA" {
+		t.Fatalf("displaced account's instance = %q, want inst-modelA untouched", leaseA.SessionInstanceID)
+	}
+
+	// The originally-leased turn must still succeed: nothing superseded it.
+	if err := ompAuditFullTurn(context.Background(), p, leaseA, "original-turn"); err != nil {
+		t.Fatalf("the in-flight model's turn failed after a second-model request: %v", err)
+	}
+	_ = runA
+	p.LeaseRelease(leaseA)
+	p.LeaseRelease(leaseB)
+}
+
+// TestOmpAuditTurnGateModelSwitchRefusedSingleAccount is the same contract
+// with no sibling to fail over to: the request is REFUSED (naming the knob)
+// rather than quietly superseding the in-flight turn.
+func TestOmpAuditTurnGateModelSwitchRefusedSingleAccount(t *testing.T) {
+	mock := testutil.NewMock()
+	defer mock.Close()
+	mock.InstanceID = "inst-modelA"
+	mock.ChatBody = testutil.SSEEvent(`{"id":"chatcmpl-sw","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"sw"},"finish_reason":"stop"}]}`)
+	p := newSmartTestPool(t, func(c *config.Config) {
+		c.SlotsPerAccount = 1
+		c.ModelTakeoverIdle = time.Minute
+	}, mock)
+
+	leaseA, err := p.Acquire(context.Background(), modelA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leaseB.SessionInstanceID != "inst-modelB" {
-		t.Fatalf("switched instance = %q, want the new row", leaseB.SessionInstanceID)
-	}
+	defer p.LeaseRelease(leaseA)
 
-	if err := ompAuditFullTurn(context.Background(), p, leaseB, "switched-turn"); err != nil {
-		t.Fatalf("switched turn failed: %v", err)
+	if _, err := p.Acquire(context.Background(), modelB); err == nil {
+		t.Fatal("modelB acquire on a single busy account succeeded; it must be refused rather than superseding the modelA session")
 	}
-	opts := upstream.ChatOptions{Model: leaseA.Model, RunID: runA, SessionInstanceID: leaseA.SessionInstanceID}
-	if _, err := p.Chat(context.Background(), leaseA, opts, []byte(`{"model":"m","messages":[{"role":"user","content":"displaced"}]}`)); err == nil {
-		t.Fatal("displaced chat succeeded, want typed 409 session_superseded")
-	} else if !errors.Is(err, upstream.ErrSessionSuperseded) {
-		t.Fatalf("displaced chat err = %v, want ErrSessionSuperseded", err)
-	}
-	p.MarkRunFailed(leaseA)
-	p.FinishLeaseRun(context.Background(), leaseA)
-	p.LeaseRelease(leaseA)
-
-	if got := len(mock.RecordedChatHeaders); got != 1 {
-		t.Errorf("upstream chats = %d, want 1 (switched turn only)", got)
-	}
-	eventually(t, "both runs FINISHed", func() bool {
-		return len(mock.FinishedRunsSnapshot()) == 2
-	})
-	byRun := ompAuditFinishedByRun(mock)
-	if len(byRun[runA]) != 1 {
-		t.Errorf("displaced run finishes = %d, want exactly once", len(byRun[runA]))
-	}
-	if len(byRun[leaseB.Run.RunID]) != 1 {
-		t.Errorf("switched run finishes = %d, want exactly once", len(byRun[leaseB.Run.RunID]))
+	if leaseA.SessionInstanceID != "inst-modelA" {
+		t.Errorf("instance = %q, want inst-modelA untouched", leaseA.SessionInstanceID)
 	}
 }

@@ -198,6 +198,16 @@
     "description": "Finish runs after this idle period (0 = disabled; SAFE_MODE sets 30m when unset)."
   },
   {
+    "key": "IMMEDIATE_SPILL",
+    "group": "pool",
+    "kind": "bool",
+    "default": "false",
+    "restart_only": false,
+    "secret": false,
+    "essential": false,
+    "description": "Skip parking on a full account when a sibling can serve immediately, and let a same-model lane mid-turn yield to an idle sibling so subagents run concurrently (default false). Cross-model isolation is unconditional and does not consult this knob. Applies live on reload."
+  },
+  {
     "key": "MATURITY_ENABLED",
     "group": "pool",
     "kind": "bool",
@@ -328,6 +338,24 @@
     "essential": false,
     "hidden": true,
     "description": "Agent-run rotation interval."
+  },
+  {
+    "key": "ROUTING_POLICY",
+    "group": "pool",
+    "kind": "select",
+    "enum": [
+      "fallback",
+      "least_busy",
+      "round_robin",
+      "spend_balanced",
+      "cheapest",
+      "fastest"
+    ],
+    "default": "fallback",
+    "restart_only": false,
+    "secret": false,
+    "essential": false,
+    "description": "Lane-choice policy: \"fallback\" walks strict account order; \"least_busy\" prefers the lowest live turns; \"round_robin\" rotates across healthy accounts; \"spend_balanced\" prefers the lowest daily spend; \"cheapest\" ranks by each account's own server-sent Freebucks price (unpriced accounts rank last); \"fastest\" prefers the lowest rolling time-to-first-byte, measuring unmeasured accounts first. Eligibility, refusals and tail precedence are unchanged. Applies live on reload."
   },
   {
     "key": "RUNS_DRAIN_QUEUE_CAP",

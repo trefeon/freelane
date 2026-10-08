@@ -308,7 +308,15 @@ func (m *Manager) EnsureSessionForModel(ctx context.Context, model string) (stri
 					// session authoritative — ride it rather than erroring a
 					// request that could still be served (through the grace drain).
 					if s != nil && sessionUsable(s) {
-						return s.instanceID, nil
+						if modelsMatch(s.model, s.requestedModel, model) {
+							return s.instanceID, nil
+						}
+						// The leader refreshed a DIFFERENT model's session and
+						// then failed. Riding it would dispatch this model
+						// upstream on another model's instance (the mismatch the
+						// success path below already guards against). Loop and
+						// become the leader for our own model instead.
+						continue
 					}
 					return "", err
 				}
