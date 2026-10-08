@@ -776,12 +776,18 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 			// (no fresh claim can admit), so later requests fail fast
 			// instead of churning rotations + POSTs until the TTL re-probes.
 			m.noteAdmissionStatus(status, st)
-			m.recordClaimReleased(targetModel)
 			m.rotateClaim(string(upstream.WireCodePurchaseClaimReleased))
 			if i+1 < maxRefreshIterations && !claimRetried {
 				claimRetried = true
 				continue
 			}
+			// Only record once the rotated retry is unavailable or already
+			// spent: that is the shape where the purchase itself is gone
+			// upstream. Recording before the retry would hard-down this
+			// model for claimReleasedTTL on a token that may well admit on
+			// the fresh claim — a self-inflicted 5-minute outage for every
+			// later request, with zero upstream contact to re-probe.
+			m.recordClaimReleased(targetModel)
 			return statusError(status, st)
 		case "banned", "country_blocked", "rate_limited", "ip_capped", "spend_limited", "session_model_mismatch", "limited_ip",
 			"consent_required", string(upstream.WireCodePurchaseInUse), string(upstream.WireCodePremiumSlotTaken),
