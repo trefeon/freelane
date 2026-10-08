@@ -152,6 +152,8 @@ func renderKey(c *Config, key string) (val string, valueIsSecret bool) {
 		return c.RoutingPolicy, false
 	case "IMMEDIATE_SPILL":
 		return strconv.FormatBool(c.ImmediateSpill), false
+	case "MODEL_TAKEOVER_IDLE":
+		return c.ModelTakeoverIdle.String(), false
 	case "CONCURRENT_TURNS":
 		return strconv.FormatBool(c.ConcurrentTurns), false
 	case "COMPRESS_PROMPT":

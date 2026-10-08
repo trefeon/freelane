@@ -137,6 +137,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 	overrideInt(&raw.MaxSpillAccounts, "MAX_SPILL_ACCOUNTS")
 	overrideBool(&raw.PoolOrderedPlacement, "POOL_ORDERED_PLACEMENT")
 	overrideString(&raw.RoutingPolicy, "ROUTING_POLICY")
+	overrideString(&raw.ModelTakeoverIdle, "MODEL_TAKEOVER_IDLE")
 	overrideBool(&raw.ImmediateSpill, "IMMEDIATE_SPILL")
 	overrideBool(&raw.ConcurrentTurns, "CONCURRENT_TURNS")
 	overrideFloat(&raw.RateLimitPerIP, "RATE_LIMIT_PER_IP")
@@ -355,6 +356,21 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 			queueWait = 30 * time.Second
 		}
 	}
+	// MODEL_TAKEOVER_IDLE is zero-tolerant in the OPPOSITE direction from
+	// QUEUE_WAIT: "" falls back to the 1m default, and an explicit "0" is
+	// MEANINGFUL (never take an account over), so it must not be folded
+	// back into the default.
+	modelTakeoverIdle := time.Minute
+	if v := strings.TrimSpace(raw.ModelTakeoverIdle); v != "" {
+		if v != "0" {
+			modelTakeoverIdle, err = parseDuration(v, "MODEL_TAKEOVER_IDLE")
+			if err != nil {
+				return Config{}, err
+			}
+		} else {
+			modelTakeoverIdle = 0
+		}
+	}
 	// QUEUE_DEPTH defaults to 16; 0 disables queueing (fail over at once
 	// when no live-turn slot is free); negative is rejected in Validate.
 	queueDepth := 16
@@ -422,6 +438,7 @@ func LoadOpts(configPath string, opts LoadOptions) (Config, error) {
 		PoolOrderedPlacement:     raw.PoolOrderedPlacement,
 		RoutingPolicy:            strings.TrimSpace(raw.RoutingPolicy),
 		ImmediateSpill:           raw.ImmediateSpill,
+		ModelTakeoverIdle:        modelTakeoverIdle,
 		ConcurrentTurns:          raw.ConcurrentTurns,
 		RateLimitPerIP:           rateLimitPerIP,
 		RateLimitBurst:           rateLimitBurst,
@@ -605,6 +622,7 @@ func applyMappedValues(raw *rawConfig, get func(string) string) {
 	overrideIntFrom(&raw.MaxSpillAccounts, get, "MAX_SPILL_ACCOUNTS")
 	overrideBoolFrom(&raw.PoolOrderedPlacement, get, "POOL_ORDERED_PLACEMENT")
 	overrideStringFrom(&raw.RoutingPolicy, get, "ROUTING_POLICY")
+	overrideStringFrom(&raw.ModelTakeoverIdle, get, "MODEL_TAKEOVER_IDLE")
 	overrideBoolFrom(&raw.ImmediateSpill, get, "IMMEDIATE_SPILL")
 	overrideBoolFrom(&raw.ConcurrentTurns, get, "CONCURRENT_TURNS")
 	overrideFloatFrom(&raw.RateLimitPerIP, get, "RATE_LIMIT_PER_IP")

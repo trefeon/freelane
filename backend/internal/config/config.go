@@ -274,8 +274,15 @@ type Config struct {
 	// mid-turn yield to an idle sibling (IMMEDIATE_SPILL; default false).
 	// Cross-model isolation is unconditional and does not consult this knob.
 	ImmediateSpill bool
+	// ModelTakeoverIdle is how long a pooled account's session must have sat
+	// unused before another model may take that account over
+	// (MODEL_TAKEOVER_IDLE; default 1m, 0 = never take over). Only ever
+	// consulted for a lane whose live session serves a DIFFERENT model while
+	// no turn is in flight: an actively streaming account is never taken
+	// over at any threshold. MODEL_TAKEOVER_IDLE is the only knob that
+	// decides it; ImmediateSpill does not.
+	ModelTakeoverIdle time.Duration
 	// ConcurrentTurns opens the experimental shared-instance overlap
-	// (CONCURRENT_TURNS; default false): when set, Pool.Chat skips the
 	// FIFO turn-gate wait and POSTs on the already-open session instance
 	// — but only while the lease still names the entry's current session.
 	// A rotated lease still fails fast with the typed 409

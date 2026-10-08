@@ -186,6 +186,11 @@ var keyCatalog = []KeyDef{
 		Description: `How many continuation accounts one request may spill to after its head lane's QUEUE_WAIT elapses (0 = unbounded, the full index chain; negative rejects the config). A 429 quota requeue never consumes spill budget. Applies live on reload.`,
 	},
 	{
+		Key: "MODEL_TAKEOVER_IDLE", Group: GroupPool, Kind: "text",
+		Default:     "1m",
+		Description: `How long a pooled account's session must sit unused before another model may take that account over (0 = never take over). An account actively streaming a turn is never taken over at any threshold. When every account is busy and none is idle long enough, the request is refused instead of thrashing a live session. Applies live on reload.`,
+	},
+	{
 		Key: "MODEL_UNAVAILABLE_CACHE_TTL", Group: GroupPool, Kind: "text", Hidden: true,
 		Default:     "1h",
 		Description: `How long a model_unavailable admission refusal is remembered per model (off-window models short-circuit to the fallback within the TTL).`,

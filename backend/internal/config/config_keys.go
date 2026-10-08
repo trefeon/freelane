@@ -106,6 +106,10 @@ type rawConfig struct {
 	PoolOrderedPlacement bool   `json:"POOL_ORDERED_PLACEMENT"`
 	RoutingPolicy        string `json:"ROUTING_POLICY"`
 	ImmediateSpill       bool   `json:"IMMEDIATE_SPILL"`
+	// ModelTakeoverIdle records MODEL_TAKEOVER_IDLE (default "1m", "0" =
+	// never): how long a foreign-model session must sit unused before
+	// another model may take that account over.
+	ModelTakeoverIdle string `json:"MODEL_TAKEOVER_IDLE"`
 	// ConcurrentTurns records CONCURRENT_TURNS (default false): the
 	// experimental overlap bypass on the already-open session instance.
 	ConcurrentTurns bool `json:"CONCURRENT_TURNS"`
@@ -178,6 +182,7 @@ func defaultRawConfig() rawConfig {
 		PoolOrderedPlacement:   false,      // warm-lane grant keeps winning: prefer the lowest-index lane that can serve (set true to enable)
 		RoutingPolicy:          "fallback",
 		ImmediateSpill:         false,
+		ModelTakeoverIdle:      "1m",      // foreign-model session must sit unused this long before another model takes the account (0 = never)
 		ConcurrentTurns:        false,     // FIFO turn gate keeps serializing the wire: overlapping chats wait (set true for the experimental shared-instance overlap)
 		MaturityEnabled:        true,      // streak maintenance on by default; set MATURITY_ENABLED=false to disable
 		MaturityTouchModel:     "",        // "" = auto: cheapest unmetered catalog row

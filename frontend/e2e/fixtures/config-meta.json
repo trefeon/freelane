@@ -238,6 +238,16 @@
     "description": "How many continuation accounts one request may spill to after its head lane's QUEUE_WAIT elapses (0 = unbounded, the full index chain; negative rejects the config). A 429 quota requeue never consumes spill budget. Applies live on reload."
   },
   {
+    "key": "MODEL_TAKEOVER_IDLE",
+    "group": "pool",
+    "kind": "text",
+    "default": "1m",
+    "restart_only": false,
+    "secret": false,
+    "essential": false,
+    "description": "How long a pooled account's session must sit unused before another model may take that account over (0 = never take over). An account actively streaming a turn is never taken over at any threshold. When every account is busy and none is idle long enough, the request is refused instead of thrashing a live session. Applies live on reload."
+  },
+  {
     "key": "MODEL_UNAVAILABLE_CACHE_TTL",
     "group": "pool",
     "kind": "text",

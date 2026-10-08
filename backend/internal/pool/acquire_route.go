@@ -645,14 +645,15 @@ func (p *Pool) scaleoutFrom(ws *walkState, start, cap, depth int, wait time.Dura
 			}
 			continue
 		}
-		// Cross-model isolation (unconditional): a lane whose upstream
-		// session serves a DIFFERENT model must never have that session
-		// switched while a turn is in flight. Upstream keeps one session
-		// per account, so admitting here ends the other model's session
-		// mid-flight (observed: "slot released on model switch ...
-		// status=ended"). An idle sibling serves the request instead.
-		if p.activeForeignModel(tok, ws.model) && p.hasIdleSibling(ws, pos, cap) {
+		// Cross-model takeover gate. Upstream keeps one session per account,
+		// so switching models ends the previous model's session. The lane is
+		// skipped (so the walk tries the next account, then refuses at the
+		// tail with a reason) unless the takeover window has elapsed:
+		// MODEL_TAKEOVER_IDLE=0 never takes an account over, and an account
+		// actively streaming a turn is never taken over at any setting.
+		if blocked, held := p.foreignModelBusy(ws.cfg, tok, ws.model, time.Now()); blocked {
 			permit.Release()
+			ws.errs = append(ws.errs, fmt.Sprintf("token-%d: session live on %q; not taking it over (MODEL_TAKEOVER_IDLE=%s)", idx+1, held, ws.cfg.ModelTakeoverIdle))
 			continue
 		}
 		// Same-model spill: with ImmediateSpill (or the least_busy policy) a
@@ -772,21 +773,57 @@ func (p *Pool) hasIdleSibling(ws *walkState, pos, cap int) bool {
 	return false
 }
 
-// activeForeignModel reports whether the lane is currently occupied — an
-// in-flight wire turn or a held seat — while its usable session serves a
-// DIFFERENT model than the requested one. Admitting the requested model on
-// such a lane switches the account's single upstream session, ending the
-// other model's session mid-flight, so callers prefer an idle sibling.
-// Empty-model sessions (a lane settled without a model) never count.
-func (p *Pool) activeForeignModel(tok *tokenEntry, model string) bool {
-	if tok == nil || (!tok.turn.busy() && !tok.seat.busy()) {
-		return false
+// foreignModelBusy reports whether the lane holds a usable session for a
+// DIFFERENT model that this request may not take over yet. Upstream keeps one
+// session per account, so switching models ends the previous model's session.
+//
+//   - An ACTIVE lane (in-flight wire turn or held seat) is never taken over,
+//
+// +//     at any threshold: taking it over destroys a turn in progress (observed
+//
+//	  live: "slot released on model switch ... status=ended").
+//	- An idle lane may be taken over only once its session has sat unused for
+//	  cfg.ModelTakeoverIdle (MODEL_TAKEOVER_IDLE, default 1m; 0 = never).
+//	  This is what stops two models from thrashing one account back and forth.
+//
+// Empty-model sessions (a lane settled without a model) are never foreign.
+// A lane that never served is treated as not-yet-idle, so a just-warmed
+// session is never taken over on the strength of a zero timestamp.
+func (p *Pool) foreignModelBusy(cfg *config.Config, tok *tokenEntry, model string, now time.Time) (blocked bool, held string) {
+	if tok == nil {
+		return false, ""
 	}
 	ss := tok.session.Snapshot()
 	if !ss.Usable() || ss.Model == "" {
-		return false
+		return false, ""
 	}
-	return ss.Model != model && ss.RequestedModel != model
+	if ss.Model == model || ss.RequestedModel == model {
+		return false, ""
+	}
+	if tok.turn.busy() || tok.seat.busy() {
+		return true, ss.Model
+	}
+	// POOL_ORDERED_PLACEMENT owns the IDLE-lane rotation decision (see
+	// docs/decisions/ordered-account-placement.md): the operator asked for
+	// lowest-index placement, whose contract is that an idle earlier lane
+	// rotates in place. MODEL_TAKEOVER_IDLE governs the default path. The
+	// streaming-lane rule above stays absolute either way — a live session
+	// is never ended mid-turn.
+	if cfg.PoolOrderedPlacement {
+		return false, ""
+	}
+	// 0 = never take over, whatever the idle history says.
+	if cfg.ModelTakeoverIdle <= 0 {
+		return true, ss.Model
+	}
+	lastOK := tok.lastOKAt.Load()
+	if lastOK <= 0 {
+		return true, ss.Model
+	}
+	if now.Sub(time.Unix(0, lastOK)) < cfg.ModelTakeoverIdle {
+		return true, ss.Model
+	}
+	return false, ""
 }
 
 // modelRequeue parks the caller for a same-lane quota requeue (I5): it
