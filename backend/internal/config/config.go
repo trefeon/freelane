@@ -270,7 +270,9 @@ type Config struct {
 	// default "fallback", valid "fallback" | "least_busy" | "round_robin" | "spend_balanced" | "cheapest" | "fastest").
 	RoutingPolicy string
 	// ImmediateSpill skips parking on a full lane when any sibling account
-	// has a free slot ready to serve immediately (IMMEDIATE_SPILL; default true).
+	// has a free slot ready to serve immediately, and lets a SAME-model lane
+	// mid-turn yield to an idle sibling (IMMEDIATE_SPILL; default false).
+	// Cross-model isolation is unconditional and does not consult this knob.
 	ImmediateSpill bool
 	// ConcurrentTurns opens the experimental shared-instance overlap
 	// (CONCURRENT_TURNS; default false): when set, Pool.Chat skips the

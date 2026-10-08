@@ -531,10 +531,13 @@ func TestSlotLedgerTwoSlotsThirdParks(t *testing.T) {
 }
 
 // TestSlotLedgerPerModelIsolation is the MASQ R2 isolation keeper: lanes
-// are keyed per (account, model), so 2 turns of modelA plus 2 turns of
-// modelB run together on account #1 (4 live turns) while account #2 sees
-// no contact at all. Cold per-model admission is work-conserving (modelB's
-// first touch admits instantly, zero park); hot sessions reuse the same.
+// are keyed per (account, model), so each model keeps its own live-turn
+// ledger. Under cross-model isolation (acquire_route.go activeForeignModel)
+// the two models land on DIFFERENT accounts: upstream keeps one session per
+// account, so sharing one account between two models would switch the
+// account's session mid-flight. 2 modelA turns run on account #1 and 2
+// modelB turns on account #2, both with zero parks — cold per-model
+// admission is work-conserving, hot sessions reuse the same.
 func TestSlotLedgerPerModelIsolation(t *testing.T) {
 	mock0 := testutil.NewMock()
 	t.Cleanup(mock0.Close)
@@ -571,33 +574,29 @@ func TestSlotLedgerPerModelIsolation(t *testing.T) {
 		held = append(held, l)
 	}
 	for i, l := range held {
-		if l.Token != 0 {
-			t.Fatalf("lease %d on account #%d, want #1 (2xA + 2xB share one account)", i, l.Token+1)
+		// 2 modelA turns on account #1, 2 modelB turns on account #2.
+		wantToken := 0
+		if i >= 2 {
+			wantToken = 1
 		}
-		switch {
-		case i < 2:
-			if l.QueueWait != 0 {
-				t.Fatalf("lease %d parked (%v), want zero parks (lane warm for modelA)", i, l.QueueWait)
-			}
-		case i == 2:
-			if l.QueueWait != 0 {
-				t.Fatalf("lease %d parked (%v), want 0 (cold per-model admits instantly)", i, l.QueueWait)
-			}
-		default:
-			if l.QueueWait != 0 {
-				t.Fatalf("lease %d parked (%v), want zero parks (modelB session hot)", i, l.QueueWait)
-			}
+		if l.Token != wantToken {
+			t.Fatalf("lease %d on account #%d, want #%d (cross-model isolation keeps each model's session on its own account)", i, l.Token+1, wantToken+1)
+		}
+		if l.QueueWait != 0 {
+			t.Fatalf("lease %d parked (%v), want zero parks (per-model admission admits instantly)", i, l.QueueWait)
 		}
 	}
-	entry := smartEntry(p, 0)
-	if got := p.slotLive(slotKey{entry: entry, model: modelA}); got != 2 {
+	if got := p.slotLive(slotKey{entry: smartEntry(p, 0), model: modelA}); got != 2 {
 		t.Fatalf("modelA lane live = %d, want 2", got)
 	}
-	if got := p.slotLive(slotKey{entry: entry, model: modelB}); got != 2 {
+	if got := p.slotLive(slotKey{entry: smartEntry(p, 1), model: modelB}); got != 2 {
 		t.Fatalf("modelB lane live = %d, want 2", got)
 	}
-	if n := mock1.RequestsSnapshot(); n != 0 {
-		t.Fatalf("account #2 touched (%d requests), want 0", n)
+	if got := p.slotLive(slotKey{entry: smartEntry(p, 0), model: modelB}); got != 0 {
+		t.Fatalf("modelB live turns on account #1 = %d, want 0 (per-model ledgers stay isolated)", got)
+	}
+	if got := p.slotLive(slotKey{entry: smartEntry(p, 1), model: modelA}); got != 0 {
+		t.Fatalf("modelA live turns on account #2 = %d, want 0 (per-model ledgers stay isolated)", got)
 	}
 }
 

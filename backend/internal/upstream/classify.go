@@ -111,6 +111,17 @@ func classifyError(status int, body string, hdr http.Header) error {
 		return &UpstreamError{Status: status, Body: truncate(body, 500)}
 	case status == http.StatusUnauthorized:
 		return fmt.Errorf("%w: %d %s", ErrAuthRejected, status, truncate(body, 200))
+	case status == http.StatusNotFound && containsAny(lower, "invalid api key", "user not found"):
+		// Upstream answers a dead/expired pooled credential with 404 + this
+		// wording instead of 401 (observed live on vps-us 2026-10-08, where
+		// "Probed 2: 1 ok, 1 rejected" wedged the whole pool). Left generic
+		// it matched no arm, so the token took no cooldown and stayed in
+		// the rotation: every request re-tried it and 502'd forever.
+		// Classified as auth-rejected so the pool's cooldown/quarantine path
+		// retires it and the surviving tokens carry the load. The bare 404
+		// markers ("not found", "session not found") are deliberately NOT
+		// matched, so session-liveness 404s keep their current meaning.
+		return fmt.Errorf("%w: %d %s", ErrAuthRejected, status, truncate(body, 200))
 	case status == http.StatusServiceUnavailable:
 		return &WaitingRoomError{RetryAfter: retryAfter, Detail: truncate(body, 200)}
 	case status == http.StatusPaymentRequired:

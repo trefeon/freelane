@@ -645,11 +645,19 @@ func (p *Pool) scaleoutFrom(ws *walkState, start, cap, depth int, wait time.Dura
 			}
 			continue
 		}
-		// Subagent concurrency scale-out: if this lane is already executing a
-		// wire turn or holds a seat, and an idle sibling account is available,
-		// Subagent concurrency scale-out: if this lane is already executing a
-		// wire turn, and an idle sibling account is available, bypass this busy
-		// lane so the sibling can execute concurrently.
+		// Cross-model isolation (unconditional): a lane whose upstream
+		// session serves a DIFFERENT model must never have that session
+		// switched while a turn is in flight. Upstream keeps one session
+		// per account, so admitting here ends the other model's session
+		// mid-flight (observed: "slot released on model switch ...
+		// status=ended"). An idle sibling serves the request instead.
+		if p.activeForeignModel(tok, ws.model) && p.hasIdleSibling(ws, pos, cap) {
+			permit.Release()
+			continue
+		}
+		// Same-model spill: with ImmediateSpill (or the least_busy policy) a
+		// lane already executing a wire turn yields to an idle sibling so
+		// subagents run concurrently instead of stacking on one account.
 		if (ws.cfg.ImmediateSpill || ws.cfg.RoutingPolicy == "least_busy") &&
 			tok.turn.busy() && p.hasIdleSibling(ws, pos, cap) {
 			permit.Release()
@@ -762,6 +770,23 @@ func (p *Pool) hasIdleSibling(ws *walkState, pos, cap int) bool {
 		}
 	}
 	return false
+}
+
+// activeForeignModel reports whether the lane is currently occupied — an
+// in-flight wire turn or a held seat — while its usable session serves a
+// DIFFERENT model than the requested one. Admitting the requested model on
+// such a lane switches the account's single upstream session, ending the
+// other model's session mid-flight, so callers prefer an idle sibling.
+// Empty-model sessions (a lane settled without a model) never count.
+func (p *Pool) activeForeignModel(tok *tokenEntry, model string) bool {
+	if tok == nil || (!tok.turn.busy() && !tok.seat.busy()) {
+		return false
+	}
+	ss := tok.session.Snapshot()
+	if !ss.Usable() || ss.Model == "" {
+		return false
+	}
+	return ss.Model != model && ss.RequestedModel != model
 }
 
 // modelRequeue parks the caller for a same-lane quota requeue (I5): it

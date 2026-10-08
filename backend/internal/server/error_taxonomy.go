@@ -50,6 +50,12 @@ func defaultHintForCode(code, message string) string {
 		return "Wallet balance moved since the spend limit was confirmed — re-pick the model to confirm the wallet spend."
 	case code == "first_tab_discount_changed":
 		return "Stale first-tab quote, nothing charged — pick the model again from the menu."
+	case code == "purchase_claim_released" || strings.Contains(lowerMsg, "purchase_claim_released"):
+		return "Upstream released the purchase behind this model's claim, so no fresh admission can mint it (account itself is healthy). Re-login / re-purchase for this model on the affected account (dashboard: released_models), or route to another account; retrying alone will not clear it."
+	case code == "purchase_in_use" || strings.Contains(lowerMsg, "purchase_in_use"):
+		return "Another turn holds this account's purchase for the model. The proxy now routes to an idle sibling account instead; if every account is busy the request waits."
+	case code == "purchase_capacity" || strings.Contains(lowerMsg, "purchase_capacity"):
+		return "Upstream sold out the purchase for this model on every pooled account right now. Retry with backoff, or pick another model."
 	case code == "model_locked":
 		return "The account holds an active session on another model — end it first, then pick again. The proxy never auto-switches models."
 	case code == "free_mode_legacy_luna_agent" || strings.Contains(lowerMsg, "free_mode_legacy_luna_agent"):
