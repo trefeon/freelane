@@ -136,6 +136,15 @@ func (p *Pool) defaultRouteStats(model string) []LaneStat {
 			Queued:    queued,
 			SpendDay:  spend.Day,
 		}
+		// Speed signal for RouteFastest: the lane's own rolling TTFB. A lane
+		// with no sample is Cold — it must be measured before it can rank,
+		// so the policy walks cold lanes first rather than reading a
+		// missing sample as an instant one.
+		if ttfb, ok := tok.ttfb.mean(); ok {
+			st.TTFT = ttfb
+		} else {
+			st.Cold = true
+		}
 		// Cost signal for RouteCheapest. The account's own Freebucks quote
 		// is server-sent per session (AGENTS.md 1), so the price is read
 		// here rather than synthesized. A model the quote does not price

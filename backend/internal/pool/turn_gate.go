@@ -61,6 +61,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // turnGate is one account's FIFO wire-turn queue. Zero-ready; guarded by mu,
@@ -99,6 +101,57 @@ type turnBody struct {
 	pool  *Pool
 	entry *tokenEntry
 	hold  *turnHold
+	// start is the instant the upstream POST began; firstRead records the
+	// lane's TTFB once, on the first bytes of the response.
+	start     time.Time
+	firstRead atomic.Bool
+}
+
+// Read records the account's TTFB on the first successful read, then passes
+// the bytes through untouched. The relay is the only consumer, so this adds
+// one atomic CAS per stream and nothing per chunk.
+func (b *turnBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 && b.entry != nil && b.firstRead.CompareAndSwap(false, true) {
+		b.entry.ttfb.record(time.Since(b.start))
+	}
+	return n, err
+}
+
+// ttfbEWMA is a lock-free exponentially weighted mean of time-to-first-byte
+// in microseconds. The first sample seeds it (0 means "no sample yet", which
+// // is how a cold lane is told apart from an instant one); later samples blend
+// at alpha 1/4 so one slow upstream response cannot dominate the ranking.
+type ttfbEWMA struct {
+	micros atomic.Int64
+}
+
+// record folds one sample in. Non-positive samples are ignored: a clock that
+// did not advance carries no information.
+func (e *ttfbEWMA) record(d time.Duration) {
+	us := d.Microseconds()
+	if us <= 0 {
+		return
+	}
+	for {
+		prev := e.micros.Load()
+		next := us
+		if prev > 0 {
+			next = (prev*3 + us) / 4
+		}
+		if e.micros.CompareAndSwap(prev, next) {
+			return
+		}
+	}
+}
+
+// mean returns the estimate and whether any sample was ever recorded.
+func (e *ttfbEWMA) mean() (time.Duration, bool) {
+	us := e.micros.Load()
+	if us <= 0 {
+		return 0, false
+	}
+	return time.Duration(us) * time.Microsecond, true
 }
 
 // Close closes the upstream stream, then hands the wire to the next waiter.

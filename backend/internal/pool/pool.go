@@ -480,6 +480,12 @@ type tokenEntry struct {
 	servedTotal atomic.Int64
 	lastOKAt    atomic.Int64
 
+	// ttfb is the entry's rolling time-to-first-byte estimate, recorded on
+	// the stream's first read (turn_gate.go). It is the only speed signal
+	// ROUTING_POLICY=fastest ranks on; nothing else stores a per-account
+	// latency, so a lane with no samples is Cold and is measured first.
+	ttfb ttfbEWMA
+
 	// drained ensures FinishAllRuns + EndSession runs at most once for a
 	// retired entry. drainRemovedToken is called from both LeaseRelease
 	// (when the last inflight releases) and pruneRetired; the sync.Once
@@ -1114,6 +1120,7 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 		if stale := p.turnStale(t.entry, lease.SessionInstanceID); stale != nil {
 			return nil, stale
 		}
+		start := time.Now()
 		rc, err := t.client.ChatCompletions(ctx, opts, body)
 		if err != nil {
 			return nil, err
@@ -1126,7 +1133,9 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 			p.markProbeDirty(t.entry)
 		}
 		p.requestsServed.Add(1)
-		return rc, nil
+		// Wrapped so the lane's TTFB is recorded on the first bytes here too
+		// (hold is nil, so Close's release stays a no-op).
+		return &turnBody{ReadCloser: rc, pool: p, entry: t.entry, start: start}, nil
 	}
 	// Turn gate (turn_gate.go): overlapping same-model turns on this account
 	// share one session instance, so their wire chats must not overlap —
@@ -1140,6 +1149,7 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 	if herr != nil {
 		return nil, herr
 	}
+	start := time.Now()
 	rc, err := t.client.ChatCompletions(ctx, opts, body)
 	if err != nil {
 		p.releaseTurn(t.entry, hold)
@@ -1153,7 +1163,7 @@ func (p *Pool) Chat(ctx context.Context, lease *Lease, opts upstream.ChatOptions
 		p.markProbeDirty(t.entry)
 	}
 	p.requestsServed.Add(1)
-	return &turnBody{ReadCloser: rc, pool: p, entry: t.entry, hold: hold}, nil
+	return &turnBody{ReadCloser: rc, pool: p, entry: t.entry, hold: hold, start: start}, nil
 }
 
 // EnsureTokenSession admits/creates an upstream session for a specific model on a specific token (dashboard dev action).
