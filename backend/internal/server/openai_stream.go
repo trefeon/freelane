@@ -183,28 +183,39 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 				s.ingestStreamReasoning(rw.streamModel, rw.reasoningParts, rw.contentParts, rw.toolIDs, rw.streamToolCalls)
 				return
 			}
-			clean, chunk, drop := convert.SanitizeChunkMapped(lc.line, s.convertOptions())
+			fc, drop, fallback := convert.TryFastChunk(lc.line, s.convertOptions().ReasoningInContent)
 			if drop {
 				// Non-chunk lines (upstream comments, junk frames) are never
 				// relayed and must NOT advance the keepalive timer: the
 				// client sees only real frames, so a steady dribble of
 				// upstream comments would starve it of liveness signals
 				// indefinitely (#161).
+				recycleLineChunk(lc)
 				continue
 			}
-			// The whole per-chunk rewrite gauntlet (end_turn track/strip,
-			// continuation drop, XML feed, tool-name restore, both finish
-			// flips, model/id/reasoning capture, usage capture, model
-			// stamp, role ensure) runs as one parse-mutate-marshal
-			// pipeline (issue #249). SanitizeChunkMapped already decoded
-			// the chunk, so the pipeline rewrites that map instead of a
-			// second decode of clean.
-			clean = rw.rewrite(clean, chunk)
+			// Typed fast path: text chunks relay verbatim without any map
+			// decode. Either decline (map-path markers, abnormal shape,
+			// active carryover state, fed XML work) falls through to the
+			// shared map decode+rewrite below.
+			var clean []byte
+			if !fallback {
+				clean = rw.rewriteFast(fc)
+			}
+			if clean == nil {
+				var dropped bool
+				if clean, dropped = s.rewriteMapChunk(rw, lc.line); dropped {
+					recycleLineChunk(lc)
+					continue
+				}
+			}
 			if first {
 				first = false
 				phasetiming.FromContext(ctx).Since(phasetiming.UpstreamTTFBMS, chatStart)
 			}
 			n, err := convert.WriteSSE(w, clean)
+			// clean (and the line it aliases on the fast path) is fully
+			// consumed by the write above: return the buffer to the pool.
+			recycleLineChunk(lc)
 			if err != nil {
 				stats.aborted = true
 				s.logger.Debug("stream write failed", "err", err)
@@ -213,7 +224,7 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 			stats.chunks++
 			stats.bytes += n
 			*lastWrite = time.Now()
-			flusher.Flush()
+			flushCoalesced(flusher, lines)
 		}
 	}
 }
@@ -498,23 +509,6 @@ func dropEndTurnContinuationsInChunk(chunk map[string]any, endTurnCallIndexes ma
 // carries the role in the first chunk of a chat completion stream and some
 // clients assemble message.role from it. Idempotent per stream via
 // roleSent; chunks that already carry role (or any later chunk) pass
-
-// bumpXMLCallIndex raises the per-stream synthetic tool-call index floor
-// past the largest native tool-call index in tcs (the chunk's existing
-// delta.tool_calls entries) so extracted XML fragments can never collide
-// with upstream indexes. The floor persists across chunks via the pointer,
-// so a floor established in one chunk applies to all later synthetics.
-func bumpXMLCallIndex(tcs []any, xmlCallIndex *int) {
-	for _, raw := range tcs {
-		tc, _ := raw.(map[string]any)
-		if tc == nil {
-			continue
-		}
-		if i, ok := tc["index"].(float64); ok && int(i) >= *xmlCallIndex {
-			*xmlCallIndex = int(i) + 1
-		}
-	}
-}
 
 // toolCallIndex extracts one delta.tool_calls fragment's index from either a
 // JSON-decoded chunk map (float64, the upstream wire shape) or a

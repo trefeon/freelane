@@ -25,6 +25,15 @@ type chunkRewriter struct {
 	xmlExtractor *convert.XMLToolCallExtractor
 	xmlCallIndex int
 	xmlCallsSeen bool
+	// xmlFed* carries a typed fast-path extractor outcome for the map
+	// fallback: the struct path feeds the extractor exactly once, so the
+	// map rewrite must apply the carried outcome instead of re-feeding
+	// (a second feed would duplicate calls and corrupt pending state).
+	xmlFedActive      bool
+	xmlFedTextChanged bool
+	xmlFedText        string
+	xmlFedFrags       []any
+	xmlFedAppended    bool
 
 	// end_turn pseudo-tool state.
 	endTurnCallIndexes map[int]bool
@@ -126,7 +135,7 @@ func (cr *chunkRewriter) rewrite(clean []byte, chunk map[string]any) []byte {
 	// through the extractor, withhold text inside a candidate block, and
 	// relay completed calls as native tool_calls fragments appended after
 	// any native ones.
-	mutatedFeed, appended := feedXMLToolCalls(cr.xmlExtractor, chunk, &cr.xmlCallIndex)
+	mutatedFeed, appended := cr.feedXMLStage(chunk)
 	mutated = mutatedFeed || mutated
 	if appended {
 		cr.xmlCallsSeen = true
@@ -205,6 +214,130 @@ func (cr *chunkRewriter) rewrite(clean []byte, chunk map[string]any) []byte {
 		return b
 	}
 	return clean
+}
+
+// feedXMLStage runs the pipeline's XML stage: the carried fast-path outcome
+// when the typed path already fed this chunk's content, otherwise the
+// shared map-path feed.
+func (cr *chunkRewriter) feedXMLStage(chunk map[string]any) (mutated, appended bool) {
+	if cr.xmlFedActive {
+		return cr.applyXMLFed(chunk)
+	}
+	return feedXMLToolCalls(cr.xmlExtractor, chunk, &cr.xmlCallIndex)
+}
+
+// applyXMLFed applies a typed fast-path extractor outcome to the map
+// chunk's choices[0] delta (the fast path only runs single-choice chunks,
+// and the map decodes the same bytes, so choices[0] is the fed delta).
+// Consumes the carried outcome.
+func (cr *chunkRewriter) applyXMLFed(chunk map[string]any) (mutated, appended bool) {
+	if !cr.xmlFedActive {
+		return false, false
+	}
+	cr.xmlFedActive = false
+	textChanged, appended := cr.xmlFedTextChanged, cr.xmlFedAppended
+	text, frags := cr.xmlFedText, cr.xmlFedFrags
+	cr.xmlFedTextChanged, cr.xmlFedAppended = false, false
+	cr.xmlFedText, cr.xmlFedFrags = "", nil
+	rawChoices, _ := chunk["choices"].([]any)
+	if len(rawChoices) == 0 {
+		return false, false
+	}
+	choice, _ := rawChoices[0].(map[string]any)
+	if choice == nil {
+		return false, false
+	}
+	delta, _ := choice["delta"].(map[string]any)
+	if delta == nil {
+		return false, false
+	}
+	if textChanged {
+		if text == "" {
+			delete(delta, "content")
+		} else {
+			delta["content"] = text
+		}
+	}
+	if appended {
+		delta["tool_calls"] = frags
+	}
+	return textChanged, appended
+}
+
+// rewriteFast runs the typed fast-path over one text chunk: the shared XML
+// feed (single-feed, state advances exactly as the map path) plus the
+// no-op verifications and capture, without any map decode. Returns the
+// verbatim clean bytes on success, or nil to decline: the caller falls
+// back to the map path, which picks up a fed XML outcome via applyXMLFed
+// instead of re-feeding. A nil return never consumed anything the map path
+// needs — extractor state is shared, capture fields are re-derivable.
+func (cr *chunkRewriter) rewriteFast(fc convert.FastChunk) []byte {
+	// First chunk may need role injection → map path.
+	if !cr.roleSent {
+		return nil
+	}
+	// Served-model stamp divergence → map path rewrites.
+	if served := cr.stats.servedModel; served != "" && fc.Model != served {
+		return nil
+	}
+	// Carryover states that act on terminal chunks without tool_calls:
+	// the end_turn finish flip, the reshape/fallback terminal flushes,
+	// and the extracted-call finish flip (only a "stop" finish flips).
+	if !cr.seenRealToolCalls && len(cr.endTurnCallIndexes) > 0 {
+		return nil
+	}
+	if len(cr.reshapeBuf) > 0 || len(cr.textFallbackIndexes) > 0 || len(cr.textFallbackArgs) > 0 {
+		return nil
+	}
+	if cr.xmlCallsSeen && fc.FinishReason == "stop" {
+		return nil
+	}
+	// XML feed through the shared extractor: the only stage with
+	// cross-chunk state on the text path. Non-identity outcomes decline
+	// with the outcome carried for the map fallback.
+	if fc.HasContent {
+		text, merged, textChanged, grew := convert.FeedXMLContent(cr.xmlExtractor, &cr.xmlCallIndex, nil, fc.Content)
+		if textChanged || grew {
+			cr.xmlFedActive = true
+			cr.xmlFedTextChanged = textChanged
+			cr.xmlFedText = text
+			cr.xmlFedFrags = merged
+			cr.xmlFedAppended = grew
+			return nil
+		}
+	}
+	// Capture (mirrors capture() for the fast subset: no usage, error, or
+	// tool_calls can be present — the pre-scan and shape checks exclude
+	// them, and the model/id/finish/content/reasoning reads match the
+	// map path's nonempty-string conditions exactly).
+	if fc.Model != "" && cr.streamModel == "" {
+		cr.streamModel = fc.Model
+	}
+	if fc.ID != "" {
+		cr.xmlStreamID = fc.ID
+	}
+	if fc.FinishReason != "" {
+		cr.lastFinishReason = fc.FinishReason
+	}
+	if fc.HasReasoning {
+		cr.reasoningParts = append(cr.reasoningParts, fc.Reasoning)
+	}
+	if fc.HasContent {
+		cr.contentParts = append(cr.contentParts, fc.Content)
+	}
+	return fc.Clean
+}
+
+// rewriteMapChunk runs the full map-path decode+rewrite for one upstream
+// line: the fallback when TryFastChunk declines or rewriteFast declines.
+// A fed XML outcome rides the rewriter into rewrite(), which applies it
+// instead of re-feeding the extractor.
+func (s *Server) rewriteMapChunk(rw *chunkRewriter, line []byte) (clean []byte, drop bool) {
+	clean, chunk, drop := convert.SanitizeChunkMapped(line, s.convertOptions())
+	if drop {
+		return nil, true
+	}
+	return rw.rewrite(clean, chunk), false
 }
 
 // flipFinishReason rewrites every choice's finish_reason from one value to

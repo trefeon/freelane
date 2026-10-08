@@ -9,6 +9,7 @@ import (
 	"context"
 	"freebuff-proxy/backend/internal/convert"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -88,11 +89,72 @@ func usageTotalTokens(usage any) int64 {
 // window, so a keepalive-only gap can never trip one.
 var keepaliveInterval = 15 * time.Second
 
+// scannerBufPool recycles the 64KiB initial bufio.Scanner buffers across
+// streams: every relayReadLoop and drainUpstream otherwise pins 64KiB for
+// its whole lifetime. The scanner grows by reallocation when a line exceeds
+// the initial buffer, so the pooled slice itself is never resized and is
+// always safe to return.
+var scannerBufPool = sync.Pool{New: func() any {
+	b := make([]byte, 64*1024)
+	return &b
+}}
+
+// lineBufPool recycles the per-line copies relayReadLoop hands to the relay
+// loop: the relay returns each buffer via recycleLineChunk once its chunk
+// is written (or dropped). The pool holds *[]byte, never []byte: a slice
+// header boxed into an any costs an allocation on every Put, which would
+// erase the saving; a pointer fits the interface word for free.
+var lineBufPool = sync.Pool{New: func() any {
+	b := make([]byte, 0, 512)
+	return &b
+}}
+
+// maxPooledLineBytes caps the buffer capacity retained in lineBufPool:
+// ordinary SSE lines are a few hundred bytes; tool-argument fragments can
+// run to kilobytes but rarely past this.
+const maxPooledLineBytes = 8 * 1024
+
+// getLine returns a copy of src for the relay loop plus its pooled backing
+// store (nil when src bypassed the pool as oversized). The caller threads
+// pbuf through lineChunk so recycleLineChunk can return it.
+func getLine(src []byte) (line []byte, pbuf *[]byte) {
+	if len(src) <= maxPooledLineBytes {
+		bp := lineBufPool.Get().(*[]byte)
+		if cap(*bp) >= len(src) {
+			*bp = append((*bp)[:0], src...)
+			return *bp, bp
+		}
+		// Too small for this line but fine for a smaller one.
+		lineBufPool.Put(bp)
+	}
+	return append([]byte(nil), src...), nil
+}
+
+// recycleLineChunk returns a getLine buffer to the pool. Buffers from any
+// other source (oversized lines, terminal sends with nil pbuf) are dropped
+// for the GC: missing a Put only loses a reuse, never correctness — and
+// unlike value-boxed pooling, a GC-cleared pool can never cost MORE than
+// a fresh allocation.
+func recycleLineChunk(lc lineChunk) {
+	bp := lc.pbuf
+	if bp == nil {
+		return
+	}
+	if cap(*bp) > maxPooledLineBytes {
+		return
+	}
+	*bp = (*bp)[:0]
+	lineBufPool.Put(bp)
+}
+
 // lineChunk is one upstream SSE line or the terminal send. done is set only
 // on the clean-EOF send (a real empty line also arrives as line==nil, so the
-// terminal state must be explicit, not inferred from a nil slice).
+// terminal state must be explicit, not inferred from a nil slice). pbuf is
+// the pooled backing store for line (nil for oversized lines and terminal
+// sends); the relay returns it via recycleLineChunk.
 type lineChunk struct {
 	line []byte
+	pbuf *[]byte
 	err  error
 	done bool
 }
@@ -103,13 +165,16 @@ type lineChunk struct {
 // (the request context cancellation closes the upstream body read, so Scan
 // returns promptly).
 func relayReadLoop(ctx context.Context, r io.Reader, ch chan<- lineChunk) {
+	raw := scannerBufPool.Get().(*[]byte)
+	defer scannerBufPool.Put(raw)
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), maxStreamLine)
+	scanner.Buffer(*raw, maxStreamLine)
 	for scanner.Scan() {
-		line := append([]byte(nil), scanner.Bytes()...)
+		line, pbuf := getLine(scanner.Bytes())
 		select {
-		case ch <- lineChunk{line: line}:
+		case ch <- lineChunk{line: line, pbuf: pbuf}:
 		case <-ctx.Done():
+			recycleLineChunk(lineChunk{line: line, pbuf: pbuf})
 			return
 		}
 	}

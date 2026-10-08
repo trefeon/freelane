@@ -48,7 +48,7 @@ type responsesItem struct {
 // announceResponsesItem sends the live output_item.added for a
 // non-withheld function_call item once. Withheld items announce at
 // finalize with their resolved identity instead.
-func announceResponsesItem(send func(string, map[string]any), item *responsesItem) {
+func announceResponsesItem(send func(string, any), item *responsesItem) {
 	if item.announced {
 		return
 	}
@@ -102,14 +102,17 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 	// argument (never taken from the payload map) so the event: line is
 	// always constant; the payload map keeps its "type" key — OpenAI
 	// Responses data frames carry it (conformance contract).
-	send := func(event string, ev map[string]any) {
+	send := func(event string, ev any) {
 		b, _ := json.Marshal(ev)
 		_, _ = io.WriteString(w, "event: "+event+"\n")
 		_, _ = convert.WriteSSE(w, b)
-		flusher.Flush()
+		// No flush here: the per-chunk tail flushes once (coalesced
+		// across the response events one chunk emits), and terminal
+		// paths flush explicitly.
 	}
 	send("response.created", map[string]any{"type": "response.created", "response": responsesBase(model, respID, createdAt, "in_progress", stats.responsesEcho)})
 	send("response.in_progress", map[string]any{"type": "response.in_progress", "response": responsesBase(model, respID, createdAt, "in_progress", stats.responsesEcho)})
+	flusher.Flush()
 
 	first := true
 	endTurnCallIndexes := make(map[int]bool)
@@ -181,6 +184,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 						"type":    "upstream_stream_error",
 						"message": "upstream stream error: " + lc.err.Error(),
 					})
+					flusher.Flush()
 				}
 				return
 			}
@@ -190,6 +194,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 				// before the done-event walk + response.completed.
 				s.finalizeResponsesWithheld(st, send)
 				s.endResponsesStream(w, send, st, model, respID, createdAt, false, nil)
+				flusher.Flush()
 				return
 			}
 			clean, chunk, drop := convert.SanitizeChunkMapped(lc.line, s.convertOptions())
@@ -197,6 +202,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 				// Dropped upstream lines are never relayed and must not
 				// advance the keepalive timer (client sees only real
 				// frames — #161).
+				recycleLineChunk(lc)
 				continue
 			}
 			// --- XML tool calls embedded in content ---
@@ -251,6 +257,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 			if drop {
 				// Chunk emptied by end_turn stripping: nothing was written
 				// to the client, so the keepalive timer must not advance.
+				recycleLineChunk(lc)
 				continue
 			}
 			if first {
@@ -274,9 +281,10 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 					typ = "upstream_error"
 				}
 				s.endResponsesStream(w, send, st, model, respID, createdAt, true, map[string]any{"message": msg, "type": typ})
+				recycleLineChunk(lc)
+				flusher.Flush()
 				return
 			}
-			*lastWrite = time.Now()
 			stats.chunks++
 			stats.bytes += len(clean)
 			if stats.servedModel == "" {
@@ -295,6 +303,10 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 				stats.setUsage(usage) // #122 spend ledger + usage-log split
 			}
 			s.accumulateResponsesChunk(st, chunk, send)
+			// Events buffered above; the line returns to the pool and one
+			// coalesced flush covers the chunk's event fan-out.
+			recycleLineChunk(lc)
+			flushCoalesced(flusher, lines)
 		}
 	}
 }
@@ -304,7 +316,7 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 // done events are emitted — the items stay in_progress and the terminal
 // response.failed carries the error (a failed response must not claim
 // completed items).
-func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, map[string]any), st *responsesStreamState, model, respID string, createdAt int64, failed bool, errObj map[string]any) {
+func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, any), st *responsesStreamState, model, respID string, createdAt int64, failed bool, errObj map[string]any) {
 	if !failed {
 		// Ensure at least one output item so output is never empty.
 		if len(st.items) == 0 {
@@ -405,7 +417,7 @@ func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, map
 
 // sendResponsesItemAdded emits the output_item.added + content_part.added
 // pair for a message item.
-func sendResponsesItemAdded(send func(string, map[string]any), item *responsesItem) {
+func sendResponsesItemAdded(send func(string, any), item *responsesItem) {
 	send("response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": item.outputIndex, "item": map[string]any{"id": item.id, "type": "message", "status": "in_progress", "role": "assistant", "content": []any{}}})
 	send("response.content_part.added", map[string]any{"type": "response.content_part.added", "item_id": item.id, "output_index": item.outputIndex, "content_index": item.contentIdx, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}})
 }
@@ -413,7 +425,7 @@ func sendResponsesItemAdded(send func(string, map[string]any), item *responsesIt
 // accumulateResponsesChunk translates one upstream chat chunk into
 // Responses events: text, reasoning and tool-call argument deltas, creating
 // output items on first use.
-func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[string]any, send func(string, map[string]any)) {
+func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[string]any, send func(string, any)) {
 	choices, _ := chunk["choices"].([]any)
 	if len(choices) == 0 {
 		return
@@ -481,8 +493,8 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 						// they were held (never relayed live with an empty
 						// name) so the client assembles them in order.
 						if buffered := item.args.String(); buffered != "" {
-							send("response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": buffered})
-							send("response.custom_tool_call_input.delta", map[string]any{"type": "response.custom_tool_call_input.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": buffered})
+							send("response.function_call_arguments.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.function_call_arguments.delta"})
+							send("response.custom_tool_call_input.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.custom_tool_call_input.delta"})
 						}
 					}
 				}
@@ -505,11 +517,11 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 						announceResponsesItem(send, item)
 					}
 					item.args.WriteString(args)
-					send("response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": args})
+					send("response.function_call_arguments.delta", responsesArgsDeltaEvent{Delta: args, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.function_call_arguments.delta"})
 					// The spec's newer event name for the same fragment: codex
 					// consumes custom_tool_call_input.*, legacy clients consume
 					// function_call_arguments.* — emit both.
-					send("response.custom_tool_call_input.delta", map[string]any{"type": "response.custom_tool_call_input.delta", "item_id": item.id, "output_index": item.outputIndex, "delta": args})
+					send("response.custom_tool_call_input.delta", responsesArgsDeltaEvent{Delta: args, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.custom_tool_call_input.delta"})
 				}
 			}
 		}
@@ -558,7 +570,7 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 			sendResponsesItemAdded(send, item)
 		}
 		item.text += content
-		send("response.output_text.delta", map[string]any{"type": "response.output_text.delta", "item_id": item.id, "output_index": item.outputIndex, "content_index": item.contentIdx, "delta": content})
+		send("response.output_text.delta", responsesTextDeltaEvent{ContentIndex: item.contentIdx, Delta: content, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.output_text.delta"})
 	}
 }
 

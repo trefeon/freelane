@@ -159,7 +159,7 @@ func (st *anthropicStreamState) registerToolID(id string) {
 // index order: reshaped+fanned-out function_call items (added with the
 // resolved identity, full args as one delta pair each), fallback text
 // into the message item, absorbs vanished. Idempotent.
-func (s *Server) finalizeResponsesWithheld(st *responsesStreamState, send func(string, map[string]any)) {
+func (s *Server) finalizeResponsesWithheld(st *responsesStreamState, send func(string, any)) {
 	_ = s
 	indexes := make([]int, 0, len(st.toolByUpIdx))
 	for i, item := range st.toolByUpIdx {
@@ -195,7 +195,7 @@ func (s *Server) finalizeResponsesWithheld(st *responsesStreamState, send func(s
 }
 
 // finalizeOneResponsesWithheld finalizes a single buffered function call.
-func finalizeOneResponsesWithheld(st *responsesStreamState, send func(string, map[string]any), item *responsesItem) {
+func finalizeOneResponsesWithheld(st *responsesStreamState, send func(string, any), item *responsesItem) {
 	calls, text, absorb := st.toolMap.FinalizeStreamedCall(item.wire, item.callID, item.args.String())
 	if text != "" {
 		msgItem := responsesMessageItem(st, send)
@@ -236,7 +236,7 @@ func finalizeOneResponsesWithheld(st *responsesStreamState, send func(string, ma
 // live path emits per fragment (added → arguments deltas), delivered once
 // the whole is known. The terminal done events + completed output come
 // from endResponsesStream's item walk, unchanged.
-func emitResponsesFunctionCall(send func(string, map[string]any), item *responsesItem) {
+func emitResponsesFunctionCall(send func(string, any), item *responsesItem) {
 	args := item.args.String()
 	if !item.announced {
 		item.announced = true
@@ -248,7 +248,7 @@ func emitResponsesFunctionCall(send func(string, map[string]any), item *response
 
 // responsesMessageItem returns the stream's message item, creating and
 // announcing it when the turn has produced no text yet.
-func responsesMessageItem(st *responsesStreamState, send func(string, map[string]any)) *responsesItem {
+func responsesMessageItem(st *responsesStreamState, send func(string, any)) *responsesItem {
 	for _, it := range st.items {
 		if it.kind == "message" {
 			if !it.started {

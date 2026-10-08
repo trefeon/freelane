@@ -122,9 +122,19 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 		b, _ := json.Marshal(ev)
 		_, _ = io.WriteString(w, "event: "+stringValue(ev["type"])+"\n")
 		_, _ = convert.WriteSSE(w, b)
-		flusher.Flush()
+		// No flush here: the per-chunk tail flushes once (coalesced
+		// across the events one chunk emits), and terminal paths flush
+		// explicitly. Flushing per event multiplied syscalls by the
+		// event fan-out of every tool-call chunk.
+	}
+	// sendStruct is the struct-payload variant for per-chunk hot events
+	// (text/thinking/argument deltas): byte-identical frames at ~2 allocs
+	// instead of ~10. Rare events keep map-send above.
+	sendStruct := func(event string, ev any) {
+		sendEvent(w, event, ev)
 	}
 	sendAnthropicMessageStart(send, st)
+	flusher.Flush()
 
 	first := true
 
@@ -140,7 +150,7 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 				stats.aborted = true
 				if ctx.Err() == nil {
 					s.logger.Warn("anthropic upstream stream error", streamErrorAttrs(ctx, chatStart, stats, lc.err)...)
-					s.flushAnthropicXMLToolCalls(send, st, xmlExtractor, &xmlCallIndex)
+					s.flushAnthropicXMLToolCalls(send, sendStruct, st, xmlExtractor, &xmlCallIndex)
 					send(map[string]any{
 						"type": "error",
 						"error": map[string]any{
@@ -148,15 +158,17 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 							"message": "upstream stream error: " + lc.err.Error(),
 						},
 					})
+					flusher.Flush()
 				}
 				return
 			}
 			if lc.done {
-				s.flushAnthropicXMLToolCalls(send, st, xmlExtractor, &xmlCallIndex)
+				s.flushAnthropicXMLToolCalls(send, sendStruct, st, xmlExtractor, &xmlCallIndex)
 				// EOF without finish_reason (or after it): flush buffered
 				// family calls before the terminal message_delta/stop.
 				s.finalizeAnthropicWithheld(send, st)
 				s.finalizeAnthropicStream(send, st)
+				flusher.Flush()
 				return
 			}
 			clean, chunk, drop := convert.SanitizeChunkMapped(lc.line, s.convertOptions())
@@ -164,6 +176,7 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 				// Dropped upstream lines are never relayed and must not
 				// advance the keepalive timer (client sees only real
 				// frames — #161).
+				recycleLineChunk(lc)
 				continue
 			}
 			// In-band upstream error chunk: the Anthropic surface must
@@ -188,7 +201,7 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 						typ = "upstream_error"
 					}
 					s.logger.Warn("anthropic upstream error chunk", "err", msg)
-					s.flushAnthropicXMLToolCalls(send, st, xmlExtractor, &xmlCallIndex)
+					s.flushAnthropicXMLToolCalls(send, sendStruct, st, xmlExtractor, &xmlCallIndex)
 					send(map[string]any{
 						"type": "error",
 						"error": map[string]any{
@@ -196,6 +209,10 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 							"message": "upstream stream error: " + msg,
 						},
 					})
+					recycleLineChunk(lc)
+					flusher.Flush()
+				} else {
+					recycleLineChunk(lc)
 				}
 				return
 			}
@@ -222,7 +239,13 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 			}
 			// Rewrite XML tool calls out of content before translation.
 			feedAnthropicXMLToolCalls(xmlExtractor, chunk, &xmlCallIndex)
-			s.accumulateAnthropicChunk(send, st, chunk)
+			s.accumulateAnthropicChunk(send, sendStruct, st, chunk)
+			// The translated events are buffered above; the line (whose
+			// decoded strings the chunk map already copied out) returns
+			// to the pool, and one coalesced flush covers the whole
+			// chunk's event fan-out.
+			recycleLineChunk(lc)
+			flushCoalesced(flusher, lines)
 		}
 	}
 }
@@ -290,7 +313,7 @@ func (st *anthropicStreamState) closeOtherOpenToolCalls(upIdx int, send func(map
 
 // accumulateAnthropicChunk translates one upstream chat chunk into
 // Anthropic content events.
-func (s *Server) accumulateAnthropicChunk(send func(map[string]any), st *anthropicStreamState, chunk map[string]any) {
+func (s *Server) accumulateAnthropicChunk(send func(map[string]any), sendStruct func(string, any), st *anthropicStreamState, chunk map[string]any) {
 	choices, _ := chunk["choices"].([]any)
 	if len(choices) == 0 {
 		return
@@ -306,24 +329,24 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), st *anthrop
 	if delta == nil {
 		return
 	}
-	// Reasoning deltas â†’ thinking block.
+	// Reasoning deltas → thinking block.
 	if reasoning, ok := firstStringOf(delta, "reasoning_content", "reasoning", "reasoning_text", "thinking"); ok && reasoning != "" {
 		st.thinkingParts = append(st.thinkingParts, reasoning)
 		st.ensureThinking(send)
-		send(map[string]any{
-			"type":  "content_block_delta",
-			"index": st.thinkingIndex,
-			"delta": map[string]any{"type": "thinking_delta", "thinking": reasoning},
+		sendStruct("content_block_delta", anthropicDeltaEvent[anthropicThinkingDelta]{
+			Delta: anthropicThinkingDelta{Thinking: reasoning, Type: "thinking_delta"},
+			Index: st.thinkingIndex,
+			Type:  "content_block_delta",
 		})
 	}
-	// Content deltas â†’ text block (closes an open thinking block).
+	// Content deltas → text block (closes an open thinking block).
 	if content, ok := delta["content"].(string); ok && content != "" {
 		st.textParts = append(st.textParts, content)
 		st.ensureText(send)
-		send(map[string]any{
-			"type":  "content_block_delta",
-			"index": st.textIndex,
-			"delta": map[string]any{"type": "text_delta", "text": content},
+		sendStruct("content_block_delta", anthropicDeltaEvent[anthropicTextDelta]{
+			Delta: anthropicTextDelta{Text: content, Type: "text_delta"},
+			Index: st.textIndex,
+			Type:  "content_block_delta",
 		})
 	}
 	// Tool-call fragments â†’ tool_use blocks.
@@ -423,10 +446,10 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), st *anthrop
 					// block (re)opens; the new fragment is emitted after it.
 					st.ensureStarted(ts, send)
 					ts.args.WriteString(args)
-					send(map[string]any{
-						"type":  "content_block_delta",
-						"index": ts.index,
-						"delta": map[string]any{"type": "input_json_delta", "partial_json": args},
+					sendStruct("content_block_delta", anthropicDeltaEvent[anthropicInputJSONDelta]{
+						Delta: anthropicInputJSONDelta{PartialJSON: args, Type: "input_json_delta"},
+						Index: ts.index,
+						Type:  "content_block_delta",
 					})
 				} else {
 					// Name arrives in a later fragment: accumulate now so the

@@ -9,6 +9,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"freebuff-proxy/backend/internal/convert"
@@ -47,8 +48,9 @@ func feedXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, chunk map[stri
 		if content == "" {
 			continue
 		}
-		text, calls := xmlExtractor.Feed(content)
-		if text != content {
+		tcs, _ := delta["tool_calls"].([]any)
+		text, merged, textChanged, grew := convert.FeedXMLContent(xmlExtractor, xmlCallIndex, tcs, content)
+		if textChanged {
 			if text == "" {
 				delete(delta, "content")
 			} else {
@@ -56,28 +58,10 @@ func feedXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, chunk map[stri
 			}
 			changed = true
 		}
-		if len(calls) == 0 {
-			continue
-		}
-		tcs, _ := delta["tool_calls"].([]any)
-		// Synthetic fragment indexes must never collide with the chunk's
-		// native tool_calls indexes (parity across all three relays): raise
-		// the per-stream counter past the max native index present.
-		bumpXMLCallIndex(tcs, xmlCallIndex)
-		grew := false
-		for _, call := range calls {
-			if call.Function.Name == "end_turn" || call.Function.Name == "decide" {
-				continue // strip-parity: never relay the proxy-injected pseudo-tool
-			}
-			tcs = append(tcs, convert.ToolCallDeltaFragment(*xmlCallIndex, call))
-			*xmlCallIndex++
-			grew = true
-		}
 		if grew {
-			delta["tool_calls"] = tcs
+			delta["tool_calls"] = merged
 			appended = true
 		}
-		changed = true
 	}
 	return changed, appended
 }
@@ -125,7 +109,7 @@ func feedAnthropicXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, chunk
 // tool-call fragments continuing the stream's sequential indexes) so text
 // and tool_use blocks emit normally before finalize. No-op when nothing was
 // buffered.
-func (s *Server) flushAnthropicXMLToolCalls(send func(map[string]any), st *anthropicStreamState, xmlExtractor *convert.XMLToolCallExtractor, xmlCallIndex *int) {
+func (s *Server) flushAnthropicXMLToolCalls(send func(map[string]any), sendStruct func(string, any), st *anthropicStreamState, xmlExtractor *convert.XMLToolCallExtractor, xmlCallIndex *int) {
 	ft, frags := drainXMLToolCalls(xmlExtractor, xmlCallIndex)
 	if ft == "" && len(frags) == 0 {
 		return
@@ -137,7 +121,7 @@ func (s *Server) flushAnthropicXMLToolCalls(send func(map[string]any), st *anthr
 	if len(frags) > 0 {
 		delta["tool_calls"] = frags
 	}
-	s.accumulateAnthropicChunk(send, st, map[string]any{
+	s.accumulateAnthropicChunk(send, sendStruct, st, map[string]any{
 		"id":      "chatcmpl-flush",
 		"object":  "chat.completion.chunk",
 		"created": time.Now().Unix(),
@@ -294,7 +278,84 @@ func maybeKeepalive(w http.ResponseWriter, flusher http.Flusher, lastWrite *time
 	return true
 }
 
-// --- shared non-streaming drain (issue #248) ---
+// flushCoalesced flushes the client stream unless more upstream lines are
+// already queued: during a token burst the loop drains every pending line
+// into the socket buffer first and pays one Flush per batch instead of one
+// per chunk. When the queue is empty (interactive single-token pacing) it
+// flushes immediately, so per-token latency never waits for a batch. The
+// relay loop outpaces upstream arrival by ~1000x (µs vs ms), so the queue
+// is empty on almost every chunk and the only skipped flushes are the ones
+// a burst made redundant — starvation is impossible in practice, and every
+// terminal path flushes explicitly.
+func flushCoalesced(flusher http.Flusher, lines <-chan lineChunk) {
+	if len(lines) == 0 {
+		flusher.Flush()
+	}
+}
+
+// --- struct-encoded SSE events (Phase 4) ---
+//
+// The hottest per-chunk events (text/thinking/argument deltas) used to
+// marshal map[string]any literals (~10 allocs each). These structs marshal
+// byte-identical output (encoding/json sorts map keys; fields are declared
+// in sorted order) for ~2 allocs. Rare events (block starts/stops,
+// terminal frames) keep maps — clarity over micro-savings there.
+
+// sendEvent writes one SSE event frame (event line + data payload) without
+// flushing: the per-chunk tail flushes once, coalesced across the events
+// one chunk emits. ev is a struct on hot paths, a map elsewhere.
+func sendEvent(w http.ResponseWriter, event string, ev any) {
+	b, _ := json.Marshal(ev)
+	_, _ = io.WriteString(w, "event: ")
+	_, _ = io.WriteString(w, event)
+	_, _ = io.WriteString(w, "\n")
+	_, _ = convert.WriteSSE(w, b)
+}
+
+// anthropicDeltaEvent is the sorted-key envelope for Anthropic
+// content_block_delta events.
+type anthropicDeltaEvent[D any] struct {
+	Delta D      `json:"delta"`
+	Index int    `json:"index"`
+	Type  string `json:"type"`
+}
+
+// anthropicTextDelta is a text_delta payload.
+type anthropicTextDelta struct {
+	Text string `json:"text"`
+	Type string `json:"type"`
+}
+
+// anthropicThinkingDelta is a thinking_delta payload.
+type anthropicThinkingDelta struct {
+	Thinking string `json:"thinking"`
+	Type     string `json:"type"`
+}
+
+// anthropicInputJSONDelta is an input_json_delta payload.
+type anthropicInputJSONDelta struct {
+	PartialJSON string `json:"partial_json"`
+	Type        string `json:"type"`
+}
+
+// responsesTextDeltaEvent is a response.output_text.delta event.
+type responsesTextDeltaEvent struct {
+	ContentIndex int    `json:"content_index"`
+	Delta        string `json:"delta"`
+	ItemID       string `json:"item_id"`
+	OutputIndex  int    `json:"output_index"`
+	Type         string `json:"type"`
+}
+
+// responsesArgsDeltaEvent is a response function-arguments delta event
+// (both the function_call_arguments and custom_tool_call_input names share
+// the payload shape; only the event line differs).
+type responsesArgsDeltaEvent struct {
+	Delta       string `json:"delta"`
+	ItemID      string `json:"item_id"`
+	OutputIndex int    `json:"output_index"`
+	Type        string `json:"type"`
+}
 
 // errDrainUpstreamDecode marks an accumulator decode failure inside
 // drainUpstream; relays build their own protocol envelope from it.
@@ -311,11 +372,12 @@ var errDrainUpstreamScan = errors.New("upstream stream")
 // caller only shapes the error response after a non-nil return.
 func drainUpstream(ctx context.Context, r io.Reader, acc *convert.Accumulator, stats *relayStats, chatStart time.Time, onLine ...func([]byte)) error {
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), maxStreamLine)
+	raw := scannerBufPool.Get().(*[]byte)
+	defer scannerBufPool.Put(raw)
+	scanner.Buffer(*raw, maxStreamLine)
 	first := true
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
-			// The client is gone mid-turn: surface the cancel so the
 			// relay marks the turn aborted instead of shaping the
 			// truncated prefix as a complete stop/tool_calls turn.
 			return err
