@@ -428,18 +428,6 @@ func (m *Manager) adoptHolderSeat(ctx context.Context, st *upstream.SessionState
 	return holder, nil
 }
 
-// ErrAccountSessionInUse reports that this account's single upstream session
-// is mid-turn on a different model, so the rotation was refused rather than
-// performed. The seat gate (SetReAdmitGate) exists to prevent exactly this —
-// rotating the seat out from under an in-flight turn 409s that turn's
-// completion — so a blocked rotation must NOT be followed by the replacement
-// admission POST. Surfacing this error makes the caller fail over to another
-// account instead; the pool classifies it as an ordinary lane failure and
-// records no cooldown, ban, or quota state (pool/cooldown.go classifyAndCooldown
-// leaves an untyped error empty, and the walk's default arm releases the slot
-// and moves on).
-var ErrAccountSessionInUse = errors.New("session: account session in use by another model")
-
 // releaseHeldSlotForTarget ends the cached session when it is bound to a
 // different model than the target the refresh will admit (session redesign):
 // a live switch must DELETE the old slot before POSTing the new one,
@@ -447,22 +435,17 @@ var ErrAccountSessionInUse = errors.New("session: account session in use by anot
 // No-op when target == held, the cache is empty, or the session is not
 // usable. Best-effort: a failed DELETE is logged, not fatal (upstream may
 // already consider it gone).
-//
-// blocked reports that the seat gate refused the rotation because a turn is
-// in flight on this account. The caller MUST NOT admit afterwards: the gate
-// was added precisely because upstream keeps ONE session per account, so the
-// POST would rewrite active_instance_id and 409 the in-flight turn.
-func (m *Manager) releaseHeldSlotForTarget(ctx context.Context, targetModel string) (blocked bool) {
+func (m *Manager) releaseHeldSlotForTarget(ctx context.Context, targetModel string) {
 	m.mu.Lock()
 	held := m.state
 	if held == nil || held.instanceID == "" || held.model == "" || modelsMatch(held.model, held.requestedModel, targetModel) || held.status != "active" || !sessionUsable(held) {
 		m.mu.Unlock()
-		return false
+		return
 	}
 	if m.reAdmitGate != nil && !m.reAdmitGate() {
 		m.mu.Unlock()
-		slog.Debug("session: model switch release refused, seat in use", "instance_id", held.instanceID, "held_model", held.model, "target_model", targetModel)
-		return true
+		slog.Debug("session: model switch release deferred, seat in use", "instance_id", held.instanceID, "held_model", held.model, "target_model", targetModel)
+		return
 	}
 	oldID := held.instanceID
 	heldModel := held.model
@@ -475,7 +458,7 @@ func (m *Manager) releaseHeldSlotForTarget(ctx context.Context, targetModel stri
 	rcpt, err := m.client.EndSession(ctx, oldID)
 	if err != nil {
 		slog.Warn("session: EndSession failed on model switch (state kept)", "instance_id", oldID, "model", heldModel, "held_model", heldModel, "reason", reasonModelLock, "err", err)
-		return false
+		return
 	}
 	m.recordReleaseReceipt(oldID, rcpt)
 	m.mu.Lock()
@@ -488,7 +471,6 @@ func (m *Manager) releaseHeldSlotForTarget(ctx context.Context, targetModel stri
 	// fresh purchase claim (G4 rotate-after-DELETE).
 	m.rotateClaim(reasonModelLock)
 	slog.Info("session: slot released on model switch", "instance_id", oldID, "model", heldModel, "held_model", heldModel, "requested_model", targetModel, "reason", reasonModelLock, "status", "ended")
-	return false
 }
 
 // refresh runs the create/poll status loop, updating cached state, until the
@@ -548,16 +530,7 @@ func (m *Manager) refresh(ctx context.Context, requestedModel string, preemptive
 			// until expiry). The check runs with the RESOLVED targetModel
 			// (model_unavailable already fell back), so a fallback that
 			// lands on the held model does not churn a release+recreate.
-			// The seat gate refused the rotation (a turn is in flight on
-			// this account for a different model). Admitting now would POST
-			// a replacement session and rewrite active_instance_id, 409ing
-			// that in-flight turn — the exact harm the gate exists to
-			// prevent (issue: the gate used to suppress only the DELETE
-			// while the POST still went out). Surface the refusal so the
-			// caller fails over to another account.
-			if m.releaseHeldSlotForTarget(ctx, targetModel) {
-				return ErrAccountSessionInUse
-			}
+			m.releaseHeldSlotForTarget(ctx, targetModel)
 			st, err = m.adoptOrCreate(ctx, targetModel)
 		}
 		if err != nil {

@@ -200,15 +200,6 @@ type walkState struct {
 	// EnsureSessionForModel POST, so a still-banned account re-quarantines
 	// without burning a session admission.
 	lifted map[*tokenEntry]struct{}
-	// seatBusy counts lanes that refused ONLY because their session is
-	// mid-turn on another model (session.ErrAccountSessionInUse), and
-	// otherErr records whether any lane failed for a different reason.
-	// When every lane refused this way the walk is retried: the seat frees
-	// as soon as the concurrent lease releases, so a short yield converts
-	// transient contention into a grant instead of a 5xx. Any other reason
-	// keeps the walk's single-pass semantics.
-	seatBusy int
-	otherErr bool
 }
 
 // laneOutcome is what one lane attempt asks its caller to do next.
@@ -550,39 +541,6 @@ func copyQueueSignal(src *slotQueueExhaustedError, idx, cap, live int) *slotQueu
 // walk that admits instantly on the first free lane (warm or cold) and
 // parks on the first full one, else spill-style scale-out after the park.
 func (p *Pool) smartAcquire(ws *walkState, cap, depth int, wait time.Duration) (*Lease, error) {
-	// Seat-contention retry. Every lane refusing with
-	// session.ErrAccountSessionInUse means each account is mid-turn on
-	// another model — transient contention, not a refusal the caller can
-	// act on. The seat frees as soon as the concurrent lease releases, so a
-	// short yield and re-walk converts most of these into a grant. Bounded
-	// and only for that single reason: any other error, or a ctx that is
-	// done, keeps the walk's normal single-pass semantics.
-	for attempt := 0; ; attempt++ {
-		lease, err := p.acquireOnce(ws, cap, depth, wait)
-		if err == nil || attempt >= seatBusyRetries || ws.seatBusy == 0 || ws.otherErr {
-			return lease, err
-		}
-		ws.seatBusy, ws.otherErr = 0, false
-		ws.errs = ws.errs[:0]
-		timer := time.NewTimer(seatBusyRetryDelay)
-		select {
-		case <-ws.ctx.Done():
-			timer.Stop()
-			return nil, ws.ctx.Err()
-		case <-timer.C:
-		}
-	}
-}
-
-// Seat-contention retry bounds. Short and few: this covers a lease that is
-// about to release, not a queue.
-const (
-	seatBusyRetries    = 3
-	seatBusyRetryDelay = 5 * time.Millisecond
-)
-
-// acquireOnce runs one full pass of the smart path.
-func (p *Pool) acquireOnce(ws *walkState, cap, depth int, wait time.Duration) (*Lease, error) {
 	// Arrival scan: a free slot plus an already-usable session grants
 	// instantly without even running the walk gates.
 	if tok, idx, permit := p.scanWarmFree(ws, cap); permit != nil {
@@ -1145,15 +1103,6 @@ func (p *Pool) admitOnLane(ws *walkState, idx int, tok *tokenEntry, routeSlot *s
 			// failover walk.
 			routeSlot.Release()
 			return laneResult{outcome: laneFail, err: tagLimitedIPModel(lie, model)}
-		}
-		if errors.Is(err, session.ErrAccountSessionInUse) {
-			// Transient contention, not a refusal: this account is mid-turn
-			// on another model. Tracked so an all-lanes-busy walk can be
-			// retried once the concurrent lease releases, instead of
-			// surfacing a 5xx the caller cannot act on.
-			ws.seatBusy++
-		} else {
-			ws.otherErr = true
 		}
 		ws.errs = append(ws.errs, fmt.Sprintf("%s: %v", name, err))
 		routeSlot.Release()
