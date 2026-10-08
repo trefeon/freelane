@@ -51,6 +51,7 @@ const modulePrefix = "freebuff-proxy/backend/"
 var allowed = map[string][]string{
 	// ---- bottom layer: own facts, know nothing ----
 	"internal/clicreds":       {},
+	"internal/attrib":         {}, // shared commit-attribution strip, stdlib only (both wire layers may import it)
 	"internal/config":         {}, // bottom layer; see config/layer_imports_test.go
 	"internal/modelcat":       {}, // owns per-model truth, stdlib only
 	"internal/egress":         {},
@@ -70,12 +71,14 @@ var allowed = map[string][]string{
 
 	// ---- layer 2: protocol/wire ----
 	"internal/convert": { // pure JSON transforms; see convert/layer_reviewfix_test.go
+		"internal/attrib", // shared commit-attribution strip (stdlib-only leaf; see attrib/commit.go)
 		"internal/modelcat",
 		"internal/reasoningcache", // pre-approved, issue #279
 		"internal/convert/packs",  // remake: packs are convert's own subpackage (family manifests)
 	},
 	"internal/upstream": {
-		"internal/config",
+		"internal/attrib", // shared commit-attribution strip; upstream may not import convert per the matrix
+		"internal/config", //
 		"internal/modelcat",
 		"internal/stealth",
 		"internal/telemetry",

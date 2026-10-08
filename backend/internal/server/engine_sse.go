@@ -117,15 +117,22 @@ const maxPooledLineBytes = 8 * 1024
 // getLine returns a copy of src for the relay loop plus its pooled backing
 // store (nil when src bypassed the pool as oversized). The caller threads
 // pbuf through lineChunk so recycleLineChunk can return it.
+//
+// A pooled buffer that is too small GROWS rather than being returned: the
+// pool only ever mints a small buffer, so refusing to grow would leave the
+// whole band between the initial size and maxPooledLineBytes paying a fresh
+// allocation per line — exactly the tool-argument fragments the cap exists to
+// cover. Growth happens at most once per buffer (the grown buffer is reused
+// thereafter), and recycleLineChunk drops anything over the cap, so retention
+// stays bounded.
 func getLine(src []byte) (line []byte, pbuf *[]byte) {
 	if len(src) <= maxPooledLineBytes {
 		bp := lineBufPool.Get().(*[]byte)
-		if cap(*bp) >= len(src) {
-			*bp = append((*bp)[:0], src...)
-			return *bp, bp
+		if cap(*bp) < len(src) {
+			*bp = make([]byte, 0, len(src))
 		}
-		// Too small for this line but fine for a smaller one.
-		lineBufPool.Put(bp)
+		*bp = append((*bp)[:0], src...)
+		return *bp, bp
 	}
 	return append([]byte(nil), src...), nil
 }

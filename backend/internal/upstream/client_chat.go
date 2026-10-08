@@ -86,7 +86,7 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body []byt
 	// newRequest itself never sets either extra header: the chat surface
 	// stays Bearer-only (the pinned ai-sdk openai-compatible client's
 	// Authorization is caller-supplied).
-	req.Header.Set("User-Agent", bunUserAgent)
+	req.Header.Set("User-Agent", GetBunUserAgent())
 	// Proxy-identifying headers (X-Forwarded-*, Via, cloud headers, ...) are
 	// stripped UNCONDITIONALLY — a relayed downstream header must never reach
 	// upstream even on the plain Go transport with stealth off. The strip only

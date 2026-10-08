@@ -166,6 +166,11 @@ var cliUserAgent = "ai-sdk/openai-compatible/0.0.0-test/codebuff ai-sdk/provider
 // wirefacts.BunVersion, recorded from upstream/freebuff/.bun-version at
 // re-pin time (matching the live probe); the literal is the empty-fact
 // fallback.
+//
+// TEST-ONLY MIRROR of the atomic RuntimeWireFacts. The request path reads
+// GetBunUserAgent(): SetRuntimeVendorVersion rewrites this var while requests
+// are in flight, and a Go string assignment is a two-word write, so a direct
+// read can tear. Do not read this var on the request path.
 var bunUserAgent = "Bun/" + firstOfN(wirefacts.BunVersion, "1.3.14")
 
 const (

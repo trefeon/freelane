@@ -432,26 +432,8 @@ func errDrainCause(err error) string {
 	return strings.TrimPrefix(err.Error(), errDrainUpstreamDecode.Error()+": ")
 }
 
-func dropEndTurnContinuations(clean []byte, endTurnCallIndexes map[int]bool) []byte {
-	if len(endTurnCallIndexes) == 0 || !bytes.Contains(clean, []byte(`"tool_calls"`)) {
-		return clean
-	}
-	var chunk map[string]any
-	if json.Unmarshal(clean, &chunk) != nil {
-		return clean
-	}
-	dropped, _ := dropEndTurnContinuationsInChunk(chunk, endTurnCallIndexes)
-	if !dropped {
-		return clean
-	}
-	if b, err := json.Marshal(chunk); err == nil {
-		return b
-	}
-	return clean
-}
-
-// dropEndTurnContinuationsInChunk is the map-level core shared by the
-// bytes-based streaming drop above and the Responses relay's chunk loop:
+// dropEndTurnContinuationsInChunk is the map-level core both relays orbit
+// (the OpenAI relay's chunk loop and the Responses relay's):
 // it removes delta.tool_calls fragments whose index belongs to an
 // already-stripped end_turn call from an unmarshalled chat chunk map.
 // dropped reports whether any fragment was removed; emptied reports

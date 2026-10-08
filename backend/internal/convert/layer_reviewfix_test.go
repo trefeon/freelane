@@ -21,6 +21,7 @@ import (
 // are pre-approved for the reasoning-restore and token-count paths so a
 // future legitimate import does not trip the guard (issue #279).
 var allowedInternal = map[string]bool{
+	"freebuff-proxy/backend/internal/attrib":         true, // shared commit-attribution strip (stdlib-only leaf)
 	"freebuff-proxy/backend/internal/modelcat":       true,
 	"freebuff-proxy/backend/internal/reasoningcache": true,
 	"freebuff-proxy/backend/internal/tokenestimate":  true,

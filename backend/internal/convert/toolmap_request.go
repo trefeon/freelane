@@ -220,7 +220,7 @@ func resolveUpstreamTool(origName string, params map[string]any) string {
 
 	// Check exact case in ForeignHarnessToolNames (e.g. PascalCase "Task", "Agent",
 	// "AskUserQuestion" from Claude Code, or "browser_exec" from OpenClaw).
-	if ForeignHarnessToolNames[origName] || strings.HasPrefix(lower, "cron") {
+	if isForeignHarness(origName) {
 		return wireVirtualName(origName)
 	}
 

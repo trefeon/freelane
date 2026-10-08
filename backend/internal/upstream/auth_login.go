@@ -70,7 +70,7 @@ func (c *Client) authLoginRequest(ctx context.Context, method, path string, body
 	if err != nil {
 		return nil, fmt.Errorf("upstream: build %s %s: %w", method, path, err)
 	}
-	req.Header.Set("User-Agent", bunUserAgent)
+	req.Header.Set("User-Agent", GetBunUserAgent())
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -254,7 +254,7 @@ func (c *Client) PollCLILogin(ctx context.Context, code *CLILoginCode) (*CLILogi
 	if err != nil {
 		return nil, fmt.Errorf("upstream: build login status request: %w", err)
 	}
-	req.Header.Set("User-Agent", bunUserAgent)
+	req.Header.Set("User-Agent", GetBunUserAgent())
 	resp, cancel, classErr := c.do(req, loginCallTimeout)
 	if classErr != nil && resp == nil {
 		// Transient transport failure: login-flow.ts logs and keeps polling
@@ -349,14 +349,14 @@ func (c *Client) ProtocolGitHubLogin(ctx context.Context, username, password, to
 	}
 
 	// 1. Load the login page so the jar picks up session cookies.
-	if _, err := getWithUA(ctx, client, code.LoginURL, bunUserAgent); err != nil {
+	if _, err := getWithUA(ctx, client, code.LoginURL, GetBunUserAgent()); err != nil {
 		return nil, fmt.Errorf("freebuff github protocol login: login page: %w", err)
 	}
 
 	// 2. Walk the OAuth authorize page: GET the sign-in URL (the login page
 	// redirects there), find the login form, submit username+password.
 	if authorizeURL := githubProtocolAuthorizeURL(code.LoginURL); authorizeURL != "" {
-		if _, err := getWithUA(ctx, client, authorizeURL, bunUserAgent); err != nil {
+		if _, err := getWithUA(ctx, client, authorizeURL, GetBunUserAgent()); err != nil {
 			return nil, fmt.Errorf("freebuff github protocol login: authorize page: %w", err)
 		}
 	}
@@ -364,7 +364,7 @@ func (c *Client) ProtocolGitHubLogin(ctx context.Context, username, password, to
 	// 3. The login page may live at the login URL itself (github.com/login)
 	// or on the authorize flow; submit the password form wherever it is.
 	// We track the most recent page body through the login form.
-	loginResp, err := getWithUA(ctx, client, code.LoginURL, bunUserAgent)
+	loginResp, err := getWithUA(ctx, client, code.LoginURL, GetBunUserAgent())
 	if err != nil {
 		return nil, fmt.Errorf("freebuff github protocol login: login form: %w", err)
 	}
@@ -374,7 +374,7 @@ func (c *Client) ProtocolGitHubLogin(ctx context.Context, username, password, to
 	}
 	form.Fields.Set("login", username)
 	form.Fields.Set("password", password)
-	postResp, err := submitForm(ctx, client, form, loginResp.finalURL, bunUserAgent)
+	postResp, err := submitForm(ctx, client, form, loginResp.finalURL, GetBunUserAgent())
 	if err != nil {
 		return nil, fmt.Errorf("freebuff github protocol login: password submit: %w", err)
 	}
@@ -392,7 +392,7 @@ func (c *Client) ProtocolGitHubLogin(ctx context.Context, username, password, to
 		if totpForm.Fields.Get("otp") != "" {
 			totpForm.Fields.Set("otp", code6)
 		}
-		postResp, err = submitForm(ctx, client, totpForm, postResp.finalURL, bunUserAgent)
+		postResp, err = submitForm(ctx, client, totpForm, postResp.finalURL, GetBunUserAgent())
 		if err != nil {
 			return nil, fmt.Errorf("freebuff github protocol login: totp submit: %w", err)
 		}
@@ -404,7 +404,7 @@ func (c *Client) ProtocolGitHubLogin(ctx context.Context, username, password, to
 		if strings.HasPrefix(target, "/") {
 			target = "https://github.com" + target
 		}
-		if _, err := getWithUA(ctx, client, target, bunUserAgent); err != nil {
+		if _, err := getWithUA(ctx, client, target, GetBunUserAgent()); err != nil {
 			return nil, fmt.Errorf("freebuff github protocol login: oauth callback: %w", err)
 		}
 	}
