@@ -125,16 +125,34 @@ func (p *Pool) defaultRouteStats(model string) []LaneStat {
 	if toks == nil || len(*toks) == 0 {
 		return nil
 	}
+	now := time.Now()
 	stats := make([]LaneStat, 0, len(*toks))
 	for idx, tok := range *toks {
 		live, queued, _ := p.slotEntryStats(tok)
 		_, spend, _ := p.ledgerSnapshot(idx)
-		stats = append(stats, LaneStat{
+		st := LaneStat{
 			Account:   idx,
 			LiveTurns: live,
 			Queued:    queued,
 			SpendDay:  spend.Day,
-		})
+		}
+		// Cost signal for RouteCheapest. The account's own Freebucks quote
+		// is server-sent per session (AGENTS.md 1), so the price is read
+		// here rather than synthesized. A model the quote does not price
+		// stays HasCost=false, which the policy ranks unknown-LAST: missing
+		// data must never promote a lane. EffectiveFreebucksPrices applies
+		// the announced repricing schedule and the active off-peak window,
+		// and returns the stored map untouched (no allocation) when neither
+		// applies.
+		if fb := tok.session.Snapshot().Freebucks; fb != nil {
+			st.Freebucks = fb.Spendable()
+			if prices, _ := EffectiveFreebucksPrices(fb, now); prices != nil {
+				if price, ok := prices[model]; ok {
+					st.Cost, st.HasCost = price, true
+				}
+			}
+		}
+		stats = append(stats, st)
 	}
 	return stats
 }
