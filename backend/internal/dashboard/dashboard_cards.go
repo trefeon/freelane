@@ -824,14 +824,14 @@ func unmeteredModels(reg *registry.Registry) []unmeteredRow {
 // existing em-dash fallback and pickers render bare ids. Session-count caps
 // are retired upstream (see ADR-0027), so no label renders used/limit counts
 // or the word session.
-func (d *Dashboard) quotaFor(id string) string {
+// quotaForFromPrices reads the label off the price map the page already
+// resolved, instead of re-deriving it from a fresh pool snapshot per row.
+func quotaForFromPrices(id string, prices map[string]float64) string {
 	if id == modelcat.Glm52ModelID {
 		return "referral +1/day"
 	}
-	if d.pool != nil {
-		if p, ok := d.firstFreebucksPrices()[id]; ok {
-			return freebucksPriceLabel(p)
-		}
+	if p, ok := prices[id]; ok {
+		return freebucksPriceLabel(p)
 	}
 	return ""
 }
@@ -852,10 +852,23 @@ func freebucksPriceLabel(p float64) string {
 // helper, so the sort reads the same numbers the gate admits on without
 // a reprobe. nil when no token reports prices.
 func (d *Dashboard) firstFreebucksPrices() map[string]float64 {
+	return firstFreebucksPricesFromSnapshots(d.snapshots())
+}
+
+// snapshots returns the single pool snapshot every models-page helper reads
+// (nil when there is no pool). pool.Snapshot() takes the roster lock,
+// snapshots each token's runs and session, acquires routeMu inside
+// slotEntryStats and clones five maps per token, so the endpoint used to pay
+// for it ~25 times per request.
+func (d *Dashboard) snapshots() []pool.TokenSnapshot {
 	if d.pool == nil {
 		return nil
 	}
-	for _, t := range d.pool.Snapshot() {
+	return d.pool.Snapshot()
+}
+
+func firstFreebucksPricesFromSnapshots(snaps []pool.TokenSnapshot) map[string]float64 {
+	for _, t := range snaps {
 		if t.Freebucks != nil && len(t.Freebucks.Prices) > 0 {
 			prices, _ := pool.EffectiveFreebucksPrices(t.Freebucks, time.Now())
 			return prices
@@ -867,10 +880,11 @@ func (d *Dashboard) firstFreebucksPrices() map[string]float64 {
 // firstFreebucksListPrices returns the first token snapshot's regular list
 // prices map before any first-tab promotional discount is applied.
 func (d *Dashboard) firstFreebucksListPrices() map[string]float64 {
-	if d.pool == nil {
-		return nil
-	}
-	for _, t := range d.pool.Snapshot() {
+	return firstFreebucksListPricesFromSnapshots(d.snapshots())
+}
+
+func firstFreebucksListPricesFromSnapshots(snaps []pool.TokenSnapshot) map[string]float64 {
+	for _, t := range snaps {
 		if t.Freebucks != nil && len(t.Freebucks.ListPrices) > 0 {
 			return t.Freebucks.ListPrices
 		}
@@ -882,10 +896,11 @@ func (d *Dashboard) firstFreebucksListPrices() map[string]float64 {
 // Freebucks price-notices map (live promo taglines, including due
 // repricing and off-peak copy resolved at read time). nil when absent.
 func (d *Dashboard) firstFreebucksPriceNotices() map[string]string {
-	if d.pool == nil {
-		return nil
-	}
-	for _, t := range d.pool.Snapshot() {
+	return firstFreebucksPriceNoticesFromSnapshots(d.snapshots())
+}
+
+func firstFreebucksPriceNoticesFromSnapshots(snaps []pool.TokenSnapshot) map[string]string {
+	for _, t := range snaps {
 		if t.Freebucks != nil {
 			_, notices := pool.EffectiveFreebucksPrices(t.Freebucks, time.Now())
 			if len(notices) > 0 {
@@ -903,11 +918,12 @@ func (d *Dashboard) firstFreebucksPriceNotices() map[string]string {
 // read "pool empty" while a later token is still funded. 0 when no token
 // reports Freebucks, so rows read "pool empty".
 func (d *Dashboard) maxSpendable() float64 {
-	if d.pool == nil {
-		return 0
-	}
+	return maxSpendableFromSnapshots(d.snapshots())
+}
+
+func maxSpendableFromSnapshots(snaps []pool.TokenSnapshot) float64 {
 	best := 0.0
-	for _, t := range d.pool.Snapshot() {
+	for _, t := range snaps {
 		if t.Freebucks != nil {
 			if v := t.Freebucks.Spendable(); v > best {
 				best = v
@@ -962,11 +978,12 @@ func formatSessionUnits(v float64) string {
 // nil when no token reports offers, so the payload keeps the pre-offer shape
 // on accounts without a campaign.
 func (d *Dashboard) offerByModel() map[string]modelOfferRow {
-	if d.pool == nil {
-		return nil
-	}
+	return offerByModelFromSnapshots(d.snapshots())
+}
+
+func offerByModelFromSnapshots(snaps []pool.TokenSnapshot) map[string]modelOfferRow {
 	var out map[string]modelOfferRow
-	for _, t := range d.pool.Snapshot() {
+	for _, t := range snaps {
 		if len(t.LimitedModelOffers) == 0 {
 			continue
 		}
@@ -1028,10 +1045,11 @@ func PlanRequired(id string, hasPlan bool, verdict []string) bool {
 // plan leaves the static list (modelcat.IsSubscriptionPro) to decide every
 // row.
 func (d *Dashboard) planRequiredViewer() (verdict []string, hasPlan bool) {
-	if d.pool == nil {
-		return nil, false
-	}
-	for _, t := range d.pool.Snapshot() {
+	return planRequiredViewerFromSnapshots(d.snapshots())
+}
+
+func planRequiredViewerFromSnapshots(snaps []pool.TokenSnapshot) (verdict []string, hasPlan bool) {
+	for _, t := range snaps {
 		if verdict == nil && t.Freebucks != nil {
 			verdict = t.Freebucks.PlanRequiredModelIDs
 		}
@@ -1050,13 +1068,16 @@ func (d *Dashboard) modelsData() modelsData {
 	// keeps god-only/eval registry rows (luna-es) out of the view. Tier and
 	// withdrawal facts ride the row; the SPA decides what to render from
 	// them, this endpoint invents nothing.
-	livePrices := d.firstFreebucksPrices()
-	listPrices := d.firstFreebucksListPrices()
-	liveNotices := d.firstFreebucksPriceNotices()
-	offers := d.offerByModel()
-	verdict, hasPlan := d.planRequiredViewer()
+	// One snapshot for the whole page: every helper below reads this same
+	// view instead of taking its own (the endpoint used to pay ~25).
+	snaps := d.snapshots()
+	livePrices := firstFreebucksPricesFromSnapshots(snaps)
+	listPrices := firstFreebucksListPricesFromSnapshots(snaps)
+	liveNotices := firstFreebucksPriceNoticesFromSnapshots(snaps)
+	offers := offerByModelFromSnapshots(snaps)
+	verdict, hasPlan := planRequiredViewerFromSnapshots(snaps)
 	effectivePrices := make(map[string]float64)
-	spendable := d.maxSpendable()
+	spendable := maxSpendableFromSnapshots(snaps)
 	md := modelsData{Agents: len(d.reg.AgentIDs())}
 	md.Models = make([]modelRow, 0, len(modelcat.Catalog))
 	for _, info := range modelcat.Catalog {
@@ -1101,7 +1122,7 @@ func (d *Dashboard) modelsData() modelsData {
 		if agent, err := d.reg.AgentForModel(id); err == nil {
 			row.Agent = agent
 		}
-		row.Quota = d.quotaFor(id)
+		row.Quota = quotaForFromPrices(id, livePrices)
 		if o, ok := offers[id]; ok {
 			offer := o
 			row.Offer = &offer
