@@ -147,7 +147,7 @@ dotenv → static → live → SSE hash → store refresh.
 3. Never stage/commit unless asked (FAST lane with standing P1 exempt). Never commit secrets, `reference/`, or devdocs.
    The dev trail (internal plans, machine-local overrides, protection/ruleset
    snapshots, pre-rewrite history bundle) lives in the **private sibling repo
-   `trefeon/freelane-proxy-dev`** — put dev-only artifacts there, never here.
+   `trefeon/freelane-proxy`** — put dev-only artifacts there, never here.
 4. No local docker. Preview on a review host from a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work):
    `docker build --network=host` + compose up, then `GET /healthz` → 200.

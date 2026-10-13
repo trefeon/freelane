@@ -61,4 +61,4 @@ release:
   draft: false
   github:
     owner: trefeon
-    name: freelane-proxy-dev
+    name: freelane-proxy
