@@ -10,8 +10,8 @@
 package pool
 
 import (
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/upstream"
 	"maps"
 	"time"
 )

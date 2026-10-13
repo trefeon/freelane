@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/testutil"
 )
 
 // The freebucks-window refusal is the vendor's daily freebucks ceiling, live

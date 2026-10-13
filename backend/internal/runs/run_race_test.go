@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestConcurrentMintHoldsPredecessorFinishUntilRelease is the regression guard

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 func TestClientRateLimiterHTTP429(t *testing.T) {

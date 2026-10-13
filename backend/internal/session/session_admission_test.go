@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 )
 
 func TestStatusErrorModelIPLimited(t *testing.T) {

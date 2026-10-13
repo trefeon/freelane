@@ -66,12 +66,12 @@ fi
 ss -tln | grep -E ":$RELAY" || { echo "relay failed to listen" >&2; exit 1; }
 
 echo "==> [4/4] exit IP via relay"
-GATEWAY="$(docker network inspect freebuff-proxy_default \
+GATEWAY="$(docker network inspect freelane_default \
   --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo 172.18.0.1)"
 EXIT_IP="$(curl -s --max-time 15 --socks5-hostname "$GATEWAY:$RELAY" ifconfig.me || true)"
 echo "    gateway:        $GATEWAY"
 echo "    warp exit IP:   ${EXIT_IP:-UNREACHABLE}"
 echo
 echo "Next (deliberate, see docs/EGRESS.md):"
-echo "  printf '%s\n' 'UPSTREAM_EGRESS_PROXY=socks5://$GATEWAY:$RELAY' >> ~/freebuff-proxy/.env"
-echo "  cd ~/freebuff-proxy && docker compose restart"
+echo "  printf '%s\n' 'UPSTREAM_EGRESS_PROXY=socks5://$GATEWAY:$RELAY' >> ~/freelane/.env"
+echo "  cd ~/freelane && docker compose restart"

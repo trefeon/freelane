@@ -2,8 +2,8 @@ package pool
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/store"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"path/filepath"
 	"testing"
 )

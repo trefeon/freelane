@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestRemoveTokenSeamlessUnderInflight proves that RemoveTokenAt and

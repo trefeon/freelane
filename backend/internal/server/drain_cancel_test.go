@@ -7,7 +7,7 @@ package server
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"strings"
 	"testing"
 	"time"

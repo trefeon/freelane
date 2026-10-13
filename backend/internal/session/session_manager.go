@@ -8,7 +8,7 @@ package session
 import (
 	"context"
 	"errors"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"log/slog"
 	"sync"
 	"time"

@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/dashboard"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/dashboard"
+	"freelane/backend/internal/store"
 )
 
 func seedHistory(t *testing.T) *store.Store {

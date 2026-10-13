@@ -10,7 +10,7 @@ set -euo pipefail
 KEEP=0
 [[ "${1:-}" == "--keep-warp" ]] && KEEP=1
 
-ENV_FILE="$HOME/freebuff-proxy/.env"
+ENV_FILE="$HOME/freelane/.env"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="./.env"
 
 echo "==> [1/3] removing UPSTREAM_EGRESS_PROXY"
@@ -31,7 +31,7 @@ else
 fi
 
 echo "==> [3/3] restarting proxy on direct egress"
-cd ~/freebuff-proxy 2>/dev/null || cd .
+cd ~/freelane 2>/dev/null || cd .
 docker compose restart | tail -n 1
 sleep 12
 curl -s --max-time 5 http://127.0.0.1:3457/healthz -o /dev/null -w "healthz: %{http_code}\n"

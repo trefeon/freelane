@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 func TestConformanceGeminiToolNames(t *testing.T) {

@@ -1,7 +1,7 @@
 package dashboard
 
 import (
-	"freebuff-proxy/backend/internal/pool"
+	"freelane/backend/internal/pool"
 	"time"
 )
 

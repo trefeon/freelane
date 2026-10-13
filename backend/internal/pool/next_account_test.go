@@ -1,7 +1,7 @@
 package pool
 
 import (
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"testing"
 )
 

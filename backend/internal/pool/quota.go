@@ -2,9 +2,9 @@ package pool
 
 import (
 	"fmt"
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 	"sort"
 	"time"
 )

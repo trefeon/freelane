@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestCreateSessionForModelWithClaim pins the claim-aware admission POST

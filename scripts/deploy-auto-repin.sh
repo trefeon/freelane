@@ -11,7 +11,7 @@
 #
 # Trigger: cron on the deploy host (NOT a CI workflow, NOT a webhook, NOT
 # Watchtower — see docs/DEPLOY-AUTO-REPIN.md for the choice). Suggested:
-#   17 * * * * ADMIN_TOKEN="$(cat /etc/freebuff-proxy/admin-token)" /path/to/freebuff-proxy/scripts/deploy-auto-repin.sh >>/var/log/deploy-auto-repin.log 2>&1
+#   17 * * * * ADMIN_TOKEN="$(cat /etc/freelane/admin-token)" /path/to/freelane/scripts/deploy-auto-repin.sh >>/var/log/deploy-auto-repin.log 2>&1
 # Overlapping cron runs serialize on a lock file (flock when present, else a
 # mkdir guard), so a slow pull can never stack a second cutover behind it.
 #
@@ -31,9 +31,9 @@
 #     [--compose-dir DIR] [--expect-mode MODE | --no-mode-check]
 set -euo pipefail
 
-REPO="trefeon/freebuff-proxy"
-IMAGE="ghcr.io/trefeon/freebuff-proxy"
-CONTAINER="freebuff-proxy"
+REPO="trefeon/freelane-proxy"
+IMAGE="ghcr.io/trefeon/freelane"
+CONTAINER="freelane"
 BASE="http://127.0.0.1:3457"
 COMPOSE_DIR=""
 EXPECT_MODE="pooled"

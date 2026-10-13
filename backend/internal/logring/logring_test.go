@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"freebuff-proxy/backend/internal/telemetry"
+	"freelane/backend/internal/telemetry"
 )
 
 // discarding is a sink that accepts everything and keeps nothing.

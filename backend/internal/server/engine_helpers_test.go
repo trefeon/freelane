@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"testing"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 func TestChatErrClass(t *testing.T) {

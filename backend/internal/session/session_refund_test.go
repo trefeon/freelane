@@ -2,8 +2,8 @@ package session
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"io"
 	"net/http"
 	"strings"

@@ -87,7 +87,7 @@
 </script>
 
 <PageShell
-  crumb="freebuff-proxy / Admin / logs.conf"
+  crumb="freelane / Admin / logs.conf"
   title={$tr("Logs")}
   description={$tr("Live traffic, metrics, team usage, and traces.")}
 >

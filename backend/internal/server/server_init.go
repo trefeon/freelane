@@ -1,5 +1,5 @@
 // Package server exposes the OpenAI-compatible HTTP surface of the
-// freebuff-proxy: POST /v1/chat/completions (stream + non-stream),
+// freelane: POST /v1/chat/completions (stream + non-stream),
 // GET /v1/models, and GET /healthz. Stdlib only.
 //
 // Responsibilities (PRD §6 error matrix):
@@ -16,22 +16,22 @@
 package server
 
 import (
-	"freebuff-proxy/backend/internal/admin"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/dashboard"
-	"freebuff-proxy/backend/internal/egress"
-	"freebuff-proxy/backend/internal/lanes"
-	"freebuff-proxy/backend/internal/lanewire"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/ratelimit"
-	"freebuff-proxy/backend/internal/reasoningcache"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/store"
-	"freebuff-proxy/backend/internal/tokenestimate"
-	"freebuff-proxy/backend/internal/updatecheck"
-	"freebuff-proxy/backend/internal/upstream"
+"freelane/backend/internal/admin"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/dashboard"
+	"freelane/backend/internal/egress"
+	"freelane/backend/internal/lanes"
+	"freelane/backend/internal/lanewire"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/ratelimit"
+	"freelane/backend/internal/reasoningcache"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/store"
+	"freelane/backend/internal/tokenestimate"
+	"freelane/backend/internal/updatecheck"
+	"freelane/backend/internal/upstream"
 	"log/slog"
 	"strings"
 	"sync"

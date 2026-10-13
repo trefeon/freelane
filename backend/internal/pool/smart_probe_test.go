@@ -3,9 +3,9 @@ package pool
 import (
 	"bytes"
 	"context"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"log/slog"
 	"strings"
 	"testing"

@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 
-	history "freebuff-proxy/backend/internal/store"
+	history "freelane/backend/internal/store"
 
 	_ "modernc.org/sqlite"
 )

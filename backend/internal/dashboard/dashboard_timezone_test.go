@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // TestFreebucksWindowResetAtUTC pins the server-truth time contract: every

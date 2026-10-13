@@ -2,7 +2,7 @@ package admin
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"

@@ -7,7 +7,7 @@ package runs
 // upstream RetryAfter through to the caller with no cooldown write.
 
 import (
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"time"
 )
 

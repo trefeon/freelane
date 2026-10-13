@@ -1,7 +1,7 @@
 package config
 
 import (
-	"freebuff-proxy/backend/internal/clicreds"
+	"freelane/backend/internal/clicreds"
 	"os"
 	"path/filepath"
 	"strings"

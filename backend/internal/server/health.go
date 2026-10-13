@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"freebuff-proxy/backend/internal/telemetry"
+	"freelane/backend/internal/telemetry"
 )
 
 // handleHealthz reports uptime, model count, the per-token snapshot, the

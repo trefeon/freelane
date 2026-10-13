@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/testutil"
 )
 
 // TestTokensTestAllHealthy: two healthy mocks → 200 JSON array of 2, both ok.

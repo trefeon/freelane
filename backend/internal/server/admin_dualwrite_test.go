@@ -2,9 +2,9 @@ package server
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/admin"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/admin"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"

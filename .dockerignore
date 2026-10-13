@@ -63,8 +63,8 @@ out/
 bin/
 tmp/
 uicheck/
-freebuff-proxy
-freebuff-proxy.exe
+freelane
+freelane.exe
 *.test
 *.out
 coverage.out

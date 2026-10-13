@@ -1,4 +1,4 @@
-# freebuff-proxy
+# freelane
 
 Go wire gateway in front of the upstream Freebuff service: pooled
 multi-account OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`,
@@ -6,7 +6,7 @@ multi-account OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`,
 an embedded Svelte dashboard at `/admin`, and automatic session lifecycle.
 (`freebucks` — with an *s* — is the upstream credit unit, wire fields
 `freebucks*`; runnable artifacts — module, binary, compose service, image —
-are all `freebuff-proxy`.)
+are all `freelane`.)
 
 ## What it is
 
@@ -38,13 +38,13 @@ are all `freebuff-proxy`.)
 
 ```sh
 cp .env.example .env   # then edit: AUTH_TOKENS, ADMIN_TOKEN, ...
-task build             # frontend bundle + gateway binary (bin/freebuff-proxy)
-task dev               # go run ./backend/cmd/freebuff-proxy
+task build             # frontend bundle + gateway binary (bin/freelane)
+task dev               # go run ./backend/cmd/freelane
 ```
 
 `task` targets are defined in `Taskfile.yml` (a `Makefile` mirror exists).
 With plain Go: `go build ./backend/...` — the gateway main package is
-`backend/cmd/freebuff-proxy`.
+`backend/cmd/freelane`.
 
 Run from GHCR (release image, no local build):
 
@@ -55,7 +55,7 @@ VERSION=<release-tag> docker compose up -d
 ```
 
 Pin `VERSION` to a release tag for a reproducible deploy, or leave it unset
-to follow `latest` (`image: ghcr.io/trefeon/freebuff-proxy:${VERSION:-latest}`
+to follow `latest` (`image: ghcr.io/trefeon/freelane:${VERSION:-latest}`
 in `docker-compose.yml`). Or build locally: `docker compose up -d --build`.
 
 Then:
@@ -254,7 +254,7 @@ gate), `collect-debug.sh`, `device-login.py`, `gen-freebuff-token.sh`,
 
 ## Troubleshooting
 
-`bin/freebuff-proxy -doctor` (or `POST /admin/diag` on a running server)
+`bin/freelane -doctor` (or `POST /admin/diag` on a running server)
 covers environment + config + upstream reachability. For wire forensics:
 `DEBUG_DUMP=true` redacts and dumps to `./dump/`
 (`dump/session-*-admission.dump` carries the admission verdict).
@@ -288,8 +288,8 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 
 | Path | Job |
 |---|---|
-| `backend/cmd/freebuff-proxy` | gateway entry (`-doctor`, `-test-token`, `-validate-tokens`, `-version`) |
-| `backend/cmd/freebuff-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-refresh-token`, `-version`) |
+| `backend/cmd/freelane` | gateway entry (`-doctor`, `-test-token`, `-validate-tokens`, `-version`) |
+| `backend/cmd/freelane-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-refresh-token`, `-version`) |
 | `backend/cmd/openapi-emit`, `cmd/wiregen` | codegen (admin `openapi.json`; catalog/wirecodes/notices/toolmap) |
 | `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `anthropic*.go`, `engine*.go`) |
 | `backend/internal/pool` | multi-token front door (lease/acquire, routing, lifecycle, quarantine) |

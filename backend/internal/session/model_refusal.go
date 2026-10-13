@@ -1,8 +1,8 @@
 package session
 
 import (
-	"freebuff-proxy/backend/internal/telemetry"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/telemetry"
+	"freelane/backend/internal/upstream"
 	"log/slog"
 	"time"
 )

@@ -83,7 +83,7 @@ WARP's SOCKS binds host-localhost only, so relay it onto the bridge:
 sudo apt-get install -y -qq socat
 nohup socat TCP-LISTEN:40001,bind=0.0.0.0,reuseaddr,fork \
   TCP:127.0.0.1:40000 >/tmp/socat-warp.log 2>&1 &
-GATEWAY=$(docker network inspect freebuff-proxy_default \
+GATEWAY=$(docker network inspect freelane_default \
   --format '{{(index .IPAM.Config 0).Gateway}}')  # 172.18.0.1
 curl -s --max-time 15 --socks5-hostname "$GATEWAY:40001" ifconfig.me
 ```
@@ -94,8 +94,8 @@ curl -s --max-time 15 --socks5-hostname "$GATEWAY:40001" ifconfig.me
 
 ```sh
 printf '%s\n' 'UPSTREAM_EGRESS_PROXY=socks5://172.18.0.1:40001' \
-  >> ~/freebuff-proxy/.env   # use the actual $GATEWAY
-cd ~/freebuff-proxy && docker compose restart && sleep 12
+  >> ~/freelane/.env   # use the actual $GATEWAY
+cd ~/freelane && docker compose restart && sleep 12
 ```
 
 Fire exactly one chat turn, then read the admission verdict from the dump
@@ -114,8 +114,8 @@ with `malformed HTTP response`, the override build predates that fix.
 ## Revert (30 seconds, back to direct)
 
 ```sh
-sed -i '/^UPSTREAM_EGRESS_PROXY=/d' ~/freebuff-proxy/.env
-cd ~/freebuff-proxy && docker compose restart
+sed -i '/^UPSTREAM_EGRESS_PROXY=/d' ~/freelane/.env
+cd ~/freelane && docker compose restart
 ```
 
 ## Standing watch

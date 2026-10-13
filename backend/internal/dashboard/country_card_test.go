@@ -2,7 +2,7 @@ package dashboard
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/pool"
+	"freelane/backend/internal/pool"
 	"strings"
 	"testing"
 )

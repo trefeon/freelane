@@ -21,7 +21,7 @@
 package upstream
 
 import (
-	"freebuff-proxy/backend/internal/modelcat"
+	"freelane/backend/internal/modelcat"
 )
 
 // staticCatalogKeyToID pins catalog row keys observed on the wire to the

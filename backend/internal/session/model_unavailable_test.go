@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // unavailableMock returns a mock whose session create 409s with

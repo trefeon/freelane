@@ -2,9 +2,9 @@ package server
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/phasetiming"
-	"freebuff-proxy/backend/internal/pool"
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/phasetiming"
+	"freelane/backend/internal/pool"
 	"io"
 	"net/http"
 	"time"

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/wirefacts"
+	"freelane/backend/internal/wirefacts"
 	"io"
 	"log/slog"
 	"net/http"

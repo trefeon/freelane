@@ -7,7 +7,7 @@ import (
 	"errors"
 	"sort"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // asRateLimit extracts a RateLimitError from err (nil when absent).

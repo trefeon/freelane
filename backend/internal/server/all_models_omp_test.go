@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/testutil"
 )
 
 // The 8 models served on the live dashboard (and in the catalog):

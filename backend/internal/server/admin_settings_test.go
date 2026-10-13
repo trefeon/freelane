@@ -2,10 +2,10 @@ package server_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/store"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"

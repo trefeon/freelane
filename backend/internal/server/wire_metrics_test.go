@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/testutil"
 )
 
 // TestMetricsRateLimitEvents pins T7's metrics surface: a classified 429

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 )
 
 // discardWriter is an http.ResponseWriter that drops the body and implements

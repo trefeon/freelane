@@ -2,7 +2,7 @@ package upstream
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"slices"
 	"testing"

@@ -3,7 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
 	"strconv"

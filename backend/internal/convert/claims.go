@@ -5,7 +5,7 @@ package convert
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/convert/packs"
+	"freelane/backend/internal/convert/packs"
 	"sort"
 	"strings"
 )

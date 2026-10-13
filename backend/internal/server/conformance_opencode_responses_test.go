@@ -36,7 +36,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // ocResponsesBody builds the opencode-shaped /v1/responses request body:

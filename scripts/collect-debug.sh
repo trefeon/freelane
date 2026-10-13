@@ -1,11 +1,11 @@
 #!/bin/sh
-# collect-debug.sh — one-command debug bundle for a live freebuff-proxy.
+# collect-debug.sh — one-command debug bundle for a live freelane.
 #
 # Usage:
 #   scripts/collect-debug.sh [--container NAME] [--since DURATION]
 #                            [--out DIR] [--base URL]
 #
-#   --container  docker container to read (default: freebuff-proxy)
+#   --container  docker container to read (default: freelane)
 #   --since      docker logs window (default: 24h, docker --since syntax)
 #   --out        bundle directory (default: ./debug-YYYYMMDD-HHMMSS)
 #   --base       dashboard base URL (default: http://vps-us:3457)
@@ -25,7 +25,7 @@
 
 set -eu
 
-CONTAINER="freebuff-proxy"
+CONTAINER="freelane"
 SINCE="24h"
 OUT="./debug-$(date +%Y%m%d-%H%M%S)"
 BASE="http://vps-us:3457"  # vps-us gateway

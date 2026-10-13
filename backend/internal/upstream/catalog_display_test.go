@@ -1,7 +1,7 @@
 package upstream
 
 import (
-	"freebuff-proxy/backend/internal/modelcat"
+	"freelane/backend/internal/modelcat"
 	"testing"
 )
 

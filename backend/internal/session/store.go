@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // storeVersion guards the legacy on-disk format; a stale file is ignored

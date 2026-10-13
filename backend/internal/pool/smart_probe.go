@@ -24,10 +24,10 @@ package pool
 import (
 	"context"
 	"errors"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/runs"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/runs"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 	"strconv"
 	"time"
 )

@@ -3,7 +3,7 @@ package pool
 import (
 	"bytes"
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"strings"
 	"testing"

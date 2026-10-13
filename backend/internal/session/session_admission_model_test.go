@@ -5,7 +5,7 @@ package session
 // `rle.Model = model` mutated the shared value, so two concurrent
 // EnsureSessionForModel walks for different models raced on one struct
 import (
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"testing"
 )
 

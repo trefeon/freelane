@@ -1,7 +1,7 @@
 package registry
 
 import (
-	"freebuff-proxy/backend/internal/modelcat"
+	"freelane/backend/internal/modelcat"
 	"strings"
 	"testing"
 )

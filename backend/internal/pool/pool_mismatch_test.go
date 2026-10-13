@@ -2,8 +2,8 @@ package pool
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/notify"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/notify"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"

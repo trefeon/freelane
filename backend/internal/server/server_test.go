@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/store"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 // modelA must map to an agent with EXCLUSIVE ownership in the registry

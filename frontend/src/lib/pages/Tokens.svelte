@@ -633,7 +633,7 @@
 </script>
 
 <PageShell
-  crumb="freebuff-proxy / Admin / accounts.conf"
+  crumb="freelane / Admin / accounts.conf"
   title={$tr("Accounts")}
   description={$tr(
     "Upstream account fleet, allowances, daily streaks, and pool strategy.",

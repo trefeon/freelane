@@ -1,18 +1,18 @@
-// Command freebuff-ops is the operator one-off companion to the
-// freebuff-proxy serve binary: interactive client setup, self-update,
+// Command freelane-ops is the operator one-off companion to the
+// freelane serve binary: interactive client setup, self-update,
 // OS service registration, and single-token re-authentication. These
 // modes never serve traffic; the default serve path (gateway + dashboard)
-// lives in backend/cmd/freebuff-proxy and does not link these packages.
+// lives in backend/cmd/freelane and does not link these packages.
 package main
 
 import (
 	"flag"
 	"fmt"
-	"freebuff-proxy/backend/internal/cli"
-	"freebuff-proxy/backend/internal/cli/refreshtoken"
-	"freebuff-proxy/backend/internal/cli/service"
-	"freebuff-proxy/backend/internal/cli/setup"
-	"freebuff-proxy/backend/internal/cli/update"
+	"freelane/backend/internal/cli"
+	"freelane/backend/internal/cli/refreshtoken"
+	"freelane/backend/internal/cli/service"
+	"freelane/backend/internal/cli/setup"
+	"freelane/backend/internal/cli/update"
 	"os"
 )
 
@@ -37,7 +37,7 @@ func main() {
 	}
 
 	if *showVersion {
-		fmt.Println("freebuff-ops", version)
+		fmt.Println("freelane-ops", version)
 		os.Exit(0)
 	}
 	if *refreshToken >= 0 {

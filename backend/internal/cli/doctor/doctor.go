@@ -8,10 +8,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/egress"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/egress"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/upstream"
 	"net"
 	"net/http"
 	"net/url"
@@ -112,27 +112,27 @@ func doctorSummary(passed, warnings, failed int) string {
 func RunTokenTest(configPath string) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "freebuff-proxy: -test-token: config load failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "freelane: -test-token: config load failed: %v\n", err)
 		os.Exit(1)
 	}
 	if len(cfg.AuthTokens) == 0 {
-		fmt.Fprintln(os.Stderr, "freebuff-proxy: -test-token: no AUTH_TOKENS configured; nothing to probe")
+		fmt.Fprintln(os.Stderr, "freelane: -test-token: no AUTH_TOKENS configured; nothing to probe")
 		os.Exit(1)
 	}
 	clientCfg := cfg
 	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "freebuff-proxy: -test-token: %v\n", err)
+		fmt.Fprintf(os.Stderr, "freelane: -test-token: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if _, err := client.ProbeAccount(ctx); err != nil {
 		if errors.Is(err, upstream.ErrNoActiveSession) {
-			fmt.Println("freebuff-proxy: token OK (no active session)")
+			fmt.Println("freelane: token OK (no active session)")
 			os.Exit(0)
 		}
-		fmt.Fprintf(os.Stderr, "freebuff-proxy: -test-token: token rejected upstream: %v\n", err)
+		fmt.Fprintf(os.Stderr, "freelane: -test-token: token rejected upstream: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Println(tokenOKLine())
@@ -143,12 +143,12 @@ func RunTokenTest(configPath string) {
 // accepted but never rendered: session-count copy retired (ADR-0027) —
 // the line carries no used/limit, period, or reset readout.
 func tokenOKLine() string {
-	return "freebuff-proxy: token OK"
+	return "freelane: token OK"
 }
 
 // Run drives the -doctor diagnostics and exits.
 func Run(configPath string) {
-	fmt.Println("freebuff-proxy doctor diagnostic tool")
+	fmt.Println("freelane doctor diagnostic tool")
 	fmt.Println("=====================================")
 
 	passed := 0

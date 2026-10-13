@@ -10,10 +10,10 @@ COPY . .
 # `git describe --tags`); the .git dir is excluded from the build context
 # so it cannot be derived here. Matches GoReleaser's -X main.version.
 ARG VERSION=dev
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/freebuff-proxy ./backend/cmd/freebuff-proxy
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/freelane ./backend/cmd/freelane
 # Operator one-offs (setup/update/service/refresh-token) live in the
-# freebuff-ops companion binary, not the serve image entrypoint.
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/freebuff-ops ./backend/cmd/freebuff-ops
+# freelane-ops companion binary, not the serve image entrypoint.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/freelane-ops ./backend/cmd/freelane-ops
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata \
@@ -22,9 +22,9 @@ RUN apk add --no-cache ca-certificates tzdata \
     && mkdir -p /app/data /app/dump /app/logs \
     && chown -R app:app /app
 WORKDIR /app
-COPY --from=build /out/freebuff-proxy /usr/local/bin/freebuff-proxy
-COPY --from=build /out/freebuff-ops /usr/local/bin/freebuff-ops
+COPY --from=build /out/freelane /usr/local/bin/freelane
+COPY --from=build /out/freelane-ops /usr/local/bin/freelane-ops
 USER app
 EXPOSE 3457
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s CMD wget -qO- http://127.0.0.1:3457/healthz || exit 1
-ENTRYPOINT ["/usr/local/bin/freebuff-proxy"]
+ENTRYPOINT ["/usr/local/bin/freelane"]

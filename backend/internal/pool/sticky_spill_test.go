@@ -2,10 +2,10 @@ package pool
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"io"
 	"net/http"
 	"sync/atomic"

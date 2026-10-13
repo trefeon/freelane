@@ -1,9 +1,9 @@
-// Command freebuff-proxy is the freebuff-proxy bridge entrypoint. It parses
+// Command freelane is the freelane bridge entrypoint. It parses
 // the CLI flags, then dispatches to the serve mode or the diagnostic modes:
 // the per-mode logic lives in backend/internal/cli/doctor (diagnostics,
 // token test, token validation), backend/internal/cli/port, and the cli
 // package (default serve). Operator one-offs (setup/update/service/
-// refresh-token) live in backend/cmd/freebuff-ops and are not linked here,
+// refresh-token) live in backend/cmd/freelane-ops and are not linked here,
 // keeping the serving binary free of interactive/installer code. Each mode
 // preserves its own exit code; main.go stays a thin flag parser + os.Exit
 // mapper.
@@ -12,8 +12,8 @@ package main
 import (
 	"flag"
 	"fmt"
-	"freebuff-proxy/backend/internal/cli"
-	"freebuff-proxy/backend/internal/cli/doctor"
+	"freelane/backend/internal/cli"
+	"freelane/backend/internal/cli/doctor"
 	"os"
 )
 
@@ -44,10 +44,10 @@ func (f *tokenListFlag) IsBoolFlag() bool { return true }
 
 // printGroupedHelp renders --help dashboard-first: serve flags up top, then
 func printGroupedHelp() {
-	fmt.Fprintln(os.Stderr, "Usage: freebuff-proxy [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: freelane [flags]")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Daily management lives in the dashboard (/admin). Operator one-offs")
-	fmt.Fprintln(os.Stderr, "(setup, update, service install, token refresh) live in freebuff-ops.")
+	fmt.Fprintln(os.Stderr, "(setup, update, service install, token refresh) live in freelane-ops.")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Serve (default, no flag runs the proxy):")
 	printHelpFlag("config")
@@ -94,7 +94,7 @@ func main() {
 	}
 
 	if *showVersion {
-		fmt.Println("freebuff-proxy", version)
+		fmt.Println("freelane", version)
 		os.Exit(0)
 	}
 	if *testToken {

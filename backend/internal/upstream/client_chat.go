@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"freebuff-proxy/backend/internal/stealth"
-	"freebuff-proxy/backend/internal/telemetry"
+	"freelane/backend/internal/stealth"
+	"freelane/backend/internal/telemetry"
 )
 
 func (c *Client) newRequest(ctx context.Context, method, path string, body []byte) (*http.Request, error) {

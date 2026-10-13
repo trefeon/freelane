@@ -1,7 +1,7 @@
-// E2E subprocess suite for the freebuff-proxy CLI. The proxy is built as a
+// E2E subprocess suite for the freelane CLI. The proxy is built as a
 // REAL binary (go build, never `go test -c`) and exercised end to end:
 // serve + graceful drain, serve mode subcommands (-version, -doctor,
-// -test-token), port conflicts, and JSON config, plus the freebuff-ops
+// -test-token), port conflicts, and JSON config, plus the freelane-ops
 // companion binary for the operator one-offs (-setup, -update). Every
 // subprocess pins its environment (AUTO_DISCOVER_TOKEN=false, mock
 // upstream, HOME/PATH) so ambient developer config cannot leak into the
@@ -18,7 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net"
 	"net/http"
@@ -46,7 +46,7 @@ var (
 )
 
 // moduleRoot walks up from the test working directory to the module root
-// (the directory containing go.mod), so `go build ./backend/cmd/freebuff-proxy`
+// (the directory containing go.mod), so `go build ./backend/cmd/freelane`
 // resolves regardless of where the test binary was launched from.
 func moduleRoot(t *testing.T) string {
 	t.Helper()
@@ -66,7 +66,7 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// proxyBinary builds the real freebuff-proxy binary once per test run and
+// proxyBinary builds the real freelane binary once per test run and
 // returns its path. The shared build is never mutated; tests that exercise
 // the self-update swap copy it first (proxyInDir).
 func proxyBinary(t *testing.T) string {
@@ -81,7 +81,7 @@ func proxyBinary(t *testing.T) string {
 		// the module root (*.exe is gitignored).
 		parent := ""
 		if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-			candidate := filepath.Join(cache, "freebuff-proxy-e2e")
+			candidate := filepath.Join(cache, "freelane-e2e")
 			if err := os.MkdirAll(candidate, 0o755); err == nil {
 				parent = candidate
 			}
@@ -93,17 +93,17 @@ func proxyBinary(t *testing.T) string {
 				return
 			}
 		}
-		dir, err := os.MkdirTemp(parent, "freebuff-proxy-e2e-build-*")
+		dir, err := os.MkdirTemp(parent, "freelane-e2e-build-*")
 		if err != nil {
 			buildErr = err
 			return
 		}
-		name := "freebuff-proxy"
+		name := "freelane"
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}
 		bin := filepath.Join(dir, name)
-		cmd := exec.Command("go", "build", "-o", bin, "./backend/cmd/freebuff-proxy")
+		cmd := exec.Command("go", "build", "-o", bin, "./backend/cmd/freelane")
 		cmd.Dir = moduleRoot(t)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("go build: %v\n%s", err, out)
@@ -126,7 +126,7 @@ func proxyInDir(t *testing.T, dir string) string {
 	// leaving a locked stray that breaks TempDir's RemoveAll. Registered
 	// here, the drain runs first (LIFO) while dir still exists.
 	testutil.DrainStrayTempFiles(t, dir)
-	name := "freebuff-proxy"
+	name := "freelane"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -141,7 +141,7 @@ func proxyInDir(t *testing.T, dir string) string {
 	return dst
 }
 
-// opsBinary builds the freebuff-ops companion binary once per test run and
+// opsBinary builds the freelane-ops companion binary once per test run and
 // returns its path. The operator one-offs (-setup, -update) moved out of the
 // serve binary, so the e2e setup/update lanes exercise this build.
 func opsBinary(t *testing.T) string {
@@ -152,7 +152,7 @@ func opsBinary(t *testing.T) string {
 	opsBuildOnce.Do(func() {
 		parent := ""
 		if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-			candidate := filepath.Join(cache, "freebuff-proxy-e2e")
+			candidate := filepath.Join(cache, "freelane-e2e")
 			if err := os.MkdirAll(candidate, 0o755); err == nil {
 				parent = candidate
 			}
@@ -164,17 +164,17 @@ func opsBinary(t *testing.T) string {
 				return
 			}
 		}
-		dir, err := os.MkdirTemp(parent, "freebuff-ops-e2e-build-*")
+		dir, err := os.MkdirTemp(parent, "freelane-ops-e2e-build-*")
 		if err != nil {
 			opsBuildErr = err
 			return
 		}
-		name := "freebuff-ops"
+		name := "freelane-ops"
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}
 		bin := filepath.Join(dir, name)
-		cmd := exec.Command("go", "build", "-o", bin, "./backend/cmd/freebuff-ops")
+		cmd := exec.Command("go", "build", "-o", bin, "./backend/cmd/freelane-ops")
 		cmd.Dir = moduleRoot(t)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			opsBuildErr = fmt.Errorf("go build: %v\n%s", err, out)
@@ -193,7 +193,7 @@ func opsBinary(t *testing.T) string {
 func opsInDir(t *testing.T, dir string) string {
 	t.Helper()
 	testutil.DrainStrayTempFiles(t, dir)
-	name := "freebuff-ops"
+	name := "freelane-ops"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -209,7 +209,7 @@ func opsInDir(t *testing.T, dir string) string {
 }
 
 // e2eEnv returns the environment for a subprocess: the parent's environment
-// minus every freebuff-proxy config variable (a developer's exported
+// minus every freelane config variable (a developer's exported
 // AUTH_TOKENS/ADMIN_TOKEN/... must not leak into the child), plus the given
 // KEY=VALUE overrides. For duplicate keys the later entry wins.
 func e2eEnv(t *testing.T, overrides ...string) []string {
@@ -478,7 +478,7 @@ func TestE2EServeAndDrain(t *testing.T) {
 	stderrText := stderr.String()
 	stdoutText := stdout.String()
 	// Log ordering: startup summary → shutting down → shutdown complete.
-	iStart := strings.Index(stderrText, `msg="freebuff-proxy starting"`)
+	iStart := strings.Index(stderrText, `msg="freelane starting"`)
 	iShut := strings.Index(stderrText, `msg="shutting down"`)
 	iDone := strings.Index(stderrText, `msg="shutdown complete"`)
 	if iStart < 0 || iShut < 0 || iDone < 0 || iStart >= iShut || iShut >= iDone {
@@ -530,8 +530,8 @@ func TestE2EVersionFlag(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("-version exit = %d, want 0; stderr: %s", code, stderr)
 	}
-	if got := strings.TrimSpace(stdout); got != "freebuff-proxy dev" {
-		t.Errorf("-version output = %q, want %q", got, "freebuff-proxy dev")
+	if got := strings.TrimSpace(stdout); got != "freelane dev" {
+		t.Errorf("-version output = %q, want %q", got, "freelane dev")
 	}
 }
 
@@ -917,9 +917,9 @@ func buildReleaseArchive(t *testing.T, assetName, binaryName string, content []b
 // asset name, and the binary content the release archive carries.
 func fakeReleaseServer(t *testing.T, withChecksums bool) (*httptest.Server, string, []byte) {
 	t.Helper()
-	content := []byte("fake-freebuff-proxy-binary-v9.9.9-" + runtime.GOOS + "-" + runtime.GOARCH)
-	assetName := fmt.Sprintf("freebuff-proxy_9.9.9_%s_%s", runtime.GOOS, runtime.GOARCH)
-	binaryName := "freebuff-proxy"
+	content := []byte("fake-freelane-binary-v9.9.9-" + runtime.GOOS + "-" + runtime.GOARCH)
+	assetName := fmt.Sprintf("freelane_9.9.9_%s_%s", runtime.GOOS, runtime.GOARCH)
+	binaryName := "freelane"
 	if runtime.GOOS == "windows" {
 		assetName += ".zip"
 		binaryName += ".exe"
@@ -1020,7 +1020,7 @@ func TestE2EUpdateFakeRelease(t *testing.T) {
 	}
 
 	// Temp file consumed by the swap.
-	matches, err := filepath.Glob(filepath.Join(dir, "freebuff-proxy*.tmp-*"))
+	matches, err := filepath.Glob(filepath.Join(dir, "freelane*.tmp-*"))
 	if err != nil {
 		t.Fatal(err)
 	}

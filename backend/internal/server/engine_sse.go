@@ -7,7 +7,7 @@ package server
 import (
 	"bufio"
 	"context"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"io"
 	"sync"
 	"time"

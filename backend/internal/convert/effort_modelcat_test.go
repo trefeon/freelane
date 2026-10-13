@@ -3,7 +3,7 @@ package convert
 import (
 	"testing"
 
-	"freebuff-proxy/backend/internal/modelcat"
+	"freelane/backend/internal/modelcat"
 )
 
 // The convert-side effort helpers must delegate to modelcat rather than

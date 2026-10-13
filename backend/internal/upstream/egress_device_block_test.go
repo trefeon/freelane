@@ -17,7 +17,7 @@ import (
 	// LoadLocation on every test host (Windows ships no system zoneinfo).
 	_ "time/tzdata"
 
-	"freebuff-proxy/backend/internal/wirefacts"
+	"freelane/backend/internal/wirefacts"
 )
 
 // TestEgressDeviceBlockMatrix pins the device-block derivation matrix:

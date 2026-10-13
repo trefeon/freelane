@@ -12,8 +12,8 @@ package session
 import (
 	"context"
 	"errors"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"strings"
 	"testing"

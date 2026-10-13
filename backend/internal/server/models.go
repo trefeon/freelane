@@ -3,10 +3,10 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"strings"
 )

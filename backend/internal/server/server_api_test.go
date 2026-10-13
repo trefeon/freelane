@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/testutil"
 )
 
 // newTestServerWithLogger builds the full stack like newTestServer but with

@@ -3,8 +3,8 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
 	"strings"

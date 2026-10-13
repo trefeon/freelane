@@ -1,6 +1,6 @@
 package convert
 
-import "freebuff-proxy/backend/internal/attrib"
+import "freelane/backend/internal/attrib"
 
 // The commit-attribution strip now lives in internal/attrib so convert and
 // upstream share one copy (the free-tier gate keys on tool descriptions, so

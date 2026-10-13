@@ -2,7 +2,7 @@ package admin
 
 import (
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"io"
 	"log/slog"
 	"net/http"

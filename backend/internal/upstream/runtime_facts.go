@@ -1,7 +1,7 @@
 package upstream
 
 import (
-	"freebuff-proxy/backend/internal/wirefacts"
+	"freelane/backend/internal/wirefacts"
 	"os"
 	"strings"
 	"sync/atomic"

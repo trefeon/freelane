@@ -7,7 +7,7 @@ package pool
 import (
 	"strings"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // isQuotaExhaustedError reports whether rle represents a session quota exhaustion

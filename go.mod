@@ -1,4 +1,4 @@
-module freebuff-proxy
+module freelane
 
 go 1.26.6
 

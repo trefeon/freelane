@@ -46,7 +46,7 @@ tmp/
 .ruff_cache/
 
 # ── build outputs (Go binaries) ──
-/freebuff-proxy
+/freelane
 *.exe
 *.test
 *.out

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 )
 
 func rollupRemoteReq(method, path string) *http.Request {

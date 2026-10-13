@@ -2,7 +2,7 @@ package cli
 
 import (
 	"errors"
-	"freebuff-proxy/backend/internal/telemetry"
+	"freelane/backend/internal/telemetry"
 	"io"
 	"log/slog"
 	"os"
@@ -71,7 +71,7 @@ func TestShutdownSignals(t *testing.T) {
 // TestModeFlagsExclusiveWarning pins the mutually-exclusive-mode warning:
 // 2+ mode flags set prints the warning (only the first flag then runs),
 // at most one set prints nothing. The function counts only — it names no
-// flags, since the serve binary and freebuff-ops expose different sets.
+// flags, since the serve binary and freelane-ops expose different sets.
 func TestModeFlagsExclusiveWarning(t *testing.T) {
 	cases := []struct {
 		name                                            string
@@ -96,7 +96,7 @@ func TestModeFlagsExclusiveWarning(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(got, tc.want) || !strings.HasPrefix(got, "freebuff-proxy: warning:") {
+			if !strings.Contains(got, tc.want) || !strings.HasPrefix(got, "freelane: warning:") {
 				t.Errorf("ModeFlagsExclusiveWarning = %q, want warning containing %q", got, tc.want)
 			}
 		})
@@ -167,7 +167,7 @@ func TestIgnoredExeAdjacentEnv(t *testing.T) {
 	if err := os.MkdirAll(exeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(exeDir, "freebuff-proxy.exe")
+	exe := filepath.Join(exeDir, "freelane.exe")
 	envPath := filepath.Join(exeDir, ".env")
 	if err := os.WriteFile(envPath, []byte("A=1\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -286,10 +286,10 @@ func TestPrintPortInUseHintText(t *testing.T) {
 	out := string(data)
 
 	for _, want := range []string{
-		"freebuff-proxy: cannot listen on :3457",
+		"freelane: cannot listen on :3457",
 		"Port 3457 is already in use by another process.",
 		"To close the other app, find and stop it:",
-		"Then start freebuff-proxy again.",
+		"Then start freelane again.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("hint missing %q; got:\n%s", want, out)

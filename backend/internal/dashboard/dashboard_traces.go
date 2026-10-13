@@ -1,8 +1,8 @@
 package dashboard
 
 import (
-	"freebuff-proxy/backend/internal/phasetiming"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/phasetiming"
+	"freelane/backend/internal/store"
 	"strconv"
 	"strings"
 	"time"

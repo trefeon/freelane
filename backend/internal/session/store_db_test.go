@@ -3,7 +3,7 @@ package session
 import (
 	"encoding/json"
 	"errors"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"os"
 	"path/filepath"
 	"sync"

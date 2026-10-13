@@ -9,8 +9,8 @@ package runs
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/testutil"
 	"testing"
 	"time"
 )

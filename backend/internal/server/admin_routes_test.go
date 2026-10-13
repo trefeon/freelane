@@ -1,8 +1,8 @@
 package server
 
 import (
-	"freebuff-proxy/backend/internal/admin"
-	"freebuff-proxy/backend/internal/dashboard"
+	"freelane/backend/internal/admin"
+	"freelane/backend/internal/dashboard"
 	"net/http"
 	"net/http/httptest"
 	"testing"

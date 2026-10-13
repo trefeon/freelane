@@ -2,7 +2,7 @@ package pool
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"regexp"
 	"testing"
 	"time"

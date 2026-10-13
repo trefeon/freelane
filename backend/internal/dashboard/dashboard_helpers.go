@@ -2,8 +2,8 @@ package dashboard
 
 import (
 	"fmt"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/upstream"
 	"sort"
 	"strconv"
 	"strings"

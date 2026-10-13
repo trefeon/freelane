@@ -12,7 +12,7 @@
 #
 # INTENDED HOME: a cron entry on the infra box (NOT GitHub CI -- CI already
 # polls on its own 12h schedule; this exists to cut the up-to-12h lag):
-#   */15 * * * * /path/to/freebuff-proxy/scripts/watch-freebuff-release.sh >>/var/log/watch-freebuff-release.log 2>&1
+#   */15 * * * * /path/to/freelane/scripts/watch-freebuff-release.sh >>/var/log/watch-freebuff-release.log 2>&1
 # Requires: npm, gh (authenticated with `repo` scope; GH_TOKEN works), jq.
 # Never fires when live is unknown or equals pinned -- the scheduled
 # workflow already covers those cases fail-open.

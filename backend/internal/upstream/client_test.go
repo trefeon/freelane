@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 // testConfig builds a config; baseURL "" keeps the default (only for tests

@@ -24,9 +24,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 	"sync/atomic"
 	"time"
 )

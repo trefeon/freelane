@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 )
 
 // newTraceSessionID mints a UUIDv4 trace session id from crypto/rand,

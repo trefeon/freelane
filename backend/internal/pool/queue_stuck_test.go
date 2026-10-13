@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestStuckQueueRowStrikesOut pins the wedged-row recovery behind the live

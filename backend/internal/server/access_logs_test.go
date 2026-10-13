@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/testutil"
 )
 
 // newLoggingServer builds a full test server (one mock token, fallback

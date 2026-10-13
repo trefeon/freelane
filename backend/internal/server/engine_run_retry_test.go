@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestChatRunInvalidFailsFastSingleAttempt pins the fail-fast rule for

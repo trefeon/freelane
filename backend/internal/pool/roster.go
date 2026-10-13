@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // tokenRoster owns the fixed-token entry list plus its per-token ledger

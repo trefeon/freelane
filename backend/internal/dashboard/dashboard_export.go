@@ -1,7 +1,7 @@
 package dashboard
 
 import (
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"strings"
 )
 

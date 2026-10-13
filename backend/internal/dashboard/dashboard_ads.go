@@ -9,7 +9,7 @@ package dashboard
 // cannot leak through these endpoints.
 
 import (
-	"freebuff-proxy/backend/internal/pool"
+	"freelane/backend/internal/pool"
 	"net/http"
 	"strconv"
 )

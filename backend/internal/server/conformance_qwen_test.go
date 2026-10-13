@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 func TestConformanceQwenStreamGates(t *testing.T) {

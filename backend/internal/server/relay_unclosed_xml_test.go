@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/upstream"
 )
 
 // TestRelayReviewFixUnclosedXMLFinishToolCalls pins P2-6: an XML tool call

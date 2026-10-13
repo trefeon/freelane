@@ -36,10 +36,10 @@ minutes.
    host (or `git clone` the release tag there). The script defaults to the
    checkout it lives in (`--compose-dir` overrides).
 2. Store the dashboard admin token where cron can read it but nobody else:
-   `install -m 600 /dev/null /etc/freebuff-proxy/admin-token`, then write the
+   `install -m 600 /dev/null /etc/freelane/admin-token`, then write the
    token value into that file (0600, root-owned; never in the crontab line).
 3. Add the cron entry (replace the script path with the real one):
-   `17 * * * * ADMIN_TOKEN="$(cat /etc/freebuff-proxy/admin-token)" /opt/freebuff-proxy/scripts/deploy-auto-repin.sh >>/var/log/deploy-auto-repin.log 2>&1`
+   `17 * * * * ADMIN_TOKEN="$(cat /etc/freelane/admin-token)" /opt/freelane/scripts/deploy-auto-repin.sh >>/var/log/deploy-auto-repin.log 2>&1`
 4. Keep the checkout's `.env` as-is: `VERSION` is passed in the process
    environment per invocation and must NOT be written into `.env`
    (compose interpolation would then pin every manual command too, and env
@@ -90,7 +90,7 @@ evidence of what the new build changed. The script never deletes recovery dirs.
 
 ## Scope notes
 
-- Binary installs (systemd service, `freebuff-ops -update`) are NOT covered:
+- Binary installs (systemd service, `freelane-ops -update`) are NOT covered:
   the dashboard update badge stays badge-only there until an explicit opt-in
   auto-update design lands (checksums-required, stable-tags-only, disabled
   under docker, service restart after swap).

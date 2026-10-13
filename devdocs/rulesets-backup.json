@@ -4,7 +4,7 @@
     "name": "main-protection",
     "target": "branch",
     "source_type": "Repository",
-    "source": "trefeon/freebucks-proxy",
+    "source": "trefeon/freelane-proxy",
     "enforcement": "active",
     "conditions": {
       "ref_name": {
@@ -22,10 +22,10 @@
     "current_user_can_bypass": "never",
     "_links": {
       "self": {
-        "href": "https://api.github.com/repos/trefeon/freebucks-proxy/rulesets/20729853"
+        "href": "https://api.github.com/repos/trefeon/freelane-proxy/rulesets/20729853"
       },
       "html": {
-        "href": "https://github.com/trefeon/freebucks-proxy/rules/20729853"
+        "href": "https://github.com/trefeon/freelane-proxy/rules/20729853"
       }
     }
   },
@@ -34,7 +34,7 @@
     "name": "release-tag-protection",
     "target": "tag",
     "source_type": "Repository",
-    "source": "trefeon/freebucks-proxy",
+    "source": "trefeon/freelane-proxy",
     "enforcement": "active",
     "conditions": {
       "ref_name": {
@@ -59,10 +59,10 @@
     "current_user_can_bypass": "never",
     "_links": {
       "self": {
-        "href": "https://api.github.com/repos/trefeon/freebucks-proxy/rulesets/23180374"
+        "href": "https://api.github.com/repos/trefeon/freelane-proxy/rulesets/23180374"
       },
       "html": {
-        "href": "https://github.com/trefeon/freebucks-proxy/rules/23180374"
+        "href": "https://github.com/trefeon/freelane-proxy/rules/23180374"
       }
     }
   }

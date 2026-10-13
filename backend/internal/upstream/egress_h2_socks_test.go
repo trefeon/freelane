@@ -22,7 +22,7 @@ package upstream
 import (
 	"context"
 	"errors"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"io"
 	"net"
 	"net/http"

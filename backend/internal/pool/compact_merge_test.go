@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 )
 
 func compactMergeCurrent() session.SessionSnapshot {
