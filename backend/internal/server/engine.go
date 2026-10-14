@@ -139,6 +139,17 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 	// The chatBackend abstracts the acquire/chat/invalidate/cooldown/lease
 	// hooks (issue #255); the timing wrapper records the acquire phase.
 	var err error
+	// Keyless lanes are the sibling transport (ADR
+	// docs/decisions/keyless-lanes.md). The branch sits after the client
+	// credential gate — a lane saves the client nothing if API_KEYS still
+	// refuses it — and before any pool work, because a lane turn acquires no
+	// lease, admits no session and starts no run. The shipped lane table is
+	// empty, so the lookup misses and everything below runs exactly as it did
+	// before lanes existed.
+	if lane, laneModel, isLane := s.lanes.LaneOf(model); isLane {
+		s.laneChat(ctx, w, r, lane, laneModel, model, normalized, toolMap, kind, relay)
+		return
+	}
 	be := &timedBackend{chatBackend: pooledBackend{p: s.pool}, phases: phases}
 	up, lease, err = s.chatAttempt(ctx, model, normalized, st, be)
 	// Fail-fast: gate refusals (waiting-room, capacity,

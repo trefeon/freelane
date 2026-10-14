@@ -1,0 +1,217 @@
+# Keyless lanes: a sibling transport for free upstreams
+
+Status: shipped · 2026-10-14 · iteration 0 of the keyless free-AI-gateway loop.
+Lands the skeleton only: ADR, `internal/lanes`, `internal/lanewire`, archtest
+rows, and server wiring that registers **zero** lanes.
+
+Non-goals: no lane is registered here; no upstream is synthesised, replayed or
+bypassed; `Config.EffectiveMode()` is untouched and still returns `"pooled"`;
+no knob, no generated file and no dashboard change.
+
+## Context
+
+- The gateway is single-upstream: `server → pool → session+runs → upstream →
+  convert`, where `upstream` speaks the codebuff.com wire for one pooled token
+  (`upstream.Client` in `backend/internal/upstream/client.go` @0ffba19c).
+- A keyless upstream is a different transport with a different catalog source
+  and **no pool**: no token, no session admission, no agent run, no credit
+  meter. Bolting it onto `upstream` would mean every pooled invariant
+  (envelope injection, session lifecycle, spend ledger) grew a "but not on a
+  lane" branch.
+- The binding runbook requires iteration 0 to land before any lane, because
+  without it there is nowhere for a lane to live
+  (`devdocs/plans/2026-10-14-keyless-free-gateway-loop.md` §3).
+
+## Decision
+
+### Lane vs pool vs model
+
+Three distinct nouns, kept distinct:
+
+- **model** — a thing that can answer a turn. It is named by an id a client
+  sends.
+- **lane** — how a model is reached. A keyless upstream with a fixed base URL,
+  fixed paths, `AuthMode` `none` and its own measured spec lock
+  (`lanes.Lane`, `lanes.ModelDef`).
+- **pool** — the account-authenticated route, and the only thing
+  `EffectiveMode` describes.
+
+A lane is **not a mode**. Pool-only routing stays exactly as
+`pool-only-removal.md` left it; a lane is selected by the model id the client
+sent, not by a configuration switch, so no bridge/hybrid resurrection is
+possible and no mode knob exists to resurrect one.
+
+### Id namespacing — lane-prefixed, alias resolved FIRST  (needs owner sign-off)
+
+Recommendation: the canonical client id is `<lane>/<upstream-id>`
+(`kilo/z-ai/glm-4.6:free`); a lane may also publish a short alias
+(`kilo-glm`); a bare upstream id resolves only while exactly one lane owns it.
+
+Evidence: two lanes may legitimately carry the same upstream model (Kilo and
+OVH both serve `gpt-oss-120b`), so a bare id cannot be canonical.
+`lanes.Register` refuses to let two lanes own the same bare id, which is what
+keeps the bare branch of `Registry.LaneOf` total.
+
+The alias is canonicalised **before** any prefix strip. The reverse order
+forwards the short id verbatim and 404s every alias while the whole suite
+stays green — runbook anti-pattern #8.
+
+`Registry.validateModel` also refuses a model id the gateway's own resolver
+would rewrite before the lane lookup runs (`registry.ResolveModel` in
+`backend/internal/registry/registry_resolve.go` @0ffba19c strips a
+`:`/`()` effort tag and a `[1m]`/`[200k]` marker). A lane id carrying one is
+unreachable by construction, so it fails registration instead. `:free` is not
+in that set and is legal.
+
+### A lane is an ALTERNATIVE, never a fallback  (needs owner sign-off)
+
+Recommendation: a lane is reached **only** when the requested model id
+resolves to it. There is no automatic pool→lane or lane→pool fallback.
+
+Evidence:
+
+- A silent fallback changes which model answered a turn — different family,
+  different prompt handling, different tool-call shape — without the client
+  asking. The runbook's worst failure is a turn that looks completed and is
+  not.
+- A `429` is the normal state of a free lane (OVH: 2 RPM anonymous), and a
+  5xx is the normal state of an overloaded one. Treating either as "try the
+  other route" turns one quota wall into two requests and doubles the
+  blast radius.
+- The failure recovery a fallback would buy already exists one layer up:
+  the client retries, or the operator points `MODELS_ALLOW` at the lane.
+
+If a fallback is ever wanted, the criterion is that the lane serves **the same
+underlying model** as the pool route, never a different family. That is a new
+decision, not a flag.
+
+### `model_unavailable` mid-conversation
+
+The gateway never re-routes a turn that has already started. A refusal
+mid-turn surfaces with the status that is actually true (see below) and the
+client re-issues. A conversation's tool-call history is bound to the wire
+shape that produced it; swapping transport between turns of one agentic loop
+invites tool-name and schema drift exactly where `tool-name-translation.md`
+has already had to fight it.
+
+### Refusal taxonomy (the statuses the client sees)
+
+`lanewire.Classify` yields exactly one verdict, ordered so no two can both
+match — the rules the runbook §6 earns:
+
+| Observation | Verdict | Client sees |
+|---|---|---|
+| 429, or quota wording below 500 | `ErrRateLimited` | 429 + the lane's own `Retry-After` (clamped to 5m) |
+| 401 / 403 / 407 | `ErrCredentialRequired` | 502 `lane_credential_required` |
+| 400 / 404 / 422, region wording | `ErrRegionBlocked` | 403 `region_blocked` |
+| 400 / 404 / 422, moderation wording | `ErrContentRefused` | 400 `content_filtered` |
+| 400 / 404 / 422 otherwise | `ErrModelUnavailable` | 400 `model_unavailable` |
+| any 5xx, transport failure, no status, error frame inside a 200 stream | `ErrUpstream` | 502 `lane_error` |
+| other 4xx | `ErrRequestRefused` | 502 `lane_error` |
+
+Three rules inside that table are load-bearing:
+
+1. **5xx short-circuits every body match.** A reverse proxy answers `503` with
+   the reason phrase "Service Unavailable"; matching that text took a working
+   model out of a picker.
+2. **A credential demand is a 502, never a 401.** A 401 sends the client
+   hunting for its own key; the fault is that the lane stopped being keyless,
+   which only the operator can fix.
+3. **An error frame inside a 200 stream is `ErrUpstream`.** The turn produced
+   no content, so it is not evidence about the model.
+
+### Zen scope: OUT  (needs owner sign-off to change)
+
+`https://opencode.ai/zen/v1` serves an anonymous catalog but answers
+`403 FreeTierError` — *"OpenCode's free tier can only be used from within
+OpenCode"* — from every request shape probed on 2026-10-14 (no tools; the
+`bash/glob/grep/read` quartet; a six-tool sextet with `stream:true`;
+`Authorization: Bearer public`; `stream:false`; `/responses`), while an
+identical body against a Kilo `:free` model returned `200`. That is a
+terms-of-service client-contract gate, not a missing header.
+
+**No code in this repo may synthesise, replay or bypass it.** Doing so
+requires the owner's written sign-off appended to this file; absent that line,
+Zen stays out of scope and a future iteration records it as rejected rather
+than re-probing it.
+
+### Archtest rows added
+
+`backend/internal/archtest/arch_test.go` @0ffba19c is an allowlist: an unknown
+edge or package fails loudly, by design. Four rows:
+
+| Row | Imports | Why |
+|---|---|---|
+| `internal/lanes` | none | Lane facts (endpoint, spec lock, aliases). A leaf like `modelcat`: it owns facts and knows nothing about the wire, the pool or the server. Zero lanes registered is the shipped state. |
+| `internal/lanewire` | `internal/lanes` | The transport reads the lane table it speaks. Downward, acyclic; it never imports `convert`, `pool` or `upstream`. |
+| `internal/lanewire/testmock` | `internal/lanewire` | Mock lane server, mirroring `internal/upstream/testmock`. Test-only simulation kept out of the production client. |
+| `internal/server` | +`internal/lanes`, `+internal/lanewire` | Dispatch and catalog rows. The dispatcher is the only place that knows a lane can exist. |
+
+The keyless guarantee is structural, not a policy: `lanewire.Client` has no
+field a credential could be stored in, `New` rejects a static `Authorization`
+header, and the per-request header map drops one if a caller tries.
+
+## Change surface
+
+- **New** `backend/internal/lanes/` — the lane table: `Lane`, `ModelDef`,
+  `Registry`, `LaneOf` with strict precedence, validation, nil-safe reads.
+- **New** `backend/internal/lanewire/` — `Client` (header assembly, redirect
+  downgrade refusal), `ChatCompletions` (request build, model rewrite),
+  `Classify` + typed `*lanewire.Error`, the SSE first-frame guard, and
+  `testmock`.
+- **Server** — `lanes` field + `WithLanes` option (default: the empty
+  registry); a lane branch in `chatCore` (`backend/internal/server/engine.go`)
+  after the client-credential gate and before any pool work; lane awareness in
+  `modelAllowed`, `isUnknownModelID`, `servedModels` and `handleModels`; the
+  relay path in `backend/internal/server/lane.go`.
+- **Arch** — the four matrix rows above.
+- **Untouched** — `config` (no knob, so no `keycatalog.go` entry is owed),
+  `convert` (the lane is OpenAI-shaped; the existing IR is reused end to
+  end), every `_gen.go`, `frontend/`, `dist/`.
+
+## Consequences
+
+- **Nothing changes for an operator today.** The shipped lane table is empty:
+  every lookup misses, the dispatcher falls through to the pool path unchanged,
+  and `/v1/models` is byte-identical to its pre-lane response
+  (`TestModelsSurfaceIsUnchangedWithNoLanesRegistered`).
+- `MODELS_ALLOW` still gates lanes. An operator allowlist that exempted a
+  whole transport would be a silent bypass
+  (`TestModelsAllowGatesLanes`).
+- The Codex strict `ModelInfo` envelope does not carry lane rows: it has no
+  field for a lane and the row shape is built from `modelcat`. A Codex client
+  sees pool ids until the iteration that first registers a lane adds the
+  mapping. Recorded here rather than left implicit.
+- A lane turn records usage and stamps `X-FreeBuff-Served-Model`, but touches
+  no pool state: no lease, no run, no spend. Inventing lane equivalents would
+  make an operator's credit meter lie.
+- `GET /v1/models/{lane-id}` resolves, because a listed id that 404s on
+  retrieve is a broken picker.
+
+## Files it touches
+
+- `backend/internal/lanes/{lane.go,registry.go,lanes_test.go}` (new).
+- `backend/internal/lanewire/{client.go,chat.go,classify.go,errors.go,sse.go,client_test.go,classify_test.go,testmock/mock.go}` (new).
+- `backend/internal/server/{lane.go,lane_test.go,engine.go,models.go,server_init.go}`.
+- `backend/internal/archtest/arch_test.go`.
+- `docs/decisions/keyless-lanes.md`, `docs/decisions/README.md`,
+  `docs/REPO-MAP.md`.
+
+## Verification
+
+- `env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/archtest/... ./backend/internal/lanes/... ./backend/internal/lanewire/...`
+- `env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/server/`
+- `test -z "$(gofmt -l backend)" && go vet ./backend/...`
+- Behaviour pinned: alias-before-strip precedence, bare-id ownership
+  rejection, resolver-rewritten id rejection, the empty-state catalog
+  contract, lane routing with no `Authorization` on the wire, pool fallthrough
+  for unmatched ids, `MODELS_ALLOW` gating lanes, and the refusal status map.
+
+## Open items for the owner
+
+1. **Id namespacing** (lane-prefixed canonical + alias-first) — confirm or
+   overrule.
+2. **Lane as alternative, not fallback** — confirm or overrule.
+3. **Zen scope** — out of scope absent a written sign-off appended here.
+4. **Codex lane rows** — leave until a lane exists, or add the strict-envelope
+   mapping now.

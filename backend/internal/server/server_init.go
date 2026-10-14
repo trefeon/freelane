@@ -21,6 +21,8 @@ import (
 	"freebuff-proxy/backend/internal/convert"
 	"freebuff-proxy/backend/internal/dashboard"
 	"freebuff-proxy/backend/internal/egress"
+	"freebuff-proxy/backend/internal/lanes"
+	"freebuff-proxy/backend/internal/lanewire"
 	"freebuff-proxy/backend/internal/logring"
 	"freebuff-proxy/backend/internal/pool"
 	"freebuff-proxy/backend/internal/ratelimit"
@@ -113,6 +115,18 @@ type Server struct {
 	// previously process-global, now owned per instance so two Servers do
 	// not share one access gate.
 	gates *accessGates
+
+	// lanes is the keyless lane table (ADR docs/decisions/keyless-lanes.md).
+	// It defaults to the EMPTY registry: no lane is reachable, the dispatcher
+	// falls through to the pool path unchanged, and /v1/models is
+	// byte-identical to its pre-lane response. WithLanes installs a populated
+	// one; never nil after New.
+	lanes *lanes.Registry
+	// laneClients caches one lanewire.Client per lane id: a lane's endpoint is
+	// fixed for the process lifetime, so its transport is built once rather
+	// than per request.
+	laneClientsMu sync.Mutex
+	laneClients   map[string]*lanewire.Client
 	// rateLimitDedupe gates identical (token, code, window) `request failed`
 	// logs (D6): the first + every 50th occurrence fire; the counter always
 	// increments so a silent burst stays countable, and the client response
@@ -170,6 +184,20 @@ func WithLoginClient(c *upstream.Client) Option {
 func WithHistory(st *store.Store) Option {
 	return func(s *Server) {
 		s.hist = st
+	}
+}
+
+// WithLanes installs the keyless lane table (ADR
+// docs/decisions/keyless-lanes.md). A nil registry keeps the shipped empty
+// table, which is the default and a complete state: no lane is reachable and
+// every request falls through to the pool path unchanged.
+func WithLanes(reg *lanes.Registry) Option {
+	return func(s *Server) {
+		if reg == nil {
+			return
+		}
+		s.lanes = reg
+		s.laneClients = nil
 	}
 }
 
@@ -295,7 +323,7 @@ func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.
 	if logger == nil {
 		logger = slog.Default()
 	}
-	s := &Server{pool: p, reg: reg, logger: logger, started: time.Now(), configPath: configPath, logs: logs, gates: newAccessGates()}
+	s := &Server{pool: p, reg: reg, logger: logger, started: time.Now(), configPath: configPath, logs: logs, gates: newAccessGates(), lanes: lanes.Default()}
 	s.applyConfig(cfg)
 	s.rateLimiter = ratelimit.New(cfg.RateLimitPerIP, cfg.RateLimitBurst, 10000)
 	// The token estimator shares one o200k_base codec process-wide, so

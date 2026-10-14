@@ -11,8 +11,7 @@
 // package or a new edge slip through as "not yet forbidden". An allowlist
 // fails loudly on ANY unknown edge or package, forcing a conscious decision.
 //
-// Rule summary:
-//   - Leaves (config, modelcat, clicreds, egress, notify, phasetiming,
+//   - Leaves (config, modelcat, lanes, clicreds, egress, notify, phasetiming,
 //     ratelimit, reasoningcache, stealth, tokenestimate,
 //     updatecheck): zero internal imports. They own facts; they do not know
 //     about the rest of the system.
@@ -20,8 +19,9 @@
 //     reasoningcache/tokenestimate for the reasoning-restore and token-count
 //     paths, issue #279).
 //   - Middle layers (registry, telemetry, logring, testutil, upstream,
-//     session, runs, pool, dashboard, admin): exactly the edges below.
-//     Never upward into server.
+//     lanewire, session, runs, pool, dashboard, admin): exactly the edges
+//     below. Never upward into server.
+
 //   - server: top of the internal stack, imports everything (including
 //     admin, which owns the /admin surface moved out of server).
 //   - cmd/*: entrypoints, imports everything.
@@ -62,6 +62,7 @@ var allowed = map[string][]string{
 	"internal/tokenestimate":  {}, // o200k_base BPE, stdlib only
 	"internal/store":          {}, // history backend (ADR-0016); stdlib + sqlite driver only
 	"internal/wirefacts":      {}, // Wave D codegen foundation: verbatim upstream snapshots, stdlib only
+	"internal/lanes":          {}, // keyless lane table (ADR keyless-lanes): endpoint + spec-lock facts, stdlib only, zero lanes registered is shippable
 
 	// ---- layer 1: small dependents of config/leaves ----
 	"internal/telemetry": {"internal/config"},
@@ -94,6 +95,12 @@ var allowed = map[string][]string{
 	"internal/upstream/testmock": { // mock codebuff server for tests
 		"internal/modelcat",
 		"internal/upstream",
+	},
+	"internal/lanewire": { // keyless lane transport (ADR keyless-lanes)
+		"internal/lanes", // the lane table it speaks; downward, acyclic
+	},
+	"internal/lanewire/testmock": { // mock keyless lane server for tests
+		"internal/lanewire",
 	},
 
 	// ---- layer 3: stateful middle ----
@@ -141,7 +148,9 @@ var allowed = map[string][]string{
 		"internal/config",
 		"internal/convert",
 		"internal/dashboard",
-		"internal/egress", // session-locality rule + region tracker
+		"internal/egress",   // session-locality rule + region tracker
+		"internal/lanes",    // keyless lane table: dispatch + catalog rows (ADR keyless-lanes)
+		"internal/lanewire", // keyless lane transport (ADR keyless-lanes)
 		"internal/logring",
 		"internal/modelcat",
 		"internal/phasetiming",

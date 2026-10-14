@@ -53,15 +53,20 @@ func (s *Server) modelRefusalMessage(rawModel, model string) string {
 // future non-gated registry row excluded). Used for the /v1/models
 // surface-equivalent counts (/healthz, /metrics) and the "available:" model
 // hints in error bodies, so nothing advertises an id that 404s.
+//
+// Lane ids ride along (ADR docs/decisions/keyless-lanes.md): a registered
+// keyless model IS served, by a different transport rather than the pool. The
+// shipped lane table is empty, so this append contributes nothing and the
+// hint lists exactly the ids it did before lanes existed.
 func (s *Server) servedModels() []string {
 	all := s.reg.Models()
-	out := make([]string, 0, len(all))
+	out := make([]string, 0, len(all)+len(s.lanes.Ids()))
 	for _, id := range all {
 		if modelcat.IsServed(id) {
 			out = append(out, id)
 		}
 	}
-	return out
+	return append(out, s.lanes.Ids()...)
 }
 
 // servedModelCount reports how many registry models pass the ServedModels
@@ -187,8 +192,13 @@ func offerJoinable(o upstream.LimitedModelOffer) bool {
 // modelAllowed reports whether a model may be served: the served-or-tier
 // admission decision, then MODELS_ALLOW (when non-empty) as an exact-match
 // allowlist over the well-known (alias/suffix-resolved) model id.
+//
+// A registered keyless lane model is admitted without a tier lookup — it has
+// no pool token, so no entitlement applies to it — but it still passes
+// MODELS_ALLOW, because an operator allowlist that quietly exempts a whole
+// new transport is not an allowlist (ADR docs/decisions/keyless-lanes.md).
 func (s *Server) modelAllowed(model string) bool {
-	if !s.modelAdmissible(model) {
+	if _, _, isLane := s.lanes.LaneOf(model); !isLane && !s.modelAdmissible(model) {
 		return false
 	}
 	return allowedByList(model, s.cfg.Load().ModelsAllow)
@@ -199,6 +209,9 @@ func (s *Server) modelAllowed(model string) bool {
 // served model, and not a paused/withdrawn id (those keep the 400 refusal
 // copy so the client sees the replacement message, not "does not exist").
 func (s *Server) isUnknownModelID(rawModel, model string) bool {
+	if _, _, isLane := s.lanes.LaneOf(model); isLane {
+		return false
+	}
 	if modelcat.IsServed(model) || modelcat.IsServed(rawModel) {
 		return false
 	}
@@ -337,6 +350,12 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			runnable = append(runnable, id)
 		}
 	}
+	// Lane-derived rows (ADR docs/decisions/keyless-lanes.md). A lane model
+	// carries no pool entitlement, so its availability annotation comes from
+	// the lane's own measured spec lock, not from a token snapshot. The
+	// shipped lane table is empty: this loop runs zero times and the response
+	// bytes are unchanged.
+	data = append(data, s.laneModelRows(created)...)
 	w.Header().Set("Content-Type", "application/json")
 	if codexReq {
 		// Codex deserializes strict ModelInfo rows under the {"models": […]}

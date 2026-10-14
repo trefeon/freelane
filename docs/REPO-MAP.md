@@ -27,7 +27,10 @@ Codegen tools: `cmd/openapi-emit` (dashboard `openapi.json`),
 `cmd/wiregen` (catalog/wirecodes/notices/toolmap emission).
 
 Request layers, top-down: `server` → `pool` → `session`+`runs` → `upstream`
-→ `convert`. Dependency layering is enforced by
+→ `convert`. A registered keyless lane is a SIBLING of that chain, not a
+layer in it: `server` → `lanewire` (no pool, no session, no run — ADR
+`keyless-lanes.md`); the shipped lane table is empty, so this branch does not
+fire. Dependency layering is enforced by
 `TestBackendDependencyMatrix` in `backend/internal/archtest/arch_test.go`.
 
 | Package | Purpose — key files, owned state |
@@ -54,7 +57,8 @@ Request layers, top-down: `server` → `pool` → `session`+`runs` → `upstream
 | `registry` | Model→agent mapping (`New` in `registry.go`), upstream TS refresh |
 | `modelcat` | Generated picker mirror: `ModelInfo` (`catalog_gen.go`: `Served`, `Tiers`, `Premium`, `PlanRequired`) |
 | `wirefacts` | Pinned upstream snapshots (`testdata/wire/`), codegen contract (`wirefacts_gen.go`: `UpstreamSHA`, `VendorVersion`, `LlmProvidersVersion`, `BunVersion`, `WireFiles`, `RegistryPins`) |
-| `store` | Single SQLite file (modernc, goose `migrations/00001..00005`, schema v5): history + settings overlay + persist; `Open`, `DBPathFromEnv` (`store.go`) |
+| `lanes` | Keyless lane table (ADR `keyless-lanes.md`): `Lane`, `ModelDef`, `Registry`, `LaneOf` with strict alias-first precedence. Leaf, stdlib only; the shipped table is EMPTY and every lookup misses |
+| `lanewire` | Per-lane transport (ADR `keyless-lanes.md`): header assembly (never an `Authorization`), request build + model rewrite, `Classify` refusal taxonomy, SSE first-frame guard, `testmock` |
 | `dashboard` | View models over pool/registry/upstream (`dashboard_cards.go`), `data/openapi.json`, committed bundle `dist/` (CI freshness-diffed) |
 | `cli` | Serve/boot wiring (`Serve` in `cli_serve.go`) + subcommands: `doctor/`, `port/`, `refreshtoken/`, `service/`, `setup/`, `update/`, `validate/` |
 
