@@ -211,6 +211,7 @@ dotenv → static → live → SSE hash → store refresh.
    one green merge before the next (full chain: item 6; trigger/gate reference:
    `docs/VERSION-CHECK.md`).
 12. FAST lane — docs/comment-only, ≤3 files, ≤50 added lines, clean tree, no code/config/`dist`: MAY commit direct to main (owner-only) with pre-push leak scan on touched files (`gitleaks detect --source <file> --no-git`); `verify:quick` suffices. Everything else rides the branch → PR flow in item 1. Unchanged under FAST: §5 hygiene, dist-freshness, serial drift merges, no force-push.
+13. CI runners are SELF-HOSTED (`runs-on: [self-hosted, Linux, X64, freelane-ci]`), never `ubuntu-latest`: this repo is private, so GitHub-hosted minutes bill, and the account's Actions billing being in a failed-payment/spending-limit state stops every hosted job before a runner is assigned. Self-hosted minutes are free, so the gate is independent of billing. There is no label workaround — a custom `ubuntu-latest` label on a self-hosted runner does NOT pick up hosted jobs. Setup, host prerequisites, operation and rollback: `docs/CI.md`. When a required context is missing rather than red, check `gh api repos/<owner>/freelane-proxy/actions/runners` for an OFFLINE runner before blaming the branch.
 
 ## 5. Budgets and freezes (as observed)
 

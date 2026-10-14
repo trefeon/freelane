@@ -1,3 +1,9 @@
+# Runner: the two `freelane-ci` self-hosted runners, not GitHub-hosted
+# `ubuntu-latest`. This repo is PRIVATE, so GitHub-hosted minutes draw on the
+# account quota and bill; the account's Actions billing is in a
+# failed-payment/spending-limit state that stops every hosted job before a
+# runner is assigned. Self-hosted minutes are free, so the gate is the whole
+# PR path. Setup, host prerequisites and rollback: docs/CI.md.
 name: CI
 
 on:
@@ -17,7 +23,7 @@ jobs:
   # Single path filter feeding job-level `if`s below (one checkout instead of
   # a dorny/paths-filter + per-step guards in every job).
   changes:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -41,8 +47,11 @@ jobs:
   test:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    # Host-paced, not hosted-paced: the runners are a 4-vCPU box and this is
+    # the full -race suite. A hosted ubuntu-latest budget of 20 min does not
+    # transfer, and a cancelled job also loses its cache save.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -73,8 +82,8 @@ jobs:
   frontend:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -106,8 +115,10 @@ jobs:
   lint:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    # golangci-lint is a cold compile of the whole backend on a 4-vCPU box;
+    # the hosted default of 10 min kills it before the cache ever lands.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

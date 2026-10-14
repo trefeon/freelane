@@ -1,8 +1,8 @@
 name: e2e
 
-# SPA e2e suite, off the PR freshness path: PRs gate on build + committed
-# bundle freshness (ci.yml frontend job); the full Playwright suite runs here
-# on main pushes, version tags, and manual dispatch.
+# Runner: self-hosted `freelane-ci` (private repo → GitHub-hosted minutes
+# bill; see .github/workflows/ci.yml). The Playwright install step needs
+# passwordless sudo for its system libraries — the runner host has it.
 on:
   push:
     branches: [main]
@@ -18,13 +18,14 @@ concurrency:
 
 jobs:
   spa:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    # Host-paced: Playwright browser install plus the SPA suite on a 4-vCPU
+    # self-hosted box (see ci.yml).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
