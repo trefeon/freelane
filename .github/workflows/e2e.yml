@@ -19,9 +19,13 @@ concurrency:
 jobs:
   spa:
     runs-on: [self-hosted, Linux, X64, freelane-ci]
-    # Host-paced: Playwright browser install plus the SPA suite on a 4-vCPU
-    # self-hosted box (see ci.yml).
-    timeout-minutes: 35
+    # Host-paced (see ci.yml), and deliberately generous: playwright.config.ts
+    # sets `retries: process.env.CI ? 2 : 0`, so any flaky spec costs three
+    # attempts, and the suite is 18 spec files with a single worker on a
+    # 4-vCPU box. This workflow is off the PR path (main / tags / dispatch),
+    # so a long budget costs the merge gate nothing — 35 min was measured to
+    # be too short and killed the job mid-suite.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

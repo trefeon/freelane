@@ -95,13 +95,18 @@ switch, with a cold Go/npm cache:
 | `ci.yml` `test` | 20 | ~16 | 40 |
 | `ci.yml` `frontend` | 15 | ~16 (cold `npm ci` + svelte-check) | 40 |
 | `verify-tag.yml` `test`/`frontend` | 20 | same as ci | 40 |
-| `e2e.yml` `spa` | 20 | browser install + suite | 35 |
+| `e2e.yml` `spa` | 20 | >35 (18 specs × up to 3 retries, 1 worker) | 90 |
 | `release.yml` `release` | 20 | GoReleaser cross-builds | 45 |
 | `release.yml` `docker` | 20 | multi-arch under QEMU | 60 |
 
 A cancelled job also loses its cache save, so a too-tight budget makes the
 NEXT run slower too. Warm runs are several minutes quicker.
 
+`e2e.yml` is the exception that proves the rule: `playwright.config.ts` sets
+`retries: process.env.CI ? 2 : 0` and `workers: 1`, so a flaky spec costs
+three attempts across 18 spec files on one worker. Its budget is deliberately
+generous, and the workflow is off the PR path (main / tags / dispatch) so the
+merge gate pays nothing for it.
 
 ## What changes for contributors
 
