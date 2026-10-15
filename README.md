@@ -76,8 +76,8 @@ Defaults that matter (`.env.example`): `SAFE_MODE=true` (anti-ban preset),
 on the host if you don't want them public. Optional TLS front:
 `docker compose --profile https up -d` (Caddy, `DOMAIN=` for Let's Encrypt).
 
-Get pool tokens with the dashboard login wizard (open `/admin` and use
-"Add account").
+Pool tokens come from a Freebuff account; the vendor went offline 2026-10-15
+and pooled mode is being excised — see `docs/decisions/freebuff-removal.md`.
 
 ## Modes
 
