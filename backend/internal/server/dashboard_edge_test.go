@@ -8,11 +8,11 @@ package server_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/httptest"

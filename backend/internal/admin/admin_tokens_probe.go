@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"strconv"
 	"time"

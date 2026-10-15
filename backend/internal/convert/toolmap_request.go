@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"freebuff-proxy/backend/internal/convert/packs"
+	"freelane/backend/internal/convert/packs"
 	"strconv"
 	"strings"
 )

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/wirefacts"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/wirefacts"
 )
 
 // recordedReq captures one outbound request's method, path, body and headers

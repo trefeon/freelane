@@ -3,8 +3,8 @@ package pool
 import (
 	"context"
 	"encoding/json"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"testing"
 	"time"

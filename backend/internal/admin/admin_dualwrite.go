@@ -2,7 +2,7 @@ package admin
 
 import (
 	"errors"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"strings"
 )
 

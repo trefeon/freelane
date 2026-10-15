@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 )
 
 // randCounter backs randHexString's crypto/rand failure fallback.

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestOpenAIStreamFirstChunkRoleInjected pins the first-chunk role

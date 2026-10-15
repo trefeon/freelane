@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/stealth"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/stealth"
+	"freelane/backend/internal/testutil"
 )
 
 func TestUAIsCLIUserAgent(t *testing.T) {

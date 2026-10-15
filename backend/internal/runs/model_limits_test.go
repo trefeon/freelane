@@ -1,7 +1,7 @@
 package runs
 
 import (
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"testing"
 	"time"
 )

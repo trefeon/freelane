@@ -29,7 +29,7 @@ import (
 	"strings"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 )
 
 // TokenHealthState is one row's upstream account state. BANNED and INVALID

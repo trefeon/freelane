@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 )
 
 // The cooldown memory must remember WHY a token is cooling down when upstream

@@ -7,7 +7,7 @@ package session
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"testing"
 	"time"
 )

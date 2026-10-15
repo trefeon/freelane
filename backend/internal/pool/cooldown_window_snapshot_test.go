@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 )
 
 // The pool snapshot is the surface the dashboard and /metrics read: a

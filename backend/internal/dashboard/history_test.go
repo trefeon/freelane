@@ -1,9 +1,9 @@
 package dashboard
 
 import (
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/store"
 	"io"
 	"log/slog"
 	"path/filepath"

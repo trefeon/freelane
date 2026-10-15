@@ -23,7 +23,7 @@ deployed-side script, no gateway behavior change).
 ## 2. VPS-US status (2026-10-06 audit, read-only)
 
 - Health: `ok`, `pooled`, 8 models, 2 tokens, `America/New_York`, 0 quarantined, queue 0 (2026-10-06 audit).
-- Build: `ghcr.io/trefeon/freebuff-proxy:816eed21` (#111), healthy, Up 9h — behind tip by 5 (redeploy due, not urgent; zero errors in logs).
+- Build: `ghcr.io/trefeon/freelane:816eed21` (#111), healthy, Up 9h — behind tip by 5 (redeploy due, not urgent; zero errors in logs).
 - Disk: 55% of 15G (was 42%); ~1.3G reclaimable at redeploy time (stale image 560MB + build cache 503MB + `/tmp/fb-*` contexts 292M). No wire dumps; home dir 13M.
 - Paths: `vps-us` + `vps-us-ts` OK (same box); `vps-us-direct` REFUSED — dead path, use the other two.
 - Tokens: counts/presence only — never values, never `.env` contents.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 )
 
 // newTokenHealthServer starts an httptest server with two counters: the

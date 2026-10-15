@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 )
 
 // expectedCliToolNames is the exact 16-tool official set captured from the

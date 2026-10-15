@@ -101,7 +101,7 @@ test.describe("dashboard overview (hermetic mocks)", () => {
     await expect(
       page
         .getByRole("heading", { name: "Admin" })
-        .or(page.getByText("freebuff-proxy")),
+        .or(page.getByText("freelane")),
     ).toBeVisible();
 
     const tokenInput = page.locator("#token");

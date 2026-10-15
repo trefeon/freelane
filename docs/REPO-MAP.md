@@ -21,7 +21,7 @@ Chat-only by design: `POST /v1/embeddings` answers `400 unsupported_endpoint`.
 
 ## Backend (`backend/`)
 
-Boot: `cmd/freebuff-proxy/main.go` → `cli.Serve` (`internal/cli/cli_serve.go`:
+Boot: `cmd/freelane/main.go` → `cli.Serve` (`internal/cli/cli_serve.go`:
 config load + DB overlay → store open → registry + pool wiring → HTTP serve).
 Codegen tools: `cmd/openapi-emit` (dashboard `openapi.json`),
 `cmd/wiregen` (catalog/wirecodes/notices/toolmap emission).
@@ -126,7 +126,7 @@ Env defaults < JSON < `.env` < DB overlay < process env (precedence), moving
 toward unified-store (mem-authoritative, DB-persisted, `.env`-seed-only) —
 see `docs/decisions/data-architecture.md` (unified-store addendum). Runtime DB:
 `DB_PATH` else `./data/freebuff.db`; prod volume `db_data`
-(`/var/lib/docker/volumes/freebuff-proxy_db_data/_data`, root-owned —
+(`/var/lib/docker/volumes/freelane_db_data/_data`, root-owned —
 online snapshots via `sqlite3 .backup`, host reads only after clean stop
 checkpoints WAL). Timeouts/knobs propagate dotenv → static → live → SSE
 hash → store refresh (any `.env` knob must walk the whole chain).

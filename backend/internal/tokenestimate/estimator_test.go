@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"freebuff-proxy/backend/internal/tokenestimate"
+	"freelane/backend/internal/tokenestimate"
 )
 
 func mustNew(t *testing.T) *tokenestimate.Estimator {

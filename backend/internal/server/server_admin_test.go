@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 func TestAdminReload(t *testing.T) {

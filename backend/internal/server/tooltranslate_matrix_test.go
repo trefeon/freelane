@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"net/http"
 	"net/http/httptest"
 	"strings"

@@ -2,11 +2,11 @@ package server_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/egress"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/egress"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"io"
 	"log/slog"
 	"net/http"

@@ -94,8 +94,7 @@
         >
           <Zap size={16} />
         </span>
-        <span class="text-lg font-semibold text-[var(--fp-text)]"
-          >freebuff-proxy</span
+        <span class="text-lg font-semibold text-[var(--fp-text)]">freelane</span
         >
       </div>
       <span

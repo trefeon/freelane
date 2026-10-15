@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 )
 
 // TestProbeAccountBanMatchesClassify pins issue #306: ProbeAccount's ban

@@ -1,8 +1,8 @@
 package dashboard_test
 
 import (
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/dashboard"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/dashboard"
 	"testing"
 )
 

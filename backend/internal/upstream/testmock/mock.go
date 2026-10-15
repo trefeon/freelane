@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/upstream"
 )
 
 func init() {

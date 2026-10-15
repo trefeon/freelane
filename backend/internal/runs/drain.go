@@ -9,7 +9,7 @@ package runs
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"log/slog"
 	"time"
 )

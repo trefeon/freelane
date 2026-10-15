@@ -19,7 +19,7 @@ package registry_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"strings"
 	"testing"
 )

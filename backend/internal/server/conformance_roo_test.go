@@ -10,7 +10,7 @@ package server_test
 // survives; only the tool NAME restores downstream.
 
 import (
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"strings"
 	"testing"

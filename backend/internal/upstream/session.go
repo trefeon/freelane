@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/modelcat"
+	"freelane/backend/internal/modelcat"
 	"log/slog"
 	"net/http"
 	"strings"

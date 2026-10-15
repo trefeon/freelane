@@ -1,4 +1,4 @@
-# AGENTS.md — freebuff-proxy operating guide
+# AGENTS.md — freelane operating guide
 
 Machine-readable rules for agents working in this repo. Human overview lives in
 `README.md`; visual grammar in `DESIGN.md`; architecture decisions in
@@ -9,10 +9,10 @@ machine-local overrides stay gitignored).
 ## 1. Identity
 
 - Go 1.26 (`go.mod`) gateway for the upstream wire protocol. OpenAI-compatible surfaces
-  (`/v1/chat/completions`, `/v1/models` — see `backend/cmd/freebuff-proxy/e2e_test.go`,
+  (`/v1/chat/completions`, `/v1/models` — see `backend/cmd/freelane/e2e_test.go`,
   `backend/internal/cli/cli_serve.go`) plus an Anthropic translation layer
   (`backend/internal/server/anthropic*.go`).
-- Svelte 5 dashboard (`frontend/`, `freebuff-proxy-dashboard`) embedded via
+- Svelte 5 dashboard (`frontend/`, `freelane-dashboard`) embedded via
   `go:embed` (`backend/internal/dashboard/assets_embed.go`) and served at `/admin`.
   Health probe: `GET /healthz` → 200.
 - Mode: pool-only. `Config.EffectiveMode` (`backend/internal/config/config.go`,
@@ -127,7 +127,7 @@ dotenv → static → live → SSE hash → store refresh.
 1. Feature branch off `origin/main` in a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work) → PR → exact required-check
    contexts green (`dependency-review`, `frontend`, `lint`, `test` — audit via
-   `gh api repos/trefeon/freebuff-proxy/branches/main/protection
+   `gh api repos/trefeon/freelane-proxy/branches/main/protection
    --jq .required_status_checks.contexts`; ci.yml jobs are `changes`, `test`,
    `frontend`, `lint` — no `analyze` job, CodeQL off; golangci is a step
    inside `lint`) → squash merge,
@@ -147,7 +147,7 @@ dotenv → static → live → SSE hash → store refresh.
 3. Never stage/commit unless asked (FAST lane with standing P1 exempt). Never commit secrets, `reference/`, or devdocs.
    The dev trail (internal plans, machine-local overrides, protection/ruleset
    snapshots, pre-rewrite history bundle) lives in the **private sibling repo
-   `trefeon/freebuff-proxy-dev`** — put dev-only artifacts there, never here.
+   `trefeon/freelane-proxy`** — put dev-only artifacts there, never here.
 4. No local docker. Preview on a review host from a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work):
    `docker build --network=host` + compose up, then `GET /healthz` → 200.

@@ -19,7 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"io"
 	"net/http"
 	"time"

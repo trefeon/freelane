@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/upstream"
 )
 
 // requestFailedFields returns the Fields of the newest `request failed`

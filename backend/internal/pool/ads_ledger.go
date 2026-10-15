@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 )
 
 // Ad surfaces and legs, matching the wire surfaces the proxy mirrors.

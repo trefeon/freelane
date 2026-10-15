@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 )
 
 // cfgSnapshotKey carries the per-request *config.Config snapshot through

@@ -7,9 +7,9 @@ package pool
 import (
 	"context"
 	"errors"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"net/http"
 	"strings"
 	"testing"

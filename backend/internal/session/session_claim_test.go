@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 )
 
 // claimShape pins the wire shape the manager mints: cli:<RFC4122-v4 UUID>,

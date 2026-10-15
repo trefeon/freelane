@@ -24,7 +24,7 @@ package pool
 import (
 	"container/list"
 	"context"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"time"
 )
 

@@ -27,9 +27,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/notify"
-	"freebuff-proxy/backend/internal/runs"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/notify"
+	"freelane/backend/internal/runs"
+	"freelane/backend/internal/upstream"
 	"time"
 )
 

@@ -3,7 +3,7 @@
   import { tr } from "../i18n.js";
 
   /**
-   * Modal — Canonical accessible dialog template for the freebuff dashboard.
+   * Modal — Canonical accessible dialog template for the freelane dashboard.
    *
    * Features:
    * - ARIA compliant: role="dialog" or "alertdialog", aria-modal="true"

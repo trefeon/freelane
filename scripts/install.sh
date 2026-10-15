@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# install.sh - interactive easy-mode installer for freebuff-proxy.
+# install.sh - interactive easy-mode installer for freelane.
 #
 # Flow (curl | bash compatible): reads prompts from the controlling terminal
 # (/dev/tty), so it works even when piped:
-#     curl -sSL https://raw.githubusercontent.com/trefeon/freebuff-proxy/main/scripts/install.sh | bash
+#     curl -sSL https://raw.githubusercontent.com/trefeon/freelane-proxy/main/scripts/install.sh | bash
 #
 # Menu: (1) Easy install (recommended)  (2) Manual binary  (3) Docker Compose
 #
@@ -18,20 +18,20 @@
 #      LISTEN_ADDR for containers, and the account-safety knobs.
 #
 # Layout (default install; no --dir / --prefix flags):
-#   binary   Linux & git-bash: ~/.local/bin/freebuff-proxy
-#            macOS: /usr/local/bin/freebuff-proxy (sudo only when needed,
+#   binary   Linux & git-bash: ~/.local/bin/freelane
+#            macOS: /usr/local/bin/freelane (sudo only when needed,
 #            prompted, never silent; falls back to ~/.local/bin)
-#   companion freebuff-ops ships beside it (operator one-offs: -setup,
+#   companion freelane-ops ships beside it (operator one-offs: -setup,
 #            -update, -install-service, -refresh-token; never serves traffic)
-#   config   Linux: $XDG_CONFIG_HOME/freebuff-proxy/.env (~/.config/...)
-#            macOS: ~/Library/Application Support/freebuff-proxy/.env
-#            Windows: %APPDATA%\freebuff-proxy\.env
+#   config   Linux: $XDG_CONFIG_HOME/freelane/.env (~/.config/...)
+#            macOS: ~/Library/Application Support/freelane/.env
+#            Windows: %APPDATA%\freelane\.env
 #   template .env.example ships in the template dir (Linux
-#            $XDG_DATA_HOME/freebuff-proxy, usually ~/.local/share/...;
-#            macOS /usr/local/share/freebuff-proxy; Windows next to the
+#            $XDG_DATA_HOME/freelane, usually ~/.local/share/...;
+#            macOS /usr/local/share/freelane; Windows next to the
 #            binary). The .env is created from it - never the other way round.
 #   The proxy resolves the config dir automatically, so you can start it from
-#   anywhere: just run freebuff-proxy (no cd, no cwd .env needed).
+#   anywhere: just run freelane (no cd, no cwd .env needed).
 #
 # Non-interactive flags (scripted use):
 #   --dir=<path> / --dir <path>   target directory. Keeps the legacy cwd-based
@@ -55,7 +55,7 @@
 # writing it into the config-dir .env (0600, never committed).
 set -euo pipefail
 
-REPO="trefeon/freebuff-proxy"
+REPO="trefeon/freelane-proxy"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 DIR=""
 DIR_GIVEN=0
@@ -183,7 +183,7 @@ echo "" >&2
 
 # --- 1. deployment method ----------------------------------------------------
 if [ -z "$METHOD" ]; then
-  menu METHOD "How do you want to install freebuff-proxy?" \
+  menu METHOD "How do you want to install freelane?" \
     1 "Easy install (recommended) - binary + token + safety defaults, one flow" \
     2 "Manual binary - download the latest release, fine-grained choices" \
     3 "Docker Compose - run in a container on this host" \
@@ -391,11 +391,11 @@ if [ "$METHOD" = "docker" ]; then
     REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
     ok "Using the repo checkout at $REPO_DIR"
   else
-    REPO_DIR="$DIR/freebuff-proxy"
+    REPO_DIR="$DIR/freelane"
     [ -f "$DIR/docker-compose.yml" ] && REPO_DIR="$DIR"
   fi
   if [ ! -f "$REPO_DIR/docker-compose.yml" ]; then
-    c "Cloning freebuff-proxy into $REPO_DIR..."
+    c "Cloning freelane into $REPO_DIR..."
     git clone --quiet "https://github.com/$REPO.git" "$REPO_DIR" \
       || die "git clone failed. If github.com is blocked here, copy the repo manually and re-run with --dir <repo>."
   fi
@@ -423,10 +423,10 @@ else
     *) die "unsupported arch: $ARCH" ;;
   esac
   if [ "$GOOS" = "windows" ]; then
-    ASSET="freebuff-proxy_${VERSION}_${GOOS}_${GOARCH}.zip"
+    ASSET="freelane_${VERSION}_${GOOS}_${GOARCH}.zip"
     command -v unzip >/dev/null 2>&1 || die "unzip not found - install it or use the PowerShell installer."
   else
-    ASSET="freebuff-proxy_${VERSION}_${GOOS}_${GOARCH}.tar.gz"
+    ASSET="freelane_${VERSION}_${GOOS}_${GOARCH}.tar.gz"
   fi
   ok "Asset: $ASSET"
 
@@ -450,19 +450,19 @@ else
     case "$PLAT" in
       linux)
         BIN_DIR="$HOME/.local/bin"
-        CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/freebuff-proxy"
-        DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/freebuff-proxy" ;;
+        CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/freelane"
+        DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/freelane" ;;
       darwin)
         BIN_DIR="/usr/local/bin"
-        CONFIG_DIR="$HOME/Library/Application Support/freebuff-proxy"
-        DATA_DIR="/usr/local/share/freebuff-proxy" ;;
+        CONFIG_DIR="$HOME/Library/Application Support/freelane"
+        DATA_DIR="/usr/local/share/freelane" ;;
       *)
         # git-bash / MSYS: mirror the Windows installer layout.
-        BIN_DIR="${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/freebuff-proxy"
+        BIN_DIR="${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/freelane"
         BIN_DIR="${BIN_DIR//\\//\/}"
-        CONFIG_DIR="${XDG_CONFIG_HOME:-${APPDATA:-$HOME/AppData/Roaming}}/freebuff-proxy"
+        CONFIG_DIR="${XDG_CONFIG_HOME:-${APPDATA:-$HOME/AppData/Roaming}}/freelane"
         CONFIG_DIR="${CONFIG_DIR//\\//\/}"
-        if [ -n "${XDG_DATA_HOME:-}" ]; then DATA_DIR="${XDG_DATA_HOME}/freebuff-proxy"
+        if [ -n "${XDG_DATA_HOME:-}" ]; then DATA_DIR="${XDG_DATA_HOME}/freelane"
         else DATA_DIR="$BIN_DIR"; fi ;;
     esac
     [ -n "$PREFIX" ] && BIN_DIR="$PREFIX"
@@ -500,20 +500,20 @@ else
 
   EXISTING_BIN=""
   if [ "$DEV_MODE" = "1" ]; then
-    EXISTING_BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freebuff-proxy*' 2>/dev/null | head -1)"
+    EXISTING_BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freelane*' 2>/dev/null | head -1)"
   elif [ "$GOOS" = "windows" ]; then
-    [ -f "$BIN_DIR/freebuff-proxy.exe" ] && EXISTING_BIN="$BIN_DIR/freebuff-proxy.exe"
+    [ -f "$BIN_DIR/freelane.exe" ] && EXISTING_BIN="$BIN_DIR/freelane.exe"
   else
-    [ -x "$BIN_DIR/freebuff-proxy" ] && EXISTING_BIN="$BIN_DIR/freebuff-proxy"
+    [ -x "$BIN_DIR/freelane" ] && EXISTING_BIN="$BIN_DIR/freelane"
   fi
   if [ -n "$EXISTING_BIN" ] && [ "$FORCE" = "0" ]; then
-    warn "freebuff-proxy already exists: $EXISTING_BIN"
+    warn "freelane already exists: $EXISTING_BIN"
     warn "Skipping the download (re-run with --force to update)."
     BIN="$EXISTING_BIN"
     # Companion beside the existing binary when a previous install shipped it.
     case "$BIN" in
-      *.exe) [ -f "${BIN%/*}/freebuff-ops.exe" ] && OPS_BIN="${BIN%/*}/freebuff-ops.exe" || OPS_BIN="" ;;
-      *) [ -x "${BIN%/*}/freebuff-ops" ] && OPS_BIN="${BIN%/*}/freebuff-ops" || OPS_BIN="" ;;
+      *.exe) [ -f "${BIN%/*}/freelane-ops.exe" ] && OPS_BIN="${BIN%/*}/freelane-ops.exe" || OPS_BIN="" ;;
+      *) [ -x "${BIN%/*}/freelane-ops" ] && OPS_BIN="${BIN%/*}/freelane-ops" || OPS_BIN="" ;;
     esac
   else
     ASSET_URL="$(printf '%s' "$RELEASE" | tr ',' '\n' | sed -n "s/.*\"browser_download_url\": *\"\([^\"]*${ASSET}\"\).*/\1/p" | head -1 | tr -d '"')"
@@ -540,52 +540,52 @@ else
       # legacy: extract into the --dir target, run from there.
       if [ "$GOOS" = "windows" ]; then
         unzip -o -q "$TMP/$ASSET" -d "$DIR"
-        BIN="$DIR/freebuff-proxy.exe"
-        [ -f "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freebuff-proxy*.exe' | head -1)"
-        OPS_BIN="$DIR/freebuff-ops.exe"
-        [ -f "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freebuff-ops*.exe' | head -1)"
+        BIN="$DIR/freelane.exe"
+        [ -f "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freelane*.exe' | head -1)"
+        OPS_BIN="$DIR/freelane-ops.exe"
+        [ -f "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name 'freelane-ops*.exe' | head -1)"
       else
         tar xzf "$TMP/$ASSET" -C "$DIR"
-        BIN="$DIR/freebuff-proxy"
-        [ -x "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name freebuff-proxy | head -1)"
+        BIN="$DIR/freelane"
+        [ -x "$BIN" ] || BIN="$(find "$DIR" -maxdepth 2 -type f -name freelane | head -1)"
         [ -n "$BIN" ] && chmod +x "$BIN"
-        OPS_BIN="$DIR/freebuff-ops"
-        [ -x "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name freebuff-ops | head -1)"
+        OPS_BIN="$DIR/freelane-ops"
+        [ -x "$OPS_BIN" ] || OPS_BIN="$(find "$DIR" -maxdepth 2 -type f -name freelane-ops | head -1)"
         [ -n "$OPS_BIN" ] && chmod +x "$OPS_BIN"
       fi
     else
       # platform layout: install into the resolved binary dir.
       if [ "$GOOS" = "windows" ]; then
         unzip -o -q "$TMP/$ASSET" -d "$TMP"
-        SRC="$TMP/freebuff-proxy.exe"
-        [ -f "$SRC" ] || SRC="$(find "$TMP" -maxdepth 2 -type f -name 'freebuff-proxy*.exe' | head -1)"
-        [ -n "$SRC" ] || die "release does not contain freebuff-proxy.exe"
+        SRC="$TMP/freelane.exe"
+        [ -f "$SRC" ] || SRC="$(find "$TMP" -maxdepth 2 -type f -name 'freelane*.exe' | head -1)"
+        [ -n "$SRC" ] || die "release does not contain freelane.exe"
         cp "$SRC" "$BIN_DIR/"
         BIN="$BIN_DIR/$(basename "$SRC")"
         # Operator one-offs companion (best-effort: releases before the
-        # freebuff-ops extraction lack it; the setup next-step below adapts).
-        OPS_SRC="$TMP/freebuff-ops.exe"
-        [ -f "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name 'freebuff-ops*.exe' | head -1)"
+        # freelane-ops extraction lack it; the setup next-step below adapts).
+        OPS_SRC="$TMP/freelane-ops.exe"
+        [ -f "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name 'freelane-ops*.exe' | head -1)"
         if [ -n "$OPS_SRC" ]; then cp "$OPS_SRC" "$BIN_DIR/"; OPS_BIN="$BIN_DIR/$(basename "$OPS_SRC")"; else OPS_BIN=""; fi
       else
         tar xzf "$TMP/$ASSET" -C "$TMP"
-        SRC="$TMP/freebuff-proxy"
-        [ -x "$SRC" ] || SRC="$(find "$TMP" -maxdepth 2 -type f -name freebuff-proxy | head -1)"
-        [ -n "$SRC" ] || die "release does not contain the freebuff-proxy binary"
+        SRC="$TMP/freelane"
+        [ -x "$SRC" ] || SRC="$(find "$TMP" -maxdepth 2 -type f -name freelane | head -1)"
+        [ -n "$SRC" ] || die "release does not contain the freelane binary"
         if [ -n "$SUDO" ]; then
-          $SUDO cp "$SRC" "$BIN_DIR/freebuff-proxy"
-          $SUDO chmod 0755 "$BIN_DIR/freebuff-proxy"
+          $SUDO cp "$SRC" "$BIN_DIR/freelane"
+          $SUDO chmod 0755 "$BIN_DIR/freelane"
         else
-          cp "$SRC" "$BIN_DIR/freebuff-proxy"
-          chmod 0755 "$BIN_DIR/freebuff-proxy"
+          cp "$SRC" "$BIN_DIR/freelane"
+          chmod 0755 "$BIN_DIR/freelane"
         fi
-        BIN="$BIN_DIR/freebuff-proxy"
-        OPS_SRC="$TMP/freebuff-ops"
-        [ -x "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name freebuff-ops | head -1)"
+        BIN="$BIN_DIR/freelane"
+        OPS_SRC="$TMP/freelane-ops"
+        [ -x "$OPS_SRC" ] || OPS_SRC="$(find "$TMP" -maxdepth 2 -type f -name freelane-ops | head -1)"
         if [ -n "$OPS_SRC" ]; then
-          if [ -n "$SUDO" ]; then $SUDO cp "$OPS_SRC" "$BIN_DIR/freebuff-ops"; $SUDO chmod 0755 "$BIN_DIR/freebuff-ops"
-          else cp "$OPS_SRC" "$BIN_DIR/freebuff-ops"; chmod 0755 "$BIN_DIR/freebuff-ops"; fi
-          OPS_BIN="$BIN_DIR/freebuff-ops"
+          if [ -n "$SUDO" ]; then $SUDO cp "$OPS_SRC" "$BIN_DIR/freelane-ops"; $SUDO chmod 0755 "$BIN_DIR/freelane-ops"
+          else cp "$OPS_SRC" "$BIN_DIR/freelane-ops"; chmod 0755 "$BIN_DIR/freelane-ops"; fi
+          OPS_BIN="$BIN_DIR/freelane-ops"
         else OPS_BIN=""; fi
       fi
     fi
@@ -635,7 +635,7 @@ ensure_template() {
   fi
   rm -f "$tdir/.env.example.tmp" 2>/dev/null || true
   cat > "$tdir/.env.example" <<'MINIENV'
-# freebuff-proxy config (minimal fallback - see the README for every key)
+# freelane config (minimal fallback - see the README for every key)
 AUTH_TOKENS=
 LISTEN_ADDR=127.0.0.1:3457
 COST_MODE=free
@@ -662,7 +662,7 @@ ensure_env_file() {
       ok ".env created from $TEMPLATE_DIR/.env.example"
     else
       cat > "$ENVPATH" <<'MINIENV'
-# freebuff-proxy config (minimal fallback - see the README for every key)
+# freelane config (minimal fallback - see the README for every key)
 AUTH_TOKENS=
 LISTEN_ADDR=127.0.0.1:3457
 COST_MODE=free
@@ -769,7 +769,7 @@ if [ "$METHOD" = "docker" ]; then
 
   echo ""
   echo "============================================================"
-  echo "  9router -> freebuff-proxy - fill the 'Add OpenAI Compatible'"
+  echo "  9router -> freelane - fill the 'Add OpenAI Compatible'"
   echo "  form with these values (Dashboard -> Providers -> Add)"
   echo "============================================================"
   echo ""
@@ -813,10 +813,10 @@ else
   if [ -n "$OPS_BIN" ]; then
     echo "  1. 1-Click Client Setup:   $OPS_BIN -setup   (config resolves automatically, no cd needed)"
   else
-    echo "  1. 1-Click Client Setup:   freebuff-ops -setup   (ships beside freebuff-proxy in current releases)"
+    echo "  1. 1-Click Client Setup:   freelane-ops -setup   (ships beside freelane in current releases)"
   fi
   echo "  2. Start the proxy server: $BIN          (config resolves automatically, no cd needed)"
-  echo "  3. start: freebuff-proxy (config resolves automatically)"
+  echo "  3. start: freelane (config resolves automatically)"
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
     *) echo ""

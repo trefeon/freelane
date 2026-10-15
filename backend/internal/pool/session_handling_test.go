@@ -5,7 +5,7 @@ package pool
 import (
 	"context"
 	"fmt"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"strings"
 	"sync"

@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // --- frame-level SSE helpers -------------------------------------------------

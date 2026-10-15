@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 // TestChatCompletionsStreamBodySurvives streams three chunks with real

@@ -18,8 +18,8 @@ package dashboard
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/pool"
 )
 
 // AdminAPIQuery is one documented query parameter.

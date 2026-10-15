@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/store"
 )
 
 // WithHistory threads the store into the embedded dashboard and Close

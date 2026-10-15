@@ -4,16 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/dashboard"
-	"freebuff-proxy/backend/internal/egress"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/store"
-	"freebuff-proxy/backend/internal/testutil"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/dashboard"
+	"freelane/backend/internal/egress"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
+	"freelane/backend/internal/upstream"
 	"io"
 	"io/fs"
 	"net/http"
@@ -122,7 +122,7 @@ func TestDashboardOpenWithoutAdminToken(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (open dashboard)", resp.StatusCode)
 	}
 	body := bodyOf(t, resp)
-	if !strings.Contains(body, "freebuff-proxy") && !strings.Contains(body, "admin") {
+	if !strings.Contains(body, "freelane") && !strings.Contains(body, "admin") {
 		t.Error("dashboard page missing SPA content")
 	}
 }
@@ -194,7 +194,7 @@ func TestDashboardLoginFlow(t *testing.T) {
 	if authed.StatusCode != http.StatusOK {
 		t.Fatalf("authed status = %d, want 200", authed.StatusCode)
 	}
-	if !strings.Contains(bodyOf(t, authed), "freebuff-proxy") {
+	if !strings.Contains(bodyOf(t, authed), "freelane") {
 		t.Error("authed dashboard missing SPA content")
 	}
 }

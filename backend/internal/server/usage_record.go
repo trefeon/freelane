@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/dashboard"
+	"freelane/backend/internal/dashboard"
 	"time"
 )
 

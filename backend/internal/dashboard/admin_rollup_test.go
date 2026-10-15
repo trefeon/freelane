@@ -2,9 +2,9 @@ package dashboard_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/dashboard"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/dashboard"
+	"freelane/backend/internal/store"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"

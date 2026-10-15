@@ -1,7 +1,7 @@
 # VPS-US Lab — Install + Method
 
 Lab root: `~/re-lab/{bin,tools,targets,carves,caps}/`. Repo is READ-ONLY from lab lanes.
-NEVER touch prod: no `docker`, no `~/freebuff-proxy`, no `.env`/tokens, no restarts.
+NEVER touch prod: no `docker`, no `~/freelane`, no `.env`/tokens, no restarts.
 
 ## 1. Box + budget
 

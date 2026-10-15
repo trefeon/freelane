@@ -56,7 +56,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"io"
 	"net/http"
 	"strings"

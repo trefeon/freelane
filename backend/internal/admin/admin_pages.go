@@ -23,8 +23,8 @@ package admin
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/dashboard"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/dashboard"
+	"freelane/backend/internal/store"
 	"log/slog"
 	"net/http"
 	"strings"

@@ -1,9 +1,9 @@
 package server
 
 import (
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/phasetiming"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/phasetiming"
+	"freelane/backend/internal/store"
 	"log/slog"
 	"path/filepath"
 	"testing"

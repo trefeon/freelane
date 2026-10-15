@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // adoptionManager wires a manager with CLI adoption enabled. ownerFile is

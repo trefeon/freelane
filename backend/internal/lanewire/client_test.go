@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/lanes"
-	"freebuff-proxy/backend/internal/lanewire"
-	"freebuff-proxy/backend/internal/lanewire/testmock"
+	"freelane/backend/internal/lanes"
+	"freelane/backend/internal/lanewire"
+	"freelane/backend/internal/lanewire/testmock"
 )
 
 const laneModelID = "vendor/model:free"

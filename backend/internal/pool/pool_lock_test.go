@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // All-locked pool must name the lock, not the generic combined error (which

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/testutil"
 )
 
 const testModelA = "deepseek/deepseek-v4-flash"

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestReplayResponsesForwardReasoning covers the reasoning_content gap: an

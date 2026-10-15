@@ -1,7 +1,7 @@
 package admin
 
 import (
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/store"
 	"log/slog"
 	"sync"
 	"sync/atomic"

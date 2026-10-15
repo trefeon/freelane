@@ -3,11 +3,11 @@ package dashboard
 import (
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/upstream"
 	"net"
 	"net/http"
 	"sort"
@@ -877,12 +877,6 @@ func firstFreebucksPricesFromSnapshots(snaps []pool.TokenSnapshot) map[string]fl
 	return nil
 }
 
-// firstFreebucksListPrices returns the first token snapshot's regular list
-// prices map before any first-tab promotional discount is applied.
-func (d *Dashboard) firstFreebucksListPrices() map[string]float64 {
-	return firstFreebucksListPricesFromSnapshots(d.snapshots())
-}
-
 func firstFreebucksListPricesFromSnapshots(snaps []pool.TokenSnapshot) map[string]float64 {
 	for _, t := range snaps {
 		if t.Freebucks != nil && len(t.Freebucks.ListPrices) > 0 {
@@ -890,13 +884,6 @@ func firstFreebucksListPricesFromSnapshots(snaps []pool.TokenSnapshot) map[strin
 		}
 	}
 	return nil
-}
-
-// firstFreebucksPriceNotices returns the first token snapshot's effective
-// Freebucks price-notices map (live promo taglines, including due
-// repricing and off-peak copy resolved at read time). nil when absent.
-func (d *Dashboard) firstFreebucksPriceNotices() map[string]string {
-	return firstFreebucksPriceNoticesFromSnapshots(d.snapshots())
 }
 
 func firstFreebucksPriceNoticesFromSnapshots(snaps []pool.TokenSnapshot) map[string]string {
@@ -971,16 +958,12 @@ func formatSessionUnits(v float64) string {
 	return strconv.FormatFloat(v, 'f', 1, 64)
 }
 
-// offerByModel returns the live capacity-limited offer state per model id
-// from the pool snapshots. The first snapshot that reports a row wins (every
-// token reads the same vendor-global campaign pool, so the first number is
-// the one a picker would show) and carries that snapshot's opaque reason.
+// offerByModelFromSnapshots returns the live capacity-limited offer state per
+// model id from the pool snapshots. The first snapshot that reports a row wins
+// (every token reads the same vendor-global campaign pool, so the first number
+// is the one a picker would show) and carries that snapshot's opaque reason.
 // nil when no token reports offers, so the payload keeps the pre-offer shape
 // on accounts without a campaign.
-func (d *Dashboard) offerByModel() map[string]modelOfferRow {
-	return offerByModelFromSnapshots(d.snapshots())
-}
-
 func offerByModelFromSnapshots(snaps []pool.TokenSnapshot) map[string]modelOfferRow {
 	var out map[string]modelOfferRow
 	for _, t := range snaps {
@@ -1033,8 +1016,8 @@ func PlanRequired(id string, hasPlan bool, verdict []string) bool {
 	return modelcat.IsSubscriptionPro(id)
 }
 
-// planRequiredViewer resolves the viewer the models table's plan lock is
-// drawn from, across the pool: the server's per-viewer verdict
+// planRequiredViewerFromSnapshots resolves the viewer the models table's plan
+// lock is drawn from, across the pool: the server's per-viewer verdict
 // (FreebucksInfo.PlanRequiredModelIDs) from the first token snapshot that
 // reports one — firstFreebucksPrices' first-reporter rule — and whether ANY
 // token reports a live paid plan (SubscriptionTierID, the proxy's
@@ -1044,10 +1027,6 @@ func PlanRequired(id string, hasPlan bool, verdict []string) bool {
 // the existing readers rather than invent a precedence. A nil verdict with no
 // plan leaves the static list (modelcat.IsSubscriptionPro) to decide every
 // row.
-func (d *Dashboard) planRequiredViewer() (verdict []string, hasPlan bool) {
-	return planRequiredViewerFromSnapshots(d.snapshots())
-}
-
 func planRequiredViewerFromSnapshots(snaps []pool.TokenSnapshot) (verdict []string, hasPlan bool) {
 	for _, t := range snaps {
 		if verdict == nil && t.Freebucks != nil {

@@ -1,7 +1,7 @@
 package session
 
 import (
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"testing"
 )
 

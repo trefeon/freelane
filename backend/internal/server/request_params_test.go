@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 )
 
 // TestAnthropic_MaxTokensDefaultEndToEnd drives the full /v1/messages

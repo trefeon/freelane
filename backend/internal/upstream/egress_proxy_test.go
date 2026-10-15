@@ -1,7 +1,7 @@
 package upstream
 
 import (
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"net/http"
 	"testing"
 )

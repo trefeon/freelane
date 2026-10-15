@@ -2,8 +2,8 @@
 package pool
 
 import (
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/upstream"
 	"time"
 )
 

@@ -2,7 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"strings"
 	"testing"

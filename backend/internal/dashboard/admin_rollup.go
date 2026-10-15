@@ -16,7 +16,7 @@ package dashboard
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/config"
+	"freelane/backend/internal/config"
 	"net/http"
 	"sort"
 	"strconv"

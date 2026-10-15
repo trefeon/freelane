@@ -1,6 +1,6 @@
 package upstream
 
-import "freebuff-proxy/backend/internal/attrib"
+import "freelane/backend/internal/attrib"
 
 // The commit-attribution strip now lives in internal/attrib so upstream and
 // convert share one copy: the archtest matrix forbids upstream -> convert,

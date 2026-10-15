@@ -25,12 +25,12 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/modelcat"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/testutil"
 )
 
 // sseFrame is one parsed SSE event (event: field + data JSON).

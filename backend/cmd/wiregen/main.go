@@ -23,7 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"freebuff-proxy/backend/internal/wirefacts"
+	"freelane/backend/internal/wirefacts"
 )
 
 func main() {

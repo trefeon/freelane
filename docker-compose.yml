@@ -1,4 +1,4 @@
-# freebuff-proxy deployment configuration.
+# freelane deployment configuration.
 #
 # Deploy rule: ALWAYS pin VERSION — never run a bare `docker compose up`.
 # A bare up interpolates image :latest, which only moves on stable release
@@ -17,7 +17,7 @@
 # backup + verify gate for you; see docs/DEPLOY-AUTO-REPIN.md.
 #
 # `latest` tag-sync belt-and-braces: after a manual pin, also run
-#   docker tag ghcr.io/trefeon/freebuff-proxy:<tag> ghcr.io/trefeon/freebuff-proxy:latest
+#   docker tag ghcr.io/trefeon/freelane:<tag> ghcr.io/trefeon/freelane:latest
 # so even an accidental bare `up` lands on the just-deployed build.
 # (The auto-repin script does this itself after every green deploy.)
 #
@@ -32,7 +32,7 @@
 #  8. /healthz + /metrics are unauthenticated by design — bind 127.0.0.1:3457:3457 if they must not be public.
 
 services:
-  freebuff-proxy:
+  freelane:
     build:
       context: .
       network: host
@@ -40,8 +40,8 @@ services:
         VERSION: ${VERSION:-dev}
     # GHCR pull path, local build override: `docker compose pull` fetches the image;
     # `VERSION=x docker compose up -d --build` rebuilds locally from context.
-    image: ghcr.io/trefeon/freebuff-proxy:${VERSION:-latest}
-    container_name: freebuff-proxy
+    image: ghcr.io/trefeon/freelane:${VERSION:-latest}
+    container_name: freelane
     environment:
       - DB_PATH=/app/data/freebuff.db
       - LISTEN_ADDR=:3457
@@ -96,7 +96,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - freebuff-proxy
+      - freelane
 
 volumes:
   db_data:

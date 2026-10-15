@@ -2,7 +2,7 @@ package session
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/upstream"
+	"freelane/backend/internal/upstream"
 	"time"
 )
 

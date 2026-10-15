@@ -4,7 +4,7 @@
 //
 // The diagnostic per-mode logic lives in sibling subpackages (doctor, port);
 // operator one-offs (setup, update, service, refreshtoken) live behind
-// backend/cmd/freebuff-ops. Each main.go is a thin flag parser that
+// backend/cmd/freelane-ops. Each main.go is a thin flag parser that
 // dispatches to whichever mode is selected and maps the returned exit code
 // to os.Exit.
 package cli
@@ -25,13 +25,13 @@ import (
 	// minimal images (alpine:3.20 has no /usr/share/zoneinfo) and Windows
 	// hosts without the timezone registry entries. Without this, Pacific
 	// resets fall back to a month-based approximation.
-	"freebuff-proxy/backend/internal/cli/port"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
-	"freebuff-proxy/backend/internal/telemetry"
+	"freelane/backend/internal/cli/port"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
+	"freelane/backend/internal/telemetry"
 	_ "time/tzdata"
 
-	history "freebuff-proxy/backend/internal/store"
+	history "freelane/backend/internal/store"
 )
 
 // stderrIsCharDevice reports whether stderr is a character device (an
@@ -110,7 +110,7 @@ func holdForExitIfConsole() {
 // ModeFlagsExclusiveWarning returns the warning printed when 2+ of the
 // mutually-exclusive mode flags are set; "" when at most one is set (only
 // the first flag then runs). The message names no flags: the serve binary
-// and freebuff-ops expose different mode sets.
+// and freelane-ops expose different mode sets.
 func ModeFlagsExclusiveWarning(flags ...bool) string {
 	n := 0
 	for _, set := range flags {
@@ -121,7 +121,7 @@ func ModeFlagsExclusiveWarning(flags ...bool) string {
 	if n <= 1 {
 		return ""
 	}
-	return "freebuff-proxy: warning: mode flags are mutually exclusive; only the first will run"
+	return "freelane: warning: mode flags are mutually exclusive; only the first will run"
 }
 
 // resolveLogLevel applies the effective log-level precedence: a set
@@ -207,7 +207,7 @@ func logRegistryRefresh(ctx context.Context, logger *slog.Logger, reg *registry.
 func printPortInUseHint(addr string, err error) {
 	p := port.PortOf(addr)
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "freebuff-proxy: cannot listen on", addr)
+	fmt.Fprintln(os.Stderr, "freelane: cannot listen on", addr)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "  Port "+p+" is already in use by another process.")
 	if owner := port.PortOwner(p); owner != "" {
@@ -223,7 +223,7 @@ func printPortInUseHint(addr string, err error) {
 		fmt.Fprintln(os.Stderr, "    kill <pid>")
 	}
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  Then start freebuff-proxy again.")
+	fmt.Fprintln(os.Stderr, "  Then start freelane again.")
 	fmt.Fprintln(os.Stderr)
 	// Shared with the other fatal startup errors: hold the window open on an
 	// interactive console, no-op when stderr is piped.

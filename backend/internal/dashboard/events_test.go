@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/registry"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/registry"
 )
 
 // TestHandleEventsStreamInitialSnapshotAndPing verifies the SSE endpoint:

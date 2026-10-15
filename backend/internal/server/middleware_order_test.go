@@ -1,7 +1,7 @@
 package server
 
 import (
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"

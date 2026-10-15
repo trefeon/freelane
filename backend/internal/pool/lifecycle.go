@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"freebuff-proxy/backend/internal/session"
+	"freelane/backend/internal/session"
 )
 
 // releaseLeaseCount drops one outstanding lease from the entry's count,

@@ -1,9 +1,9 @@
 package upstream
 
 import (
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/testutil"
 	"io"
 	"log/slog"
 	"net/http"

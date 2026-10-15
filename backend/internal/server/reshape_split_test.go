@@ -6,7 +6,7 @@ package server
 
 import (
 	"encoding/json"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"testing"
 )
 

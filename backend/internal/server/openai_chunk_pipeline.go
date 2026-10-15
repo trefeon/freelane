@@ -11,7 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 	"sort"
 	"time"
 )

@@ -1,10 +1,10 @@
 package dashboard
 
 import (
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/logring"
-	"freebuff-proxy/backend/internal/pool"
-	"freebuff-proxy/backend/internal/store"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/logring"
+	"freelane/backend/internal/pool"
+	"freelane/backend/internal/store"
 	"net/http"
 	"sort"
 	"strconv"

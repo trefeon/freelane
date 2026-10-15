@@ -2,8 +2,8 @@ package pool
 
 import (
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/registry"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/registry"
 	"sort"
 	"strconv"
 )

@@ -3,7 +3,7 @@
 package convert
 
 import (
-	"freebuff-proxy/backend/internal/convert/packs"
+	"freelane/backend/internal/convert/packs"
 	"testing"
 )
 

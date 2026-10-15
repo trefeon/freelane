@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 // TestRootRedirectsToAdmin pins GET / -> 302 /admin when the dashboard is

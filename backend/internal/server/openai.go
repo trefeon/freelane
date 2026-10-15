@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"freebuff-proxy/backend/internal/convert"
+	"freelane/backend/internal/convert"
 )
 
 // completions, Responses, embeddings, model catalog) onto the mux. The

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/clicreds"
+	"freelane/backend/internal/clicreds"
 )
 
 func TestLoadFromFile(t *testing.T) {

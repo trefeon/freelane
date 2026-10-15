@@ -9,7 +9,7 @@ package server_test
 // have a live holder.
 
 import (
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
 	"strings"

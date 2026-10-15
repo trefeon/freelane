@@ -1,0 +1,41 @@
+# freelane systemd unit — run the gateway as a dedicated service user on
+# the same host as 9router (see docs/9router-integration.md §1).
+#
+# One-time provisioning (Ubuntu/Debian):
+#   sudo useradd --system --home-dir /var/lib/freelane --shell /usr/sbin/nologin freelane
+#   sudo mkdir -p /etc/freelane
+#   sudo install -m 640 -o root -g freelane .env /etc/freelane/env
+#   sudo install -m 0755 freelane /usr/local/bin/freelane
+#
+# StateDirectory=freelane auto-creates /var/lib/freelane owned by
+# the service user at start. The app auto-loads .env from the working
+# directory, and the dashboard persists .env edits there (ReadWritePaths).
+#
+# Install:
+#   sudo cp scripts/freelane.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now freelane
+
+[Unit]
+Description=freelane gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=freelane
+Group=freelane
+WorkingDirectory=/var/lib/freelane
+StateDirectory=freelane
+EnvironmentFile=/etc/freelane/env
+ExecStart=/usr/local/bin/freelane
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# Dashboard .env writes live in the working dir; self-update swaps the binary
+# in place. Keep exactly these two trees writable despite ProtectSystem=strict.
+ReadWritePaths=/var/lib/freelane /usr/local/bin
+
+[Install]
+WantedBy=multi-user.target

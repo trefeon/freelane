@@ -7,7 +7,7 @@ package pool
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
 	"testing"

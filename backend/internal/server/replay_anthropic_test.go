@@ -24,8 +24,8 @@ import (
 	"sync"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 // replayEventTypes returns the ordered event type names of an Anthropic SSE

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 )
 
 // TestChatWaitingRoomFailsFastNoInRequestWait: a 503 waiting-room chat

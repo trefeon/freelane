@@ -2,9 +2,9 @@ package pool
 
 import (
 	"context"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/session"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/session"
+	"freelane/backend/internal/testutil"
 	"sync"
 	"testing"
 	"time"

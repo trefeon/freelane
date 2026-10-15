@@ -3,8 +3,8 @@ package pool
 import (
 	"context"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 	"strings"
 	"testing"
 	"time"

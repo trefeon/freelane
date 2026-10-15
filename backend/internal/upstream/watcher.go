@@ -109,7 +109,7 @@ func (w *VersionWatcher) checkOnce(ctx context.Context) error {
 		w.recordResult("", false, err.Error())
 		return err
 	}
-	req.Header.Set("User-Agent", "freebuff-proxy-watcher/1.0")
+	req.Header.Set("User-Agent", "freelane-watcher/1.0")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := w.client.Do(req)

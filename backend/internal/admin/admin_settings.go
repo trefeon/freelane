@@ -3,8 +3,8 @@ package admin
 import (
 	"encoding/json"
 	"fmt"
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/dashboard"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/dashboard"
 	"math"
 	"net/http"
 	"os"
