@@ -1,0 +1,39 @@
+# Local gates: no CI service
+
+Status: accepted · 2026-10-16.
+
+## Context
+
+The repository is private. GitHub-hosted Actions minutes bill to the account,
+and since 2026-10-14 every hosted job has failed to start with an account
+billing annotation (*"recent account payments have failed or your spending
+limit needs to be increased"*) — zero steps, empty runner name. Two
+self-hosted runners (`freelane-ci-1/2`) were registered as a workaround, but
+the owner decided the pipeline itself is no longer needed.
+
+## Decision
+
+Remove the GitHub Actions setup entirely — `ci.yml`, `dependency-review.yml`,
+`e2e.yml`, `release.yml`, `verify-tag.yml`, and `.github/actionlint.yaml`
+(all deleted 2026-10-16). The merge gate is the **recorded local run**:
+
+- `task verify:quick` → `task verify` → `task verify:full` (Taskfile), with
+  the plain commands in `docs/CI.md`; the PR body records what actually ran.
+- `-race` and the SPA e2e suite need a Linux/browser host; run them there
+  when the change warrants (`verify:full`).
+- Releases are cut manually with GoReleaser on a clean tag.
+
+## Consequences
+
+- No automated checks on PRs, no automated releases, no SLSA attestations,
+  no dependency-review bot. `dependabot.yml` stays; its PRs merge against
+  the local gates.
+- The formerly registered self-hosted runners are inert; deregister them
+  from repository settings when convenient.
+- Do not re-add workflows without the owner's sign-off; if re-added, restore
+  `.github/actionlint.yaml` from git history.
+
+## Verification
+
+The Taskfile tiers in `docs/CI.md`, run on this host; the removal commit
+carried `go build`/`go vet` and a doc-reference sweep.

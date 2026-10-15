@@ -18,6 +18,7 @@ of the current transport.
 |---|---|
 | `keyless-lanes.md` | Keyless lanes: a sibling transport for free upstreams — lane vs model, id namespacing, alternative-not-fallback, the refusal taxonomy, the Zen scope decision. |
 | `freebuff-removal.md` | The excision decision and its slice order: vendor-dead rationale, the keyless-only end state, S0–S5. |
+| `local-ci.md` | GitHub Actions removal (2026-10-16): private-repo billing block made hosted jobs unrunnable; the recorded local run (Taskfile tiers) is the merge gate and releases are manual. |
 
 ## Historical — pooled era
 

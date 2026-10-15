@@ -1,6 +1,7 @@
 # GoReleaser configuration (v2) — cross-compiled release binaries +
-# checksums.txt. Per-asset SLSA build provenance is attached post-release
-# by .github/workflows/release.yml (actions/attest); no SBOM is produced.
+# checksums.txt. Releases are cut manually with goreleaser (GitHub Actions
+# was removed 2026-10-16, docs/decisions/local-ci.md); no SLSA attestation
+# and no SBOM is produced.
 # Docs: https://goreleaser.com
 version: 2
 

@@ -43,7 +43,7 @@ tasks:
       - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/lanes/... ./backend/internal/lanewire/...
 
   test:server:
-    desc: Server tier — backend/internal/server only (known Windows-host flake zone; Linux CI is authority)
+    desc: Server tier — backend/internal/server only (known Windows-host flake zone; reproduce on a Linux host before blaming a change)
     cmds:
       - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/server/...
 
@@ -53,12 +53,12 @@ tasks:
       - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/cmd/...
 
   test:
-    desc: Run the hermetic Go test suite (full; CI authority — default behavior unchanged)
+    desc: Run the hermetic Go test suite (full; the release gate)
     cmds:
       - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/...
 
   test:race:
-    desc: Run the Go test suite with -race detector (Linux CI owns race; Windows fails cgo exit 2)
+    desc: Run the Go test suite with -race detector (needs a Linux host; Windows fails cgo exit 2)
     cmds:
       - env -u AUTH_TOKENS -u ADMIN_TOKEN go test -race ./backend/...
 
@@ -92,7 +92,7 @@ tasks:
       - npm --prefix frontend run format:check
 
   verify:full:
-    desc: Full CI-equivalent gate (verify + race + frontend build/e2e + dist freshness; Windows cgo-exit-2 on race expected, CI owns race)
+    desc: Full gate (verify + race + frontend build/e2e + dist freshness; run race on a Linux host — Windows cgo-exit-2 expected)
     cmds:
       - task: verify
       - task: test:race

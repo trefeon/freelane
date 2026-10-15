@@ -88,7 +88,8 @@ playground, setup, plus the hidden `devtools`/`review` views. API:
 (fetch helpers, `fb_csrf` double-submit, 401 → session-expired latch).
 Polling stores + SSE `/admin/api/events` (polling fallback). Types:
 `src/lib/api/openapi.d.ts` (generated; see `cmd/openapi-emit`). The built
-bundle is committed at `backend/internal/dashboard/dist/` and CI diffs it.
+bundle is committed at `backend/internal/dashboard/dist/`; verify freshness
+before merge (second build produces zero diff).
 
 ## Commands and codegen (`backend/cmd/`)
 
@@ -98,7 +99,7 @@ bundle is committed at `backend/internal/dashboard/dist/` and CI diffs it.
 | `cmd/freelane-ops` | operator one-offs: `-setup`, `-update`, `-install-service`, `-uninstall-service`, `-service-status`, `-version` |
 | `cmd/openapi-emit` | emits the admin `openapi.json` from the manifest + `AdminAPIPaths`; fails on any mismatch (regen: `go generate ./backend/internal/dashboard/`) |
 
-## Scripts, workflows, root
+## Scripts, automation, root
 
 | Path | Job |
 |---|---|
@@ -106,9 +107,7 @@ bundle is committed at `backend/internal/dashboard/dist/` and CI diffs it.
 | `scripts/backup-state.sh` / `verify-state.sh` | The update gate: hot-backup of the live DB; post-recreate verification (healthz, wrong-token 401, strict no-op boot, manifest counts) |
 | `scripts/collect-debug.sh` | Debug bundle (docker logs + healthz + dashboard exports) |
 | `scripts/chat-tools-probe.py` | Proxy-side chat + tool-call round-trip probe (stdlib only; needs the gateway running) |
-| `.github/workflows/ci.yml` | `changes` + `test` (race suite) + `frontend` (build + dist freshness) + `lint` (golangci) + `workflows` (actionlint), path-filtered |
-| `e2e.yml` / `dependency-review.yml` | SPA e2e (main/tags/dispatch), dependency review |
-| `release.yml` + `verify-tag.yml` | `v*` tags → shared verify → GoReleaser + attestations + GHCR |
+| (removed) `.github/workflows/` | GitHub Actions removed 2026-10-16 (`docs/decisions/local-ci.md`); the gate is local (`docs/CI.md`) |
 | `Taskfile.yml` / `Makefile` | Canonical runner (`verify:quick`, `verify`, `verify:full`, `test:fast`, `test:lanes`, `test:server`, `test:e2e`) and its thin mirror |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | Multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 | `.env.example`, `.env.full-example`, `.env.minimal` | Knob documentation (placeholders only — real keys never tracked) |

@@ -197,20 +197,21 @@ rotation). Leave empty only on loopback-only single-user installs. Set
 
 ## Development
 
-Operating guide: **`AGENTS.md`** (commands, lanes, CI, workflow — not
-repeated here). The short form:
+Operating guide: **`AGENTS.md`** (commands, lanes, gates — not repeated
+here). The short form:
 
-- Protected `main`: branch → PR → checks → squash merge. Conventional
-  Commits. Never commit secrets, `reference/`, `reverse/`, or `devdocs/`.
-- The CI workflows target GitHub-hosted runners, and hosted jobs are
-  currently blocked by an account billing annotation (2026-10-16) — while
-  that lasts, the **recorded local gates are the merge gate** (see
-  `docs/CI.md`).
+- Protected `main`: branch → PR → recorded local gates → squash merge.
+  Conventional Commits. Never commit secrets, `reference/`, `reverse/`, or
+  `devdocs/`.
+- **No CI service**: GitHub Actions was removed 2026-10-16
+  (`docs/decisions/local-ci.md`); the recorded local run is the merge gate
+  (see `docs/CI.md`).
 - `task verify` is the fast gate (gofmt + vet + build + fast-tier tests +
   frontend check/lint/format); `task test:fast|lanes|server|e2e` are the
   tiers, `task verify:full` (race + e2e + dist freshness) above it.
 - Frontend `dist/` is rebuilt (`npm --prefix frontend run build`) and
-  committed whenever `frontend/src` changes — CI diffs bundle freshness.
+  committed whenever `frontend/src` changes — verify the bundle is fresh
+  before merging.
 - Architecture is enforced: `backend/internal/archtest/arch_test.go` is an
   allowlist; an unknown import edge fails loudly.
 
@@ -253,7 +254,7 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 
 Docs index: `docs/REPO-MAP.md` (structure), `docs/LANES.md` (operators),
-`docs/CI.md` (CI + local gates), `docs/decisions/` (decision records).
+`docs/CI.md` (local gates), `docs/decisions/` (decision records).
 
 ## License
 

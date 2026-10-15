@@ -2,7 +2,7 @@
 
 Machine-readable rules for agents working in this repo. Human overview lives in
 `README.md`; structure in `docs/REPO-MAP.md`; visual grammar in `DESIGN.md`;
-architecture decisions in `docs/decisions/`; CI and the local-gate reality in
+architecture decisions in `docs/decisions/`; the local-gate reality in
 `docs/CI.md`; lane operations in `docs/LANES.md`; the dev trail (plans,
 ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
 
@@ -73,12 +73,12 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
   internal package declares the exact packages it may import, and an unknown
   edge or package fails loudly. Extending it is an architecture decision —
   add the row, cite why in a comment.
-- `.github/workflows/` — `ci.yml` (jobs `changes`, `test`, `frontend`,
-  `lint`, `workflows`), `dependency-review.yml`, `e2e.yml` (SPA e2e on
-  main/tags/dispatch), `release.yml` + `verify-tag.yml` (tag gate → GoReleaser
-  → GHCR). CodeQL is off (no GHAS). The vendor drift/parity machinery was
-  deleted with the removal workstream — do not re-add drift workflows, vendor
-  pins, or sync scripts.
+- `.github/workflows/` — **removed** (2026-10-16): GitHub Actions was deleted
+  after the account billing block made hosted jobs unrunnable
+  (`docs/decisions/local-ci.md`). Do not re-add workflows, drift bots, vendor
+  pins, or sync scripts without the owner's sign-off; the gate is local
+  (`docs/CI.md`). Only `ISSUE_TEMPLATE/` and `dependabot.yml` remain under
+  `.github/`.
 - `scripts/` — install helpers (`install.sh`, `install.ps1`, `install.cmd`),
   `backup-state.sh` + `verify-state.sh` (the update gate), `collect-debug.sh`,
   `chat-tools-probe.py` (proxy-side chat + tool-call probe), `freelane.service`
@@ -132,7 +132,7 @@ the Windows dev box** — spell raw commands out there. Tiers:
 ### Full verification (pre-merge / nightly)
 
 ```sh
-# Hermetic backend tests (CI equivalent: go test -race -timeout 10m ./backend/...)
+# Hermetic backend tests (the release gate: go test -race -timeout 10m ./backend/... on Linux)
 env -u ADMIN_TOKEN go test ./backend/...
 
 # Build / vet / lint
@@ -147,7 +147,7 @@ git diff --exit-code -- backend/internal/dashboard/dist
 ```
 
 Windows host traps (measured, repeatable): `-race` never links here (cgo exit
-2 — CI Linux owns race); `archtest.test.exe` "Access is denied" is the AV
+2 — a Linux host owns race); `archtest.test.exe` "Access is denied" is the AV
 block; rotating `server`-suite failures that pass solo are the known
 pre-existing flake — solo-rerun, then confirm on a pristine worktree before
 attributing anything.
@@ -161,24 +161,20 @@ when frontend changed) before the PR.
 
 1. Feature branch off `origin/main` in a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work; confirm with
-   `git worktree list` first) → PR → checks → squash merge, then return to
-   `main`, `git fetch origin --prune`, pull, and delete the branch AND its
-   worktree. Never squash-merge a branch still checked out in a lane worktree
-   (remove the worktree first or merge API-only and delete refs by hand).
-2. Read the checks, never infer them: `gh pr checks <N>` (or
-   `--watch`, never `sleep`-poll). `mergeStateStatus: UNKNOWN` is not
-   `CLEAN`. Never merge because the PR before it went green — each run was
-   fired against its own base.
-3. **CI reality (verified 2026-10-16).** Every workflow targets GitHub-hosted
-   `ubuntu-latest`, and every hosted job is currently blocked account-wide by
-   a billing annotation — jobs fail in ~3 s with zero steps and an empty
-   runner name; the annotation reads "the job was not started because recent
-   account payments have failed or your spending limit needs to be
-   increased". Check-run logs 404 (no job ever started); read
-   `gh api repos/<owner>/<repo>/check-runs/<id>/annotations` instead. While
-   the block lasts, **recorded local gates are the merge gate** (run the FULL
-   lane, state the commands and results in the PR body). Re-check the block
-   before every merge; do not assume it cleared.
+   `git worktree list` first) → PR → recorded local gates → squash merge,
+   then return to `main`, `git fetch origin --prune`, pull, and delete the
+   branch AND its worktree. Never squash-merge a branch still checked out in
+   a lane worktree (remove the worktree first or merge API-only and delete
+   refs by hand).
+2. Read the state, never infer it: `gh pr view <N> --json state,mergeStateStatus`
+   (`UNKNOWN` is not `CLEAN`) and `gh pr checks <N>` whenever workflows exist
+   again. Never merge because the PR before it went green.
+3. **No CI service (2026-10-16).** GitHub Actions was removed
+   (`docs/decisions/local-ci.md`) — there is nothing to wait for on a PR.
+   The merge gate is the **recorded local run**: run the full lane
+   (`docs/CI.md`), state the commands and results in the PR body, and merge
+   on those. `gh pr checks` will show nothing; do not re-add workflows
+   without the owner's sign-off.
 4. Conventional Commits (`feat|fix|chore|docs|…(scope): subject`). **Never
    add `Co-Authored-By:` or any agent attribution trailer.**
 5. Never stage/commit unless asked (FAST lane with a standing P1 exempt).
@@ -198,10 +194,10 @@ when frontend changed) before the PR.
    shared files. Split to one-worktree-per-agent only when domains differ or
    clobber risk is real. Parallel lanes NEVER rebuild `dist` concurrently;
    the integrating lane rebuilds and commits it LAST.
-10. Domain-gated CI: `ci.yml` path-filters with `dorny/paths-filter` (one
-    `changes` job feeding job-level `if`s). Backend-only PRs skip the SPA
-    build; frontend-only PRs skip the Go race suite and golangci; docs-only
-    PRs skip every heavy job. Keep PRs tightly scoped to their domain.
+10. No CI service: GitHub Actions was removed (`docs/decisions/local-ci.md`).
+    The merge gate is the recorded local run — `task verify` at minimum, plus
+    `task verify:full` when the change warrants; record what actually ran in
+    the PR body. Keep PRs tightly scoped to their domain.
 11. Branch/stash retirement is evidence-gated, never age-gated. This repo
     squash-merges, so ancestry signals are blind: use `gh pr view <N> --json
     state,mergedAt` and what the branch's OWN commits change
@@ -278,8 +274,8 @@ without a probe that earned it.
   signal — back off, never retry-storm.
 - Test-flake policy: reproduce a failure on unmodified `origin/main` in a
   separate worktree before blaming the branch; a single FAIL with greens
-  around it is note-and-move-on after two reruns (after which CI Linux —
-  once it runs — is the authority).
+  around it is note-and-move-on after two reruns (after which a Linux host
+  is the authority).
 - Autonomy: keep iterations ≤~10 steps; fan out via isolated lanes for
   genuinely independent work; never leave a half-wired lane, a half-deleted
   slice, or a doc describing a transport that no longer exists.
