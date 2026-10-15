@@ -1,0 +1,20 @@
+# actionlint runs in the `workflows` CI job (see ci.yml).
+#
+# self-hosted-runner.labels declares the labels our own runner carries, so
+# `runs-on: [self-hosted, Linux, X64, freelane-ci]` type-checks instead of
+# being reported as an unknown label. Regenerate when the runner's label set
+# changes: the live set is
+#   gh api repos/trefeon/freelane-proxy/actions/runners \
+#     --jq '.runners[].labels[].name'
+self-hosted-runner:
+  labels:
+    - freelane-ci
+
+# Drops the shellcheck STYLE tier only. CI runners ship shellcheck, and it
+# flags pre-existing cosmetic patterns in the long run: blocks in
+# upstream-drift.yml (individual redirects, `A && B || C`). A workflow GitHub
+# refuses to PARSE is always an error and is still reported — verified against
+# the real defects this gate was added for (release.yml's missing `jobs:`
+# section, upstream-drift.yml's duplicated `env:` key).
+ignore:
+  - 'style:.*SC2[0-9]+'

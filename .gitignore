@@ -16,7 +16,7 @@ config.json
 config.*.json
 !config.example.json
 !frontend/e2e/fixtures/config.json
-!frontend/e2e/fixtures-realworld/config.json
+!frontend/e2e/fixtures-delta/config.json
 *.pem
 *.key
 *.crt

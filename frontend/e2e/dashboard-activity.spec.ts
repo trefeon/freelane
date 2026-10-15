@@ -1,7 +1,94 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { loadFixtures, mockDashboard, mockSettingsOverlay } from "./mocks.js";
 import { adminUrl } from "./mock-data.js";
+import { mockUsageRoutes } from "./mock-usage.js";
+
+// Bounds: a cell is `.fp-table` padding (8px top/bottom) plus one line box at
+// 11-13px type, so a row that never wraps lands near 36px; 40 leaves room for
+// font metric drift without admitting a wrapped cell.
 const ROW_MAX_PX = 40;
+const PHASES_CELL_MAX_PX = 24;
+const CARD_MAX_PX = 120;
+const ROW_WIDTHS = [1440, 1280, 1024];
+
+// Server-built and server-ordered: the renderer must not know this list.
+// queue_wait_ms is the newest phase and has to appear on its own.
+const PHASE_NAMES = [
+  "acquire_ms",
+  "session_refresh_ms",
+  "run_acquire_ms",
+  "upstream_ttfb_ms",
+  "total_ms",
+  "queue_wait_ms",
+];
+const PHASE_MS = [5733, 1240, 641, 8120, 15734, 240];
+const TOKENS = { input: 276467, cached: 272512, output: 1423, reasoning: 1088 };
+
+/**
+ * The phases row `index` carries, in pipeline order, exactly as the payload
+ * builds them (PHASE_MS offset by the row index in makeTraces).
+ */
+const expectedPhases = (index: number) =>
+  PHASE_NAMES.map((name, j) => `${name} ${PHASE_MS[j] + index}ms`).join(" · ");
+
+/** Index of the row that carries both an error and a full phase list. */
+const ERROR_ROW = 3;
+/** Index of the clean row: no error, no phases, usage present. */
+const CLEAN_ROW = 0;
+
+function makeTraces(count: number) {
+  const traces = [];
+  for (let i = 0; i < count; i++) {
+    const withError = i === ERROR_ROW;
+    // Row 0 (and every fifth after it) is a rate-limited shape: no phases at
+    // all, which is the common case for rows that never reached upstream.
+    const withPhases = i % 5 !== 0;
+    traces.push({
+      time: new Date(Date.UTC(2026, 8, 16, 10, 0, 0) + i * 1000).toISOString(),
+      token: String(i % 4),
+      model: i % 3 === 0 ? "deepseek/deepseek-v4-flash" : "openai/gpt-5.6-luna",
+      agent: "base2-free-deepseek-v4-flash",
+      status: withError ? "error" : "ok",
+      ms: `${12000 + i}ms`,
+      req_id: `req-${String(i).padStart(4, "0")}`,
+      ...TOKENS,
+      total: TOKENS.input + TOKENS.output,
+      error: withError ? "upstream timeout" : undefined,
+      phases: withPhases
+        ? PHASE_NAMES.map((name, j) => ({ name, ms: PHASE_MS[j] + i }))
+        : undefined,
+    });
+  }
+  return { enabled: true, traces };
+}
+
+async function openTraces(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const fixtures = loadFixtures();
+  await mockDashboard(page, fixtures);
+  await page.unroute("**/admin/api/traces");
+  await page.route("**/admin/api/traces", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(makeTraces(200)),
+    });
+  });
+  await page.goto("/admin/#activity");
+  await page.getByRole("button", { name: "Traces" }).click();
+  // A repeat visit in the width loop is a same-document nav: no reload, so
+  // a previous iteration's Show-all expansion persists. Collapse first so
+  // the capped first paint below is deterministic.
+  const showFewer = page.getByRole("button", { name: "Show fewer" });
+  if (await showFewer.isVisible()) {
+    await showFewer.click();
+  }
+  // The ring serves 200 rows but the capped paint shows 20; the footer
+  // control reveals the rest.
+  await expect(page.locator("table tbody tr")).toHaveCount(20);
+  await page.getByRole("button", { name: "Show all 200" }).click();
+  await expect(page.locator("table tbody tr")).toHaveCount(200);
+}
 
 test.describe("dashboard activity (hermetic mocks)", () => {
   test("Logs filters by ?msg= and paginates with Next/Prev", async ({

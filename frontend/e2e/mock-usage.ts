@@ -351,4 +351,36 @@ export async function mockTeamUsage(
   });
 }
 
+// Serves GET /admin/api/usage* inline for BOTH views the Activity and
+// Plans panels request: per-client keys for ?group_by=key (Team panel)
+// and range totals for the Metrics usage block. mockTeamUsage covers the
+// key view alone; specs that also assert the range block need this one.
+export async function mockUsageRoutes(
+  page: Page,
+  keys: Record<string, unknown>[],
+): Promise<void> {
+  await page.route("**/admin/api/usage*", async (route) => {
+    const url = new URL(route.request().url());
+    const body =
+      url.searchParams.get("group_by") === "key"
+        ? { range: "7d", keys }
+        : {
+            range: "7d",
+            totals: {
+              requests: 42,
+              input: 1200,
+              cached: 300,
+              output: 600,
+              cost: 7,
+            },
+            entries: [],
+          };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+}
+
 export { adminUrl, tokenRow, tokensPayload };

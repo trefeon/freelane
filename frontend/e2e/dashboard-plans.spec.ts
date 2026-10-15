@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { loadFixtures, mockDashboard, mockSettingsOverlay } from "./mocks.js";
 import { adminUrl } from "./mock-data.js";
+import { mockUsageRoutes } from "./mock-usage.js";
 const flowAdmin = (hash: string) => `http://127.0.0.1:4173/admin/#${hash}`;
 
 test.describe("dashboard plans (hermetic mocks)", () => {

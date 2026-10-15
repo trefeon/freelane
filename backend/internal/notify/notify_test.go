@@ -53,13 +53,18 @@ func TestSendThrottle(t *testing.T) {
 	var mu sync.Mutex
 	var events []Event
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count.Add(1)
 		var ev Event
 		if err := json.NewDecoder(r.Body).Decode(&ev); err == nil {
 			mu.Lock()
 			events = append(events, ev)
 			mu.Unlock()
 		}
+		// Counted AFTER the append, never before. The wait below gates on
+		// count >= 2 but asserts on `events`; counting first opens a window
+		// where count has reached 2 while the second append is still in
+		// flight, so token_banned can be missing from `events`. Harmless on
+		// a quiet machine, caught under -race on a loaded runner.
+		count.Add(1)
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()

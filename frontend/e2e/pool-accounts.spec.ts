@@ -1,6 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { loadFixtures, mockDashboard } from "./mocks.js";
-import { preciousToken, tokenRow, tokensPayload } from "./mock-data.js";
+import {
+  adminUrl,
+  preciousToken,
+  tokenRow,
+  tokensPayload,
+} from "./mock-data.js";
 import {
   gotoPoolTokens,
   mockPool,
@@ -920,7 +925,10 @@ test.describe("pool table overflow guard", () => {
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await mockPool(page);
-      await gotoPoolTokens(page);
+      await page.goto(adminUrl("tokens"));
+      // Surface-agnostic wait: >= lg renders the table, < lg the stacked
+      // cards (TokenTable hides the table below lg), and this guard measures
+      // whichever one is on screen. The roster count is present in both.
       await expect(page.getByText("22 pooled token(s)").first()).toBeVisible();
       const overflows = await page.evaluate(() => {
         const out = [];

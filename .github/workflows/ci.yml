@@ -27,6 +27,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -43,6 +44,9 @@ jobs:
               - 'frontend/**'
               - 'backend/internal/dashboard/dist/**'
               - '.github/workflows/ci.yml'
+            workflows:
+              - '.github/workflows/**'
+              - '.github/actions/**'
 
   test:
     needs: changes
@@ -132,3 +136,28 @@ jobs:
         with:
           version: v2.12
           only-new-issues: true
+
+  # Workflow syntax gate. GitHub rejects an invalid workflow file at parse
+  # time with a 0s, zero-job failure on every push — invisible in the PR
+  # checks, because the workflow never produced a job to report into. Two
+  # broken workflows (release.yml, upstream-drift.yml) sat that way for two
+  # weeks: no release and no drift detection ran, and nothing went red on
+  # the PR that broke them. actionlint catches the same class up front.
+  workflows:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.workflows == 'true'
+    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Pinned to the same commit ci.yml/verify-tag.yml resolve for setup-go.
+      # The self-hosted label set and the shellcheck-style ignore both live in
+      # .github/actionlint.yaml, so this command stays bare.
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

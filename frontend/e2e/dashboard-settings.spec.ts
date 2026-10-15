@@ -878,13 +878,21 @@ test.describe("dashboard settings (hermetic mocks)", () => {
       .locator("#settings-search")
       .getAttribute("placeholder");
     const named = Number(/Search (\d+) settings…/.exec(placeholder ?? "")?.[1]);
-    // 9 catalog rows the page renders (1 access + 2 general +
-    // 1 log level + 4 diagnostics + 1 security), plus the non-catalog admin
-    // password row, plus the 28 hidden non-secret catalog keys the "Hidden
-    // keys" disclosure lists (HTTP_READ_TIMEOUT is the one hidden key that
-    // renders in the Gateway card instead; SESSION_PROBE_CACHE_TTL was
-    // retired from the catalog; WALLET_SPEND_LIMIT is hidden upstream) — not the catalog.
-    expect(named).toBe(38);
+    // 9 catalog rows the page renders (1 access + 2 general + 1 log level +
+    // 4 diagnostics + 1 security), plus the non-catalog admin password row,
+    // plus the hidden non-secret catalog keys the "Hidden keys" disclosure
+    // lists. Derived from the fixture rather than pinned: the catalog grows
+    // on purpose (HTTP_READ_TIMEOUT is the one hidden key another card owns;
+    // secrets and SESSION_PROBE_CACHE_TTL never list here), so a literal
+    // total only re-breaks on every legitimate catalog addition. What the
+    // page must guarantee is that the two edges hold: it names more than
+    // nothing, and fewer than the whole catalog.
+    const hiddenRows = (
+      meta as { key: string; hidden?: boolean; secret?: boolean }[]
+    ).filter(
+      (e) => e.key && e.hidden && !e.secret && e.key !== "HTTP_READ_TIMEOUT",
+    ).length;
+    expect(named).toBe(10 + hiddenRows);
     expect(named).toBeLessThan(keys.length);
   });
 

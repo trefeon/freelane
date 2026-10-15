@@ -62,23 +62,26 @@ export function loadFixtures(fixtureDir?: string): Fixtures {
 export function loadRealworldFixtures(): Fixtures {
   const base = loadFixtures();
   const dir = join(__dirname, "fixtures-delta");
-  let delta: Partial<Record<keyof Fixtures, unknown>> = {};
-  try {
-    delta = {
-      overview: JSON.parse(readFileSync(join(dir, "overview.json"), "utf-8")),
-      tokens: JSON.parse(readFileSync(join(dir, "tokens.json"), "utf-8")),
-      config: JSON.parse(readFileSync(join(dir, "config.json"), "utf-8")),
-      configMeta: JSON.parse(
-        readFileSync(join(dir, "config-meta.json"), "utf-8"),
-      ),
-      logs: JSON.parse(readFileSync(join(dir, "logs.json"), "utf-8")),
-      metrics: JSON.parse(readFileSync(join(dir, "metrics.json"), "utf-8")),
-      notices: JSON.parse(readFileSync(join(dir, "notices.json"), "utf-8")),
-    };
-  } catch {
-    // A missing delta file keeps the hermetic base (never a half pack).
-    delta = {};
-  }
+  const delta: Partial<Record<keyof Fixtures, unknown>> = {};
+  // Per-file load, NOT one try around the whole set: a single missing or
+  // malformed file used to throw ENOENT and silently discard EVERY delta,
+  // so all seven specs below ran against the hermetic base pack and failed
+  // on production-shaped rows that were never actually served. A missing
+  // file now keeps just that one base fixture.
+  const loadDelta = (key: keyof Fixtures, file: string) => {
+    try {
+      delta[key] = JSON.parse(readFileSync(join(dir, file), "utf-8"));
+    } catch {
+      // Keep the hermetic base value for this key only.
+    }
+  };
+  loadDelta("overview", "overview.json");
+  loadDelta("tokens", "tokens.json");
+  loadDelta("config", "config.json");
+  loadDelta("configMeta", "config-meta.json");
+  loadDelta("logs", "logs.json");
+  loadDelta("metrics", "metrics.json");
+  loadDelta("notices", "notices.json");
   return { ...base, ...delta };
 }
 
