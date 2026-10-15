@@ -23,14 +23,17 @@ import (
 
 const (
 	// AdminCookieName is the dashboard session cookie. Client-visible.
-	AdminCookieName = "fb_admin"
+	// Renamed for the lane-era dashboard (S4): a clean cutover, no compat
+	// alias — an old cookie simply fails the signature check and the client
+	// re-logs in.
+	AdminCookieName = "fl_admin"
 	adminCookieTTL  = 24 * time.Hour
 
 	// CSRFCookieName is the double-submit CSRF cookie: the SPA reads
 	// it out of document.cookie and echoes the value as the X-CSRF-Token
 	// header on every state-changing request, so it MUST NOT be HttpOnly.
 	// Client-visible.
-	CSRFCookieName = "fb_csrf"
+	CSRFCookieName = "fl_csrf"
 
 	// maxAdminTokenLen caps the admin credential accepted at login and as a
 	// new password: longer values only burn compare time and .env
@@ -291,7 +294,7 @@ func (a *adminHandlers) dashboardAuth(next http.Handler) http.Handler {
 			http.Error(w, "forbidden: the dashboard is unauthenticated (ADMIN_TOKEN unset) and only reachable from loopback; set ADMIN_TOKEN to enable remote access", http.StatusForbidden)
 			return
 		}
-		// The SPA reads fb_csrf (double-submit token) out of
+		// The SPA reads fl_csrf (double-submit token) out of
 		// document.cookie on page load; issue it on the page response when
 		// missing so the first state-changing POST already carries the pair.
 		a.setCSRFCookieIfAbsent(w, r)
@@ -450,7 +453,7 @@ func (a *adminHandlers) adminCSRF(next http.Handler) http.HandlerFunc {
 					return
 				}
 			}
-			// Double-submit token: when the fb_csrf cookie is
+			// Double-submit token: when the fl_csrf cookie is
 			// present, the X-CSRF-Token header must match it exactly.
 			// /admin/login stays origin-checked only — the very first login
 			// attempt may not hold a token yet. Requests without a cookie
@@ -483,7 +486,7 @@ func (a *adminHandlers) handleAdminLogin(w http.ResponseWriter, r *http.Request)
 			http.Redirect(w, r, "/admin", http.StatusFound)
 			return
 		}
-		// The SPA reads fb_csrf (double-submit token) from
+		// The SPA reads fl_csrf (double-submit token) from
 		// document.cookie; issue it on the login page response so the first
 		// POST already carries the cookie.
 		a.setCSRFCookieIfAbsent(w, r)
@@ -556,7 +559,7 @@ func (a *adminHandlers) handleAdminLogin(w http.ResponseWriter, r *http.Request)
 	a.dash.RenderLogin(w, r, "Invalid password.")
 }
 
-// handleAdminLogout clears the fb_admin session cookie (MaxAge=-1, same
+// handleAdminLogout clears the fl_admin session cookie (MaxAge=-1, same
 // name/Path/SameSite as the login cookie) and answers JSON {"ok":true} on
 // POST. It does NOT require a valid cookie — logging out an already-expired
 // session must work — and it is not wrapped in adminSensitive because it

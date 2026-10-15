@@ -47,6 +47,12 @@ type Dashboard struct {
 	version string
 	updates *updatecheck.Checker
 
+	// laneCatalog supplies GET /admin/api/lanes (dashboard_lanes.go). It is
+	// wired by the server from the lane registry + MODELS_ALLOW; nil keeps
+	// the honest empty answer, so this package never imports the lane
+	// table.
+	laneCatalog func() LaneCatalog
+
 	// usageRing is the in-memory token-usage log backing GET /admin/api/usage
 	// (dashboard_usage.go). RecordUsage appends from the chat path,
 	// usageData snapshots under usageMu. A true ring: once at

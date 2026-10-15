@@ -43,6 +43,15 @@
   },
   {
     "method": "GET",
+    "path": "/admin/api/lanes",
+    "auth": "dashboard",
+    "js": {
+      "export": "adminApi",
+      "key": "lanes"
+    }
+  },
+  {
+    "method": "GET",
     "path": "/admin/api/config",
     "auth": "sensitive",
     "js": {

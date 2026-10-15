@@ -78,7 +78,7 @@ var keyCatalog = []KeyDef{
 	{
 		Key: "DEVTOOLS_ENABLED", Group: GroupGeneral, Kind: "bool",
 		Default:     "false",
-		Description: `Show the Dev Tools page (batch chat, session spawner) in the admin dashboard. Default off: it is a manual testing surface that hammers /v1/*.`,
+		Description: `Show the Playground page in the admin dashboard: a manual prompt surface that posts one message through the real chat pipeline (streaming) so a lane model can be exercised end to end. Default off: it is a manual testing surface that hammers /v1/*.`,
 	},
 	{
 		Key: "HTTP_READ_TIMEOUT", Group: GroupGeneral, Kind: "select", Enum: []string{"60s", "90s", "120s", "180s", "300s", "0"}, RestartOnly: true, Hidden: true,

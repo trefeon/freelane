@@ -57,7 +57,7 @@
       <div
         {role}
         transition:fade={{ duration: 200 }}
-        class="pointer-events-auto flex items-start gap-2 rounded-[var(--fp-radius)] border border-[var(--fp-border)] border-l-2 bg-[var(--fp-surface)] px-4 py-3 shadow-lg {borders[
+        class="pointer-events-auto flex items-start gap-2 rounded-[var(--fp-radius)] border border-[var(--fp-border)] border-l-2 bg-[var(--fp-surface)] px-4 py-3 {borders[
           t.tone
         ] || borders.info}"
       >

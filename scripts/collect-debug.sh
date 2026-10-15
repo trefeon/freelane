@@ -67,9 +67,9 @@ fi
 # 2. Health (no auth).
 curl -sS -m 15 "$BASE/healthz" -o "$OUT/healthz.json" || warn "GET /healthz failed"
 
-# 3. Dashboard login (fresh jar: no fb_csrf cookie yet, so the login POST
+# 3. Dashboard login (fresh jar: no fl_csrf cookie yet, so the login POST
 #    is origin-checked only and curl's missing Origin header passes), then
-#    the GET endpoints (no CSRF needed) with the fb_admin session cookie.
+#    the GET endpoints (no CSRF needed) with the fl_admin session cookie.
 TOKEN_JSON="$(jq -n --arg t "$ADMIN_TOKEN" '{token:$t}')"
 CODE="$(curl -sS -m 15 -c "$JAR" -b "$JAR" -X POST "$BASE/admin/login" \
 	-H 'Content-Type: application/json' -d "$TOKEN_JSON" \

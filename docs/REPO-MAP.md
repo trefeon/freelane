@@ -85,7 +85,7 @@ overview, tokens (accounts), models (catalog), traces, logs, config, metrics,
 playground, setup, plus the hidden `devtools`/`review` views. API:
 `src/lib/api/paths.js`
 (endpoint map, parity-checked against `admin_manifest.json`), `client.js`
-(fetch helpers, `fb_csrf` double-submit, 401 → session-expired latch).
+(fetch helpers, `fl_csrf` double-submit, 401 → session-expired latch).
 Polling stores + SSE `/admin/api/events` (polling fallback). Types:
 `src/lib/api/openapi.d.ts` (generated; see `cmd/openapi-emit`). The built
 bundle is committed at `backend/internal/dashboard/dist/`; verify freshness

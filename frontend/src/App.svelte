@@ -174,7 +174,7 @@
 </script>
 
 <div
-  class="min-h-screen bg-[var(--fp-bg)] text-[var(--fp-text)] flex flex-col font-sans selection:bg-[var(--fp-accent)]/30 selection:text-white instrument-grid"
+  class="min-h-screen bg-[var(--fp-bg)] text-[var(--fp-text)] flex flex-col font-sans selection:bg-[var(--fp-text)]/20 selection:text-[var(--fp-text)] instrument-grid"
 >
   <a
     href="#main-content"

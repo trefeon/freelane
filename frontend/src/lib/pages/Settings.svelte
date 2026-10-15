@@ -11,6 +11,7 @@
   import GatewaySettings from "./settings/GatewaySettings.svelte";
   import AdvancedSettings from "./settings/AdvancedSettings.svelte";
   import LogLevelSettings from "./settings/LogLevelSettings.svelte";
+  import ModelRoutingSettings from "./settings/ModelRoutingSettings.svelte";
   import {
     meta,
     loading,
@@ -27,23 +28,14 @@
   import { tr } from "../i18n.js";
 
   // The general-group catalog keys that are not owned by a curated card
-  // (LOG_LEVEL has its own card; the rest of `general` is covered or
-  // hidden): exactly the four rows the Logs page's Logging & Diagnostics
-  // card rendered before the tab was removed, so the card moves with its
-  // contents unchanged.
-  const LOGGING_KEYS = [
-    "DEBUG_DUMP",
-    "DEVTOOLS_ENABLED",
-    "LOG_ACCESS",
-    "LOG_FORMAT",
-  ];
+  // (LOG_LEVEL has its own card; HTTP_READ_TIMEOUT is the Gateway card's
+  // env-only row; DASHBOARD_ENABLED/LISTEN_ADDR/LOG_FILE are hidden): the
+  // rows the Logging & Diagnostics card renders generically.
+  const LOGGING_KEYS = ["DEVTOOLS_ENABLED", "LOG_ACCESS", "LOG_FORMAT"];
 
   // Key search across the rows this page actually renders. The count is the
-  // sum of the sections' own match counts with an empty query (the link-out
-  // stubs count the keys they name) — 13 catalog keys plus the non-catalog
-  // admin-password row plus the hidden-keys disclosure rows today, never the
-  // whole 65-key catalog, most of which is homed on the Pool/Usage/Logs/
-  // Warming surfaces.
+  // sum of the sections' own match counts with an empty query, never the
+  // whole catalog: hidden keys land in the disclosure card below.
   let filterQuery = $state("");
   let searching = $derived(filterQuery.trim().length > 0);
   // Per-section visible-row counts (bound from the section components, -1
@@ -53,6 +45,8 @@
   let accessMatches = $state(-1);
   let advancedMatches = $state(-1);
   let loggingMatches = $state(-1);
+  let modelOutputMatches = $state(-1);
+  let servingMatches = $state(-1);
   let hiddenMatches = $state(-1);
   let searchableKeys = $state(0);
   let allEmpty = $derived(
@@ -62,6 +56,8 @@
       accessMatches === 0 &&
       advancedMatches === 0 &&
       loggingMatches === 0 &&
+      modelOutputMatches === 0 &&
+      servingMatches === 0 &&
       hiddenMatches === 0,
   );
   // Capture the empty-query total once the sections have reported: while a
@@ -75,6 +71,8 @@
       logLevelMatches,
       advancedMatches,
       loggingMatches,
+      modelOutputMatches,
+      servingMatches,
       hiddenMatches,
     ].reduce((n, c) => (c > 0 ? n + c : n), 0);
     if (sum > searchableKeys) searchableKeys = sum;
@@ -148,7 +146,6 @@
   <GatewaySettings
     formValues={$formValues}
     rawText={$rawText}
-    onField={setField}
     sources={$settingSources}
     onReset={resetSetting}
     onSaved={overlaySaved}
@@ -186,6 +183,38 @@
     onlyKeys={LOGGING_KEYS}
     cardTitle="Logging & Diagnostics"
     cardDescription="Log output and diagnostics."
+    degraded={$settingsDegraded}
+  />
+
+  <!-- 4. Model output shaping (upstream group: REASONING_IN_CONTENT) -->
+  <ModelRoutingSettings
+    cardTitle="Model Output"
+    formValues={$formValues}
+    rawText={$rawText}
+    onField={setField}
+    sources={$settingSources}
+    onReset={resetSetting}
+    onSaved={overlaySaved}
+    query={filterQuery}
+    onMatchCount={(n) => (modelOutputMatches = n)}
+    degraded={$settingsDegraded}
+  />
+
+  <!-- 5. Serving & limits (the remaining upstream + pool-group keys: model
+       allowlist, cache/compression shaping, client rate limits) -->
+  <AdvancedSettings
+    meta={$meta}
+    formValues={$formValues}
+    rawText={$rawText}
+    onField={setField}
+    sources={$settingSources}
+    onReset={resetSetting}
+    onSaved={overlaySaved}
+    query={filterQuery}
+    onMatchCount={(n) => (servingMatches = n)}
+    onlyGroups={["upstream", "pool"]}
+    cardTitle="Serving & Limits"
+    cardDescription="Model allowlist, upstream shaping, and client rate limits."
     degraded={$settingsDegraded}
   />
 

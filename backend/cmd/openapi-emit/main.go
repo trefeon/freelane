@@ -157,7 +157,7 @@ func run(manifestPath, outPath, version string) error {
 	components := map[string]any{
 		"schemas": gen.schemas,
 		"securitySchemes": map[string]any{
-			"cookieAuth": map[string]any{"type": "apiKey", "in": "cookie", "name": "fb_admin"},
+			"cookieAuth": map[string]any{"type": "apiKey", "in": "cookie", "name": "fl_admin"},
 			"bearerAuth": map[string]any{"type": "http", "scheme": "bearer"},
 		},
 	}

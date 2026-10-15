@@ -129,21 +129,11 @@
             value={logLevel}
             onchange={(e) => onField("LOG_LEVEL", e.currentTarget.value)}
           >
-            <option value="info" class="bg-[#141a25] text-[#e9edf3]"
-              >info</option
-            >
-            <option value="debug" class="bg-[#141a25] text-[#e9edf3]"
-              >debug (recommended)</option
-            >
-            <option value="warn" class="bg-[#141a25] text-[#e9edf3]"
-              >warn</option
-            >
-            <option value="error" class="bg-[#141a25] text-[#e9edf3]"
-              >error</option
-            >
-            <option value="trace" class="bg-[#141a25] text-[#e9edf3]"
-              >trace</option
-            >
+            <option value="info">info</option>
+            <option value="debug">debug (recommended)</option>
+            <option value="warn">warn</option>
+            <option value="error">error</option>
+            <option value="trace">trace</option>
           </select>
         </div>
       </SettingsRow>

@@ -1,9 +1,3 @@
-<script module>
-  // Per-instance counter: Settings.svelte mounts this card twice on one page,
-  // so the timezone <datalist> id must be unique per mount, not hardcoded.
-  let advancedSettingsInstances = 0;
-</script>
-
 <script>
   import { onMount } from "svelte";
   import SettingsCard from "../../components/SettingsCard.svelte";
@@ -57,44 +51,22 @@
     cardDescription = "Every remaining tunable with its decided default. Restart-only keys need a container restart; the rest apply on save.",
     degraded = false,
   } = $props();
-  // Keys owned by the curated section components above (Gateway, Traffic,
-  // ModelRouting, Dashboard access, and the Pool Strategy card); Advanced
-  // shows everything else the catalog exposes.
-  // PIN_MODEL is drawer-owned (the token drawer is its only editor), so it
-  // stays out of this generic list like MODEL_LOCKS did before it.
-  // MODELS_ALLOW is intentionally NOT here: it renders in the Usage page's
-  // Upstream & Quota card (onlyGroups upstream) via this same generic list.
-  // MATURITY_* needs no entry: the Warming tab's Streak Maintenance card
-  // owns those keys with hardcoded rows and the catalog exposes no such
-  // rows. QUOTA_PROBE_* needs no entry either: excised from the catalog
-  // with the prober removal, so no catalog row can match them. The pool
-  // session/cache knobs (ADOPT_CLI_SESSION, MODEL_UNAVAILABLE_CACHE_TTL,
-  // SESSION_PERSIST, SESSION_PROBE_CACHE_TTL) need no entry either: the
-  // catalog flags them `hidden`, so the Hidden keys disclosure owns them.
-  // RETIRED keys are never rendered even if an older backend still
-  // advertises them in the catalog (pool-only excision).
-  const RETIRED = new Set(["BRIDGE_ENABLED", "BRIDGE_IDLE_EVICT"]);
+  // Keys owned by the curated section components above (Access and
+  // Security, Gateway, LogLevel, Model Output): Advanced shows everything
+  // else the catalog exposes that no other card claims.
   const COVERED = new Set([
     "DASHBOARD_REQUIRE_LOGIN",
     "HTTP_READ_TIMEOUT",
     "LOG_LEVEL",
-    "PIN_MODEL",
-    "QUEUE_DEPTH",
-    "QUEUE_WAIT",
-    "RATE_LIMIT_PER_IP",
     "REASONING_IN_CONTENT",
-    "SAFE_MODE",
-    "SLOTS_PER_ACCOUNT",
-    "MAX_SPILL_ACCOUNTS",
-    "MATURITY_ENABLED",
-    "MATURITY_TARGET_DAYS",
-    "MATURITY_TOUCH_MODEL",
   ]);
 
+  // Display titles per catalog group id. The `pool` group id survives in the
+  // config catalog (it now holds the client-facing keys: API_KEYS and the
+  // rate limits), so the section title says what it means in the lane era.
   const GROUP_TITLES = {
     general: "General",
-    pool: "Pool",
-    quota: "Quota",
+    pool: "Client Access",
     upstream: "Upstream",
     security: "Security",
   };
@@ -108,7 +80,6 @@
       if (onlyKeys) return onlyKeys.includes(e.key);
       return (
         !e.hidden &&
-        !RETIRED.has(e.key) &&
         !COVERED.has(e.key) &&
         (!onlyGroups || onlyGroups.includes(e.group))
       );
@@ -156,117 +127,6 @@
     if (v === "") return (entry?.default ?? "true") !== "false";
     return v !== "false";
   }
-  // Duration text-kind catalog keys: a key is a Go duration when its
-  // documented default parses as one (e.g. 30s, 5m, 168h), its description
-  // says so, or its name is temporal (TIMEOUT/TTL/IDLE/...). Catches the
-  // "0 = disabled" idle knobs whose default alone is not a duration;
-  // non-temporal text (CORS origin, file paths, URLs) stays a plain input.
-  const GO_DURATION_RE = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
-  const TEMPORAL_KEY_RE =
-    /(TIMEOUT|TTL|INTERVAL|IDLE|EVICT|RETENTION|WINDOW|HEARTBEAT|EXPIR|WAIT|DELAY|DRAIN|PERIOD|JITTER)/;
-  const DURATION_PRESETS = ["5s", "15s", "30s", "1m", "5m", "15m", "1h"];
-  function isDurationKey(entry) {
-    if (!entry || entry.kind !== "text") return false;
-    if (GO_DURATION_RE.test((entry.default ?? "").trim())) return true;
-    if (/go duration|duration/i.test(entry.description ?? "")) return true;
-    return TEMPORAL_KEY_RE.test(entry.key ?? "");
-  }
-  // SESSION_TIMEZONE suggestions: the browser's full IANA list when available
-  // (Intl.supportedValuesOf, Chrome 99+), else the gateway's own region-table
-  // zones plus UTC and the multi-zone extras the table collapses (ID/US/AU).
-  // Rendered as a <datalist> combobox: free text stays valid, empty stays auto.
-  const FALLBACK_TIMEZONES = [
-    "UTC",
-    "Africa/Accra",
-    "Africa/Algiers",
-    "Africa/Cairo",
-    "Africa/Casablanca",
-    "Africa/Johannesburg",
-    "Africa/Lagos",
-    "Africa/Nairobi",
-    "Africa/Tunis",
-    "America/Argentina/Buenos_Aires",
-    "America/Bogota",
-    "America/Chicago",
-    "America/Denver",
-    "America/Lima",
-    "America/Los_Angeles",
-    "America/Mexico_City",
-    "America/New_York",
-    "America/Santiago",
-    "America/Sao_Paulo",
-    "America/Toronto",
-    "Asia/Almaty",
-    "Asia/Baghdad",
-    "Asia/Bangkok",
-    "Asia/Colombo",
-    "Asia/Dhaka",
-    "Asia/Dubai",
-    "Asia/Ho_Chi_Minh",
-    "Asia/Hong_Kong",
-    "Asia/Jakarta",
-    "Asia/Jayapura",
-    "Asia/Jerusalem",
-    "Asia/Karachi",
-    "Asia/Kolkata",
-    "Asia/Kuala_Lumpur",
-    "Asia/Kuwait",
-    "Asia/Makassar",
-    "Asia/Manila",
-    "Asia/Qatar",
-    "Asia/Riyadh",
-    "Asia/Seoul",
-    "Asia/Shanghai",
-    "Asia/Singapore",
-    "Asia/Taipei",
-    "Asia/Tehran",
-    "Asia/Tokyo",
-    "Australia/Melbourne",
-    "Australia/Sydney",
-    "Europe/Amsterdam",
-    "Europe/Athens",
-    "Europe/Berlin",
-    "Europe/Bratislava",
-    "Europe/Brussels",
-    "Europe/Bucharest",
-    "Europe/Budapest",
-    "Europe/Copenhagen",
-    "Europe/Dublin",
-    "Europe/Helsinki",
-    "Europe/Istanbul",
-    "Europe/Kyiv",
-    "Europe/Lisbon",
-    "Europe/London",
-    "Europe/Madrid",
-    "Europe/Moscow",
-    "Europe/Oslo",
-    "Europe/Paris",
-    "Europe/Prague",
-    "Europe/Riga",
-    "Europe/Rome",
-    "Europe/Sofia",
-    "Europe/Stockholm",
-    "Europe/Tallinn",
-    "Europe/Vienna",
-    "Europe/Vilnius",
-    "Europe/Warsaw",
-    "Europe/Zurich",
-    "Pacific/Auckland",
-  ];
-  const TIMEZONE_OPTIONS = (() => {
-    try {
-      const fn = Intl.supportedValuesOf;
-      if (typeof fn === "function") {
-        const zones = fn.call(Intl, "timeZone");
-        if (Array.isArray(zones) && zones.length > 0) return zones;
-      }
-    } catch {
-      /* below */
-    }
-    return FALLBACK_TIMEZONES;
-  })();
-  advancedSettingsInstances += 1;
-  const tzListId = `tz-list-${advancedSettingsInstances}`;
   // Deep-link focus from cross-page jump links: a link stashes a catalog
   // key in sessionStorage, then routes here.
   let pendingFocusKey = $state("");
@@ -335,15 +195,10 @@
               first={isFirst}
               label={labelFor(entry.key)}
               description={entry.description ?? ""}
-              control={entry.kind === "int"
-                ? "stepper"
-                : isDurationKey(entry)
-                  ? "duration"
-                  : null}
+              control={entry.kind === "int" ? "stepper" : null}
               controlValue={val(entry.key, entry)}
               controlAriaLabel={entry.key}
               controlPlaceholder={entry.default ?? ""}
-              controlPresets={DURATION_PRESETS}
               controlBoxed={false}
               onControlInput={(v) => onField(entry.key, v)}
             >
@@ -393,23 +248,6 @@
                     <option value={opt}>{opt}</option>
                   {/each}
                 </select>
-              {:else if entry.key === "SESSION_TIMEZONE"}
-                <input
-                  type="text"
-                  class="fp-input fp-mono"
-                  list={tzListId}
-                  value={val(entry.key, entry)}
-                  title={val(entry.key, entry)}
-                  aria-label={entry.key}
-                  placeholder="Auto"
-                  autocomplete="off"
-                  oninput={(e) => onField(entry.key, e.currentTarget.value)}
-                />
-                <datalist id={tzListId}>
-                  {#each TIMEZONE_OPTIONS as tz (tz)}
-                    <option value={tz}></option>
-                  {/each}
-                </datalist>
               {:else}
                 <input
                   type="text"

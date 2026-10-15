@@ -1,5 +1,5 @@
 {
-  "env_content": "PORT=3457\nAUTH_TOKENS=tok0,tok1\n",
+  "env_content": "LISTEN_ADDR=127.0.0.1:3457\nDEVTOOLS_ENABLED=true\n",
   "has_env_file": true,
   "effective": [
     {
@@ -8,14 +8,9 @@
       "secret": false
     },
     {
-      "key": "UPSTREAM_BASE_URL",
-      "value": "https://www.codebuff.com",
+      "key": "DEVTOOLS_ENABLED",
+      "value": "true",
       "secret": false
-    },
-    {
-      "key": "AUTH_TOKENS",
-      "value": "2 token(s)",
-      "secret": true
     },
     {
       "key": "API_KEYS",
@@ -28,17 +23,12 @@
       "secret": true
     },
     {
-      "key": "SAFE_MODE",
-      "value": "true",
+      "key": "MODELS_ALLOW",
+      "value": "",
       "secret": false
     },
     {
-      "key": "COST_MODE",
-      "value": "free",
-      "secret": false
-    },
-    {
-      "key": "MAX_MESSAGES_PER_DAY",
+      "key": "RATE_LIMIT_PER_IP",
       "value": "0",
       "secret": false
     }

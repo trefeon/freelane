@@ -89,6 +89,96 @@
         ],
         "type": "object"
       },
+      "LaneCatalog": {
+        "properties": {
+          "lanes": {
+            "items": {
+              "properties": {
+                "base_url": {
+                  "type": "string"
+                },
+                "direct_only": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "models": {
+                  "items": {
+                    "properties": {
+                      "alias": {
+                        "type": "string"
+                      },
+                      "context_tokens": {
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "max_output_tokens": {
+                        "type": "integer"
+                      },
+                      "reasoning_efforts": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "supports_reasoning": {
+                        "type": "boolean"
+                      },
+                      "supports_streaming": {
+                        "type": "boolean"
+                      },
+                      "supports_tools": {
+                        "type": "boolean"
+                      },
+                      "supports_vision": {
+                        "type": "boolean"
+                      },
+                      "upstream_id": {
+                        "type": "string"
+                      },
+                      "wire_shapes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "context_tokens",
+                      "id",
+                      "max_output_tokens",
+                      "reasoning_efforts",
+                      "supports_reasoning",
+                      "supports_streaming",
+                      "supports_tools",
+                      "supports_vision",
+                      "upstream_id",
+                      "wire_shapes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "base_url",
+                "direct_only",
+                "id",
+                "models"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lanes"
+        ],
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "token": {
@@ -1167,7 +1257,7 @@
       },
       "cookieAuth": {
         "in": "cookie",
-        "name": "fb_admin",
+        "name": "fl_admin",
         "type": "apiKey"
       }
     }
@@ -1511,6 +1601,32 @@
           }
         ],
         "summary": "Server-sent event stream (dashboard keep-alive)",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/admin/api/lanes": {
+      "get": {
+        "operationId": "getLanes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaneCatalog"
+                }
+              }
+            },
+            "description": "Served keyless lane catalog: lane identity, endpoint and per-model spec lock (MODELS_ALLOW applied)"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Served keyless lane catalog: lane identity, endpoint and per-model spec lock (MODELS_ALLOW applied)",
         "tags": [
           "views"
         ]
@@ -2223,10 +2339,10 @@
                 }
               }
             },
-            "description": "Dashboard login (sets the fb_admin session cookie; 302 to /admin on success)"
+            "description": "Dashboard login (sets the fl_admin session cookie; 302 to /admin on success)"
           }
         },
-        "summary": "Dashboard login (sets the fb_admin session cookie; 302 to /admin on success)",
+        "summary": "Dashboard login (sets the fl_admin session cookie; 302 to /admin on success)",
         "tags": [
           "auth"
         ]
@@ -2244,10 +2360,10 @@
                 }
               }
             },
-            "description": "Dashboard logout (clears the fb_admin session cookie)"
+            "description": "Dashboard logout (clears the fl_admin session cookie)"
           }
         },
-        "summary": "Dashboard logout (clears the fb_admin session cookie)",
+        "summary": "Dashboard logout (clears the fl_admin session cookie)",
         "tags": [
           "auth"
         ]

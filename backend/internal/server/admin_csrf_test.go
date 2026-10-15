@@ -23,8 +23,8 @@ func findCookie(resp *http.Response, name string) *http.Cookie {
 }
 
 // TestAdminCSRFCookieSetOnLogin pins the double-submit contract: a
-// successful login sets the fb_csrf cookie (32-byte hex, SameSite=Strict,
-// NOT HttpOnly so the SPA can read it) alongside fb_admin.
+// successful login sets the fl_csrf cookie (32-byte hex, SameSite=Strict,
+// NOT HttpOnly so the SPA can read it) alongside fl_admin.
 func TestAdminCSRFCookieSetOnLogin(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := postLogin(t, ts.URL+"/admin/login", "secret")
@@ -32,37 +32,37 @@ func TestAdminCSRFCookieSetOnLogin(t *testing.T) {
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("login status = %d, want 302", resp.StatusCode)
 	}
-	csrf := findCookie(resp, "fb_csrf")
+	csrf := findCookie(resp, "fl_csrf")
 	if csrf == nil || csrf.Value == "" {
-		t.Fatal("login did not set fb_csrf cookie")
+		t.Fatal("login did not set fl_csrf cookie")
 		return
 	}
 	if csrf.HttpOnly {
-		t.Error("fb_csrf is HttpOnly; the SPA must read it from document.cookie")
+		t.Error("fl_csrf is HttpOnly; the SPA must read it from document.cookie")
 	}
 	if csrf.SameSite != http.SameSiteStrictMode {
-		t.Errorf("fb_csrf SameSite = %v, want Strict", csrf.SameSite)
+		t.Errorf("fl_csrf SameSite = %v, want Strict", csrf.SameSite)
 	}
 	if csrf.Path != "/" {
-		t.Errorf("fb_csrf Path = %q, want /", csrf.Path)
+		t.Errorf("fl_csrf Path = %q, want /", csrf.Path)
 	}
 	if len(csrf.Value) != 64 {
-		t.Errorf("fb_csrf value length = %d, want 64 (32 random bytes hex)", len(csrf.Value))
+		t.Errorf("fl_csrf value length = %d, want 64 (32 random bytes hex)", len(csrf.Value))
 	}
-	if findCookie(resp, "fb_admin") == nil {
-		t.Fatal("login did not set fb_admin session cookie")
+	if findCookie(resp, "fl_admin") == nil {
+		t.Fatal("login did not set fl_admin session cookie")
 		return
 	}
 }
 
-// TestAdminCSRFHeaderRequired: with the fb_csrf cookie present, a
+// TestAdminCSRFHeaderRequired: with the fl_csrf cookie present, a
 // state-changing admin POST without a matching X-CSRF-Token header is
 // rejected with 403 before reaching the handler.
 func TestAdminCSRFHeaderRequired(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := postLogin(t, ts.URL+"/admin/login", "secret")
-	csrf := findCookie(resp, "fb_csrf")
-	admin := findCookie(resp, "fb_admin")
+	csrf := findCookie(resp, "fl_csrf")
+	admin := findCookie(resp, "fl_admin")
 	_ = resp.Body.Close()
 	if csrf == nil || admin == nil {
 		t.Fatal("login did not set the expected cookies")
@@ -73,7 +73,7 @@ func TestAdminCSRFHeaderRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Cookie", "fb_admin="+admin.Value+"; fb_csrf="+csrf.Value)
+	req.Header.Set("Cookie", "fl_admin="+admin.Value+"; fl_csrf="+csrf.Value)
 	r, err := noRedirectClient().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -90,8 +90,8 @@ func TestAdminCSRFHeaderRequired(t *testing.T) {
 func TestAdminCSRFHeaderAccepted(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := postLogin(t, ts.URL+"/admin/login", "secret")
-	csrf := findCookie(resp, "fb_csrf")
-	admin := findCookie(resp, "fb_admin")
+	csrf := findCookie(resp, "fl_csrf")
+	admin := findCookie(resp, "fl_admin")
 	_ = resp.Body.Close()
 	if csrf == nil || admin == nil {
 		t.Fatal("login did not set the expected cookies")
@@ -102,7 +102,7 @@ func TestAdminCSRFHeaderAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Cookie", "fb_admin="+admin.Value+"; fb_csrf="+csrf.Value)
+	req.Header.Set("Cookie", "fl_admin="+admin.Value+"; fl_csrf="+csrf.Value)
 	req.Header.Set("X-CSRF-Token", csrf.Value)
 	r, err := noRedirectClient().Do(req)
 	if err != nil {
@@ -116,15 +116,15 @@ func TestAdminCSRFHeaderAccepted(t *testing.T) {
 }
 
 // TestAdminCSRFLoginNotBlocked: /admin/login stays origin-checked only —
-// with the fb_csrf cookie present but no header, login still authenticates
+// with the fl_csrf cookie present but no header, login still authenticates
 // (the very first attempt cannot hold a token it never received).
 func TestAdminCSRFLoginNotBlocked(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := postLogin(t, ts.URL+"/admin/login", "wrong")
-	csrf := findCookie(resp, "fb_csrf")
+	csrf := findCookie(resp, "fl_csrf")
 	_ = resp.Body.Close()
 
-	// A wrong-token login carrying an fb_csrf cookie must reach the token
+	// A wrong-token login carrying an fl_csrf cookie must reach the token
 	// check (401 invalid token), not the CSRF gate (403).
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/login", strings.NewReader("token=wrong"))
 	if err != nil {
@@ -132,7 +132,7 @@ func TestAdminCSRFLoginNotBlocked(t *testing.T) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if csrf != nil {
-		req.Header.Set("Cookie", "fb_csrf="+csrf.Value)
+		req.Header.Set("Cookie", "fl_csrf="+csrf.Value)
 	}
 	r, err := noRedirectClient().Do(req)
 	if err != nil {
@@ -151,7 +151,7 @@ func TestAdminCSRFLoginNotBlocked(t *testing.T) {
 	}
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if csrf != nil {
-		req2.Header.Set("Cookie", "fb_csrf="+csrf.Value)
+		req2.Header.Set("Cookie", "fl_csrf="+csrf.Value)
 	}
 	r2, err := noRedirectClient().Do(req2)
 	if err != nil {
@@ -163,17 +163,17 @@ func TestAdminCSRFLoginNotBlocked(t *testing.T) {
 	}
 }
 
-// TestAdminCSRFNoCookieFallback: a state-changing POST without the fb_csrf
+// TestAdminCSRFNoCookieFallback: a state-changing POST without the fl_csrf
 // cookie keeps working through the origin/Sec-Fetch-Site checks (no token
 // can be required before it has ever been issued) and the response issues
 // the cookie for the next request.
 func TestAdminCSRFNoCookieFallback(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := postLogin(t, ts.URL+"/admin/login", "secret")
-	admin := findCookie(resp, "fb_admin")
+	admin := findCookie(resp, "fl_admin")
 	_ = resp.Body.Close()
 	if admin == nil {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 
@@ -181,7 +181,7 @@ func TestAdminCSRFNoCookieFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Cookie", "fb_admin="+admin.Value)
+	req.Header.Set("Cookie", "fl_admin="+admin.Value)
 	r, err := noRedirectClient().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -191,14 +191,14 @@ func TestAdminCSRFNoCookieFallback(t *testing.T) {
 	if r.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ok":true`) {
 		t.Errorf("cookie-less CSRF POST = %d, want 200 fallback: %s", r.StatusCode, body)
 	}
-	if findCookie(r, "fb_csrf") == nil {
-		t.Error("fallback response did not issue fb_csrf for the next request")
+	if findCookie(r, "fl_csrf") == nil {
+		t.Error("fallback response did not issue fl_csrf for the next request")
 	}
 }
 
 // TestAdminCSRFCookieOnPageIssued pins the "when absent on an admin page
 // response" half of the contract: the dashboard page response carries
-// fb_csrf even when the request had none.
+// fl_csrf even when the request had none.
 func TestAdminCSRFCookieOnPageIssued(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	resp := get(t, ts.URL+"/admin", "")
@@ -206,8 +206,8 @@ func TestAdminCSRFCookieOnPageIssued(t *testing.T) {
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("unauthenticated /admin status = %d, want 302", resp.StatusCode)
 	}
-	if findCookie(resp, "fb_csrf") == nil {
-		t.Error("page response did not issue fb_csrf while absent")
+	if findCookie(resp, "fl_csrf") == nil {
+		t.Error("page response did not issue fl_csrf while absent")
 	}
 }
 
@@ -322,8 +322,8 @@ func TestAdminLoginTrimsAndBoundsToken(t *testing.T) {
 	if r.StatusCode != http.StatusFound {
 		t.Errorf("whitespace-padded valid token login = %d, want 302: %s", r.StatusCode, body)
 	}
-	if findCookie(r, "fb_admin") == nil {
-		t.Error("trimmed login did not set fb_admin")
+	if findCookie(r, "fl_admin") == nil {
+		t.Error("trimmed login did not set fl_admin")
 	}
 
 	// Over-long: 400 chars, rejected without counting toward lockout
@@ -356,16 +356,16 @@ func TestAdminCookieAlwaysSecureBehindSpoofedHeader(t *testing.T) {
 	}
 	var admin *http.Cookie
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			admin = c
 			break
 		}
 	}
 	if admin == nil {
-		t.Fatal("login did not set fb_admin")
+		t.Fatal("login did not set fl_admin")
 		return
 	}
 	if !admin.Secure {
-		t.Error("fb_admin Secure = false; Secure must be unconditional (#318)")
+		t.Error("fl_admin Secure = false; Secure must be unconditional (#318)")
 	}
 }

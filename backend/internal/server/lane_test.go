@@ -432,3 +432,120 @@ func TestModelsSurfaceListsBuiltinLaneRows(t *testing.T) {
 	}
 	t.Fatalf("/v1/models does not advertise the builtin lane model %q: %s", wantID, data)
 }
+
+// lanesCatalogEnvelope is the GET /admin/api/lanes wire shape, typed for the
+// assertions below.
+type lanesCatalogEnvelope struct {
+	Lanes []struct {
+		ID         string `json:"id"`
+		BaseURL    string `json:"base_url"`
+		DirectOnly bool   `json:"direct_only"`
+		Models     []struct {
+			ID                string   `json:"id"`
+			UpstreamID        string   `json:"upstream_id"`
+			Alias             string   `json:"alias"`
+			ContextTokens     int      `json:"context_tokens"`
+			MaxOutputTokens   int      `json:"max_output_tokens"`
+			ReasoningEfforts  []string `json:"reasoning_efforts"`
+			WireShapes        []string `json:"wire_shapes"`
+			SupportsTools     bool     `json:"supports_tools"`
+			SupportsStreaming bool     `json:"supports_streaming"`
+		} `json:"models"`
+	} `json:"lanes"`
+}
+
+// newLaneCatalogServer wires the real stack with a custom lane registry and
+// the same "secret" admin token dashboardServer uses, so authedCookie works.
+func newLaneCatalogServer(t *testing.T, reg *lanes.Registry, mut func(*config.Config)) *httptest.Server {
+	t.Helper()
+	m := func(c *config.Config) {
+		c.AdminToken = "secret"
+		if mut != nil {
+			mut(c)
+		}
+	}
+	srv, _ := server.NewTestServerStack(t, nil, nil, m, nil, nil, server.WithLanes(reg))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// TestAdminLanesCatalogSurface pins GET /admin/api/lanes: the admin catalog
+// mirrors the /v1/models surface (canonical id, alias, spec lock, wire
+// shapes) so the dashboard's lane views render from one honest source. An
+// empty registry answers {"lanes":[]}, never null and never a fabricated row.
+func TestAdminLanesCatalogSurface(t *testing.T) {
+	mockLane := testmock.New()
+	defer mockLane.Close()
+	ts := newLaneCatalogServer(t, newLaneRegistry(t, mockLane), nil)
+	cookie := authedCookie(t, ts)
+
+	resp, data := doJSON(t, http.MethodGet, ts.URL+"/admin/api/lanes", nil, map[string]string{"Cookie": cookie})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
+	}
+	var cat lanesCatalogEnvelope
+	if err := json.Unmarshal(data, &cat); err != nil {
+		t.Fatalf("unmarshal /admin/api/lanes: %v", err)
+	}
+	if len(cat.Lanes) != 1 {
+		t.Fatalf("lanes = %d, want 1: %s", len(cat.Lanes), data)
+	}
+	lane := cat.Lanes[0]
+	if lane.ID != "mocklane" || lane.BaseURL != mockLane.URL() || !lane.DirectOnly {
+		t.Errorf("lane row = %+v, want mocklane at %s direct-only", lane, mockLane.URL())
+	}
+	if len(lane.Models) != 1 {
+		t.Fatalf("models = %d, want 1: %s", len(lane.Models), data)
+	}
+	m := lane.Models[0]
+	if m.ID != laneModelID || m.UpstreamID != laneModelUpstream || m.Alias != laneModelAlias {
+		t.Errorf("model identity = %q / %q / %q, want %q / %q / %q", m.ID, m.UpstreamID, m.Alias, laneModelID, laneModelUpstream, laneModelAlias)
+	}
+	if m.ContextTokens != 128000 || m.MaxOutputTokens != 4096 || !m.SupportsTools || !m.SupportsStreaming {
+		t.Errorf("model spec lock = %+v, want the registered 128k/4096 with tools+streaming", m)
+	}
+	if len(m.WireShapes) != 1 || m.WireShapes[0] != "chat" {
+		t.Errorf("wire_shapes = %v, want [chat]", m.WireShapes)
+	}
+
+	// Empty registry: the honest empty state, encoded as [] not null.
+	empty := newLaneCatalogServer(t, lanes.New(), nil)
+	resp, data = doJSON(t, http.MethodGet, empty.URL+"/admin/api/lanes", nil, map[string]string{"Cookie": authedCookie(t, empty)})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("empty status = %d, want 200: %s", resp.StatusCode, data)
+	}
+	if !strings.Contains(string(data), `"lanes":[]`) {
+		t.Errorf("empty catalog = %s, want {\"lanes\":[]}", data)
+	}
+}
+
+// TestAdminLanesCatalogAppliesModelsAllow pins the allowlist rule the admin
+// catalog shares with /v1/models: an alias-only grant still lists the model
+// (the canonical row carries its alias), and a fully gated lane stays
+// visible with an empty model list — a gated model id never leaks into the
+// dashboard catalog.
+func TestAdminLanesCatalogAppliesModelsAllow(t *testing.T) {
+	build := func(t *testing.T, allow ...string) *httptest.Server {
+		t.Helper()
+		mockLane := testmock.New()
+		t.Cleanup(mockLane.Close)
+		return newLaneCatalogServer(t, newLaneRegistry(t, mockLane), func(c *config.Config) {
+			c.ModelsAllow = allow
+		})
+	}
+
+	// Alias-only grant: the canonical row is listed with its alias attached.
+	ts := build(t, laneModelAlias)
+	_, data := doJSON(t, http.MethodGet, ts.URL+"/admin/api/lanes", nil, map[string]string{"Cookie": authedCookie(t, ts)})
+	if !strings.Contains(string(data), laneModelID) || !strings.Contains(string(data), laneModelAlias) {
+		t.Errorf("alias-only grant must list the canonical row carrying its alias: %s", data)
+	}
+
+	// Fully gated lane: still listed, with zero model rows.
+	ts = build(t, "some-other-id")
+	_, data = doJSON(t, http.MethodGet, ts.URL+"/admin/api/lanes", nil, map[string]string{"Cookie": authedCookie(t, ts)})
+	if !strings.Contains(string(data), `"id":"mocklane"`) || strings.Contains(string(data), laneModelID) {
+		t.Errorf("gated lane = %s, want the lane listed with no model rows", data)
+	}
+}

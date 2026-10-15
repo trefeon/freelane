@@ -23,8 +23,7 @@
   // initialFilter through a {#key} remount.
   let liveInitial = $state("");
   let liveKey = $state(0);
-  function onOpenTrace(reqId, token) {
-    void token;
+  function onOpenTrace(reqId) {
     traceFocus = reqId ?? "";
     tab = "traces";
   }
@@ -33,16 +32,6 @@
     liveInitial = text ?? "";
     liveKey += 1;
     tab = "live";
-  }
-
-  function onOpenToken(idx) {
-    try {
-      sessionStorage.setItem("fp-tokens-expand", String(idx));
-    } catch {
-      // Storage unavailable (private mode) — the Tokens page just won't
-      // auto-expand; navigation still works.
-    }
-    location.hash = "tokens";
   }
 
   // R1 shareable URL: the activity tab rides the hash query
@@ -89,7 +78,7 @@
 <PageShell
   crumb="freelane / Admin / logs.conf"
   title={$tr("Logs")}
-  description={$tr("Live traffic, metrics, team usage, and traces.")}
+  description={$tr("Live traffic, usage metrics, client keys, and traces.")}
 >
   {#snippet actions()}
     <div class="flex flex-wrap items-center gap-2">
@@ -97,7 +86,7 @@
         bind:value={tab}
         options={[
           { id: "live", label: $tr("Requests") },
-          { id: "metrics", label: $tr("Metrics") },
+          { id: "metrics", label: $tr("Usage") },
           { id: "team", label: $tr("Client Keys") },
           { id: "traces", label: $tr("Traces") },
         ]}
@@ -115,18 +104,13 @@
   {/snippet}
   {#if tab === "live"}
     {#key liveKey}
-      <LiveConsole
-        {cursor}
-        initialFilter={liveInitial}
-        {onOpenTrace}
-        {onOpenToken}
-      />
+      <LiveConsole {cursor} initialFilter={liveInitial} {onOpenTrace} />
     {/key}
   {:else if tab === "metrics"}
-    <MetricsPanel {cursor} {onOpenToken} {onOpenLogs} />
+    <MetricsPanel {cursor} {onOpenLogs} />
   {:else if tab === "team"}
     <TeamUsagePanel {cursor} />
   {:else}
-    <TracesPanel {cursor} focusReqId={traceFocus} {onOpenToken} {onOpenLogs} />
+    <TracesPanel {cursor} focusReqId={traceFocus} {onOpenLogs} />
   {/if}
 </PageShell>

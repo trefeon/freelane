@@ -1,0 +1,55 @@
+{
+  "lanes": [
+    {
+      "id": "mocklane",
+      "base_url": "https://lane.example.com/v1",
+      "direct_only": true,
+      "models": [
+        {
+          "id": "mocklane/vendor/model:free",
+          "upstream_id": "vendor/model:free",
+          "alias": "mock-fast",
+          "context_tokens": 128000,
+          "max_output_tokens": 4096,
+          "reasoning_efforts": ["low", "medium", "high"],
+          "wire_shapes": ["chat", "responses"],
+          "supports_tools": true,
+          "supports_streaming": true,
+          "supports_reasoning": true,
+          "supports_vision": false
+        },
+        {
+          "id": "mocklane/vendor/second:free",
+          "upstream_id": "vendor/second:free",
+          "context_tokens": 32000,
+          "max_output_tokens": 2048,
+          "reasoning_efforts": [],
+          "wire_shapes": ["chat"],
+          "supports_tools": false,
+          "supports_streaming": true,
+          "supports_reasoning": false,
+          "supports_vision": false
+        }
+      ]
+    },
+    {
+      "id": "secondlane",
+      "base_url": "https://second.example.net/openai",
+      "direct_only": false,
+      "models": [
+        {
+          "id": "secondlane/some/model:free",
+          "upstream_id": "some/model:free",
+          "context_tokens": 64000,
+          "max_output_tokens": 8192,
+          "reasoning_efforts": ["minimal", "high"],
+          "wire_shapes": ["chat", "messages"],
+          "supports_tools": true,
+          "supports_streaming": true,
+          "supports_reasoning": true,
+          "supports_vision": true
+        }
+      ]
+    }
+  ]
+}

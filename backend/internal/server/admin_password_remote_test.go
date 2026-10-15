@@ -49,7 +49,7 @@ func TestAdminChangePasswordRemoteLiftsFactoryGate(t *testing.T) {
 		return ""
 	}
 
-	// 1. dashboardAuth issues the fb_csrf cookie on the first page hit.
+	// 1. dashboardAuth issues the fl_csrf cookie on the first page hit.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, remote(http.MethodGet, "/admin/", "", "", "", ""))
 	csrf := cookiesOf(rec, admin.CSRFCookieName)

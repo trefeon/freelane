@@ -48,14 +48,14 @@
 
   // HTTP_READ_TIMEOUT has a dedicated read-only display in the Gateway card
   // (env-only, no editor), so listing it here would duplicate that row.
-  // Every other hidden key — the pool session/cache knobs included — belongs
-  // here.
+  // Every other hidden key belongs here.
   const OWNED_ELSEWHERE = new Set(["HTTP_READ_TIMEOUT"]);
 
+  // Display titles per catalog group id (the `pool` group id survives in the
+  // catalog and holds the client-facing keys; the lane-era title says so).
   const GROUP_TITLES = {
     general: "General",
-    pool: "Pool",
-    quota: "Quota",
+    pool: "Client Access",
     upstream: "Upstream",
     security: "Security",
   };

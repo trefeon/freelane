@@ -6,6 +6,10 @@
  * change is a single edit here. Paths are full literals (never composed),
  * so the server-side route-parity check can scan this file and verify each
  * endpoint is registered by the gateway.
+ *
+ * Lane era (S4): the pooled-era endpoint families (tokens, pool next-account,
+ * maturity, quota, ads, setup, notices, metrics) died with their backend in
+ * the Freebuff removal; only the surviving keyless-lane surface is mapped.
  */
 
 /** URL prefix of the dashboard SPA and its admin API. */
@@ -13,66 +17,37 @@ export const adminRoot = "/admin";
 
 /** JSON admin API endpoints (GET). */
 export const adminApi = {
-  overview: "/admin/api/overview",
-  tokens: "/admin/api/tokens",
-  models: "/admin/api/models",
+  lanes: "/admin/api/lanes",
+  traces: "/admin/api/traces",
   config: "/admin/api/config",
   configMeta: "/admin/api/config/meta",
   configDefaults: "/admin/api/config/defaults",
-  nextAccount: "/admin/api/pool/next-account",
   settings: "/admin/api/settings",
   settingsSave: "/admin/api/settings",
   settingsDelete: (key) => `/admin/api/settings/${key}`,
   pageState: (idx) => `/admin/api/pages/${idx}`,
   logs: "/admin/api/logs",
-  quotaHistory: "/admin/api/quota/history",
-  maturityHistory: "/admin/api/maturity/history",
   logsHistory: "/admin/api/logs/history",
-  metrics: "/admin/api/metrics",
   usage: "/admin/api/usage",
-  traces: "/admin/api/traces",
-  adsSummary: "/admin/api/ads/summary",
-  adsLegs: "/admin/api/ads/legs",
-  setup: "/admin/api/setup",
   version: "/admin/api/version",
   authStatus: "/admin/api/auth/status",
   changePassword: "/admin/api/change-password",
-  notices: "/admin/api/notices",
   events: "/admin/api/events",
-  probeStatus: "/admin/api/probe-status",
-  loginStatus: "/admin/login/status",
 };
 
 /**
  * Admin mutation endpoints (POST). GET /admin/login is the SPA's own route
- * (Login.svelte), not a JSON endpoint; /admin/login/status is a GET poll and
- * lives in adminApi above.
+ * (Login.svelte), not a JSON endpoint.
  */
 export const adminActions = {
   login: "/admin/login",
   logout: "/admin/logout",
-  loginStart: "/admin/login/start",
   configSave: "/admin/config",
-  tokenAdd: "/admin/tokens/add",
-  tokenRemove: "/admin/tokens/remove",
-  tokenSwap: "/admin/tokens/swap",
-  testAll: "/admin/tokens/test-all",
-  streakTouch: "/admin/tokens/streak-touch",
   restart: "/admin/restart",
 };
 
 /**
- * Per-token action endpoints: /admin/tokens/{idx}/{action}.
- * Actions: unlock, unlock-lock, lock, finish, test, session,
- * refund-refresh.
+ * Playground probe endpoint (POST): one prompt through the real chat
+ * pipeline with streaming forced. Gated server-side by DEVTOOLS_ENABLED.
  */
-export const tokenActions = {
-  unlock: (idx) => `/admin/tokens/${idx}/unlock`,
-  unlockLock: (idx) => `/admin/tokens/${idx}/unlock-lock`,
-  lock: (idx) => `/admin/tokens/${idx}/lock`,
-  finish: (idx) => `/admin/tokens/${idx}/finish`,
-  dropSession: (idx) => `/admin/tokens/${idx}/drop-session`,
-  refundRefresh: (idx) => `/admin/tokens/${idx}/refund-refresh`,
-  test: (idx) => `/admin/tokens/${idx}/test`,
-  session: (idx) => `/admin/tokens/${idx}/session`,
-};
+export const playgroundChat = "/admin/playground/chat";

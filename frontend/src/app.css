@@ -14,37 +14,44 @@
   --color-primary: var(--fp-accent);
 }
 
-/* ── Design Tokens (see DESIGN.md — Terminal Cyber Ops theme) ────── */
+/* ── Design Tokens (see DESIGN.md — Monochrome Ops theme) ──────────
+   Grayscale system, Vercel-like: near-black surfaces + white text on dark;
+   white surfaces + near-black text on light. No chromatic accent — the
+   accent role is filled by the foreground color itself (white on dark,
+   near-black on light). Only strictly semantic states keep a desaturated
+   hue: success/warning/error/info. */
 :root {
   color-scheme: dark;
-  /* Surfaces — obsidian stack, hairline enclosures, no shadows */
-  --fp-bg: #0b0e14;
-  --fp-surface: #131822;
-  --fp-surface-2: #161b26;
-  --fp-inset: #08090c;
-  --fp-input-bg: #08090c;
+  /* Surfaces — flat grayscale stack, hairline enclosures, no shadows */
+  --fp-bg: #000000;
+  --fp-surface: #0a0a0a;
+  --fp-surface-2: #111111;
+  --fp-inset: #050505;
+  --fp-input-bg: #0a0a0a;
 
-  /* Borders */
-  --fp-border: #1f2633;
-  --fp-border-bright: #232b3b;
+  /* Borders — 1px gray hairlines */
+  --fp-border: #262626;
+  --fp-border-bright: #404040;
 
-  /* Text */
-  --fp-text: #f4f6fb;
-  --fp-muted: #94a3b8;
-  --fp-dim: #64748b;
-  /* Accent — terminal signal green */
-  --fp-accent: #28c244;
-  --fp-accent-hover: #00ff66;
-  --fp-accent-dim: rgba(40, 194, 68, 0.12);
+  /* Text — high-contrast foreground ladder */
+  --fp-text: #ededed;
+  --fp-muted: #a1a1a1;
+  --fp-dim: #737373;
+  /* Accent — the foreground itself (monochrome: white on dark) */
+  --fp-accent: #ffffff;
+  --fp-accent-hover: #d4d4d4;
+  --fp-accent-dim: rgba(255, 255, 255, 0.1);
+  /* Text color ON the accent fill (primary buttons): the surface color */
+  --fp-accent-fg: #000000;
 
-  /* Semantic states — terminal bracket telemetry */
-  --fp-success: #22c55e;
-  --fp-warning: #f59e0b;
-  --fp-error: #ef4444;
-  --fp-info: #38bdf8;
-  --fp-error-deep: #7f1d1d;
+  /* Semantic states — desaturated hues, only where meaning needs color */
+  --fp-success: #6fbf8b;
+  --fp-warning: #d8a657;
+  --fp-error: #f87171;
+  --fp-info: #a3b8cc;
+  --fp-error-deep: #450a0a;
 
-  /* Radii — compact terminal geometry */
+  /* Radii — compact geometry */
   --fp-radius-sm: 3px;
   --fp-radius: 4px;
 
@@ -64,8 +71,37 @@
   /* Focus ring — the only shadow allowed */
   --fp-ring: 0 0 0 2px var(--fp-bg), 0 0 0 4px var(--fp-accent);
 
-  /* Soft card shadow */
+  /* Soft card shadow (declared, unused) */
   --shadow-soft: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
+}
+
+/* Light scheme: same monochrome system inverted (white surfaces, near-black
+   foreground). Only the palette moves — geometry, type and every component
+   class stay untouched. Semantic hues darken to keep AA contrast on white. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --fp-bg: #ffffff;
+    --fp-surface: #fafafa;
+    --fp-surface-2: #f2f2f2;
+    --fp-inset: #f7f7f7;
+    --fp-input-bg: #ffffff;
+    --fp-border: #e5e5e5;
+    --fp-border-bright: #d4d4d4;
+    --fp-text: #171717;
+    --fp-muted: #525252;
+    --fp-dim: #737373;
+    --fp-accent: #171717;
+    --fp-accent-hover: #000000;
+    --fp-accent-dim: rgba(23, 23, 23, 0.06);
+    --fp-accent-fg: #ffffff;
+    --fp-success: #1a7f37;
+    --fp-warning: #9a6700;
+    --fp-error: #cf222e;
+    --fp-info: #475569;
+    --fp-error-deep: #450a0a;
+    --fp-ring: 0 0 0 2px var(--fp-bg), 0 0 0 4px var(--fp-accent);
+  }
 }
 
 /* ── Base ─────────────────────────────────────────────────────── */
@@ -245,7 +281,7 @@ pre,
 
 .fp-btn-primary {
   background: var(--fp-accent);
-  color: #0b0e14;
+  color: var(--fp-accent-fg);
   border-color: var(--fp-accent);
   font-weight: 600;
 }
@@ -466,8 +502,8 @@ select.fp-input:disabled {
 
 select.fp-input option,
 .fp-select option {
-  background-color: #141a25;
-  color: #e9edf3;
+  background-color: var(--fp-surface);
+  color: var(--fp-text);
 }
 
 /* Invalid controls — Field.svelte sets aria-invalid in error state */

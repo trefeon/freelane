@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/lanes"
 )
 
@@ -126,6 +127,57 @@ func allowedByList(model string, allow []string) bool {
 		}
 	}
 	return false
+}
+
+// laneCatalogForDashboard renders the served lane table in admin form for
+// GET /admin/api/lanes (dashboard.WithLaneCatalog). One row per registered
+// lane, in registry order; a model is listed when MODELS_ALLOW admits its
+// canonical id or its alias — the exact rule laneEntries applies to the
+// /v1/models surface, so the dashboard catalog and the wire catalog cannot
+// disagree. A lane whose every model is gated stays listed with an empty
+// model slice: the lane exists and serves nothing, which is a fact the
+// operator must see rather than an error.
+func (s *Server) laneCatalogForDashboard() dashboard.LaneCatalog {
+	allow := s.cfg.Load().ModelsAllow
+	regs := s.lanes.All()
+	out := dashboard.LaneCatalog{Lanes: make([]dashboard.LaneView, 0, len(regs))}
+	for _, l := range regs {
+		row := dashboard.LaneView{
+			BaseURL:    l.BaseURL,
+			DirectOnly: l.DirectOnly,
+			ID:         l.ID,
+			Models:     make([]dashboard.LaneModelView, 0, len(l.Models)),
+		}
+		for _, m := range l.Models {
+			canonical := lanes.Canonical(l.ID, m.ID)
+			if !allowedByList(canonical, allow) && !(m.Alias != "" && allowedByList(m.Alias, allow)) {
+				continue
+			}
+			shapes := make([]string, 0, len(m.Shapes))
+			for _, sh := range m.Shapes {
+				shapes = append(shapes, string(sh))
+			}
+			efforts := m.Efforts
+			if efforts == nil {
+				efforts = []string{}
+			}
+			row.Models = append(row.Models, dashboard.LaneModelView{
+				Alias:             m.Alias,
+				ContextTokens:     m.ContextTokens,
+				ID:                canonical,
+				MaxOutputTokens:   m.MaxOutputTokens,
+				ReasoningEfforts:  efforts,
+				SupportsReasoning: m.Reasoning,
+				SupportsStreaming: m.Streaming,
+				SupportsTools:     m.Tools,
+				SupportsVision:    m.Vision,
+				UpstreamID:        m.ID,
+				WireShapes:        shapes,
+			})
+		}
+		out.Lanes = append(out.Lanes, row)
+	}
+	return out
 }
 
 // handleModels serves the OpenAI model-list shape over the keyless lane

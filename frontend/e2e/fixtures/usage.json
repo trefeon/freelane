@@ -1,0 +1,44 @@
+{
+  "range": "24h",
+  "totals": {
+    "requests": 3,
+    "input": 1240,
+    "cached": 320,
+    "output": 480
+  },
+  "entries": [
+    {
+      "ts_ms": 1786789000000,
+      "req_id": "req-0001",
+      "model": "vendor/model:free",
+      "input": 800,
+      "output": 300,
+      "cached": 320,
+      "reasoning": 0,
+      "total": 1100,
+      "ok": true
+    },
+    {
+      "ts_ms": 1786788000000,
+      "req_id": "req-0002",
+      "model": "vendor/second:free",
+      "input": 320,
+      "output": 140,
+      "cached": 0,
+      "reasoning": 40,
+      "total": 460,
+      "ok": true
+    },
+    {
+      "ts_ms": 1786787000000,
+      "req_id": "req-0003",
+      "model": "some/model:free",
+      "input": 120,
+      "output": 40,
+      "cached": 0,
+      "reasoning": 0,
+      "total": 160,
+      "ok": false
+    }
+  ]
+}

@@ -294,7 +294,7 @@
   <div class="flex items-center gap-2 h-14 px-4">
     <button
       bind:this={hamburgerEl}
-      class="p-2.5 min-w-11 min-h-11 rounded text-[var(--fp-muted)] hover:text-white hover:bg-[var(--fp-surface)] transition-colors flex items-center justify-center shrink-0"
+      class="p-2.5 min-w-11 min-h-11 rounded text-[var(--fp-muted)] hover:text-[var(--fp-text)] hover:bg-[var(--fp-surface)] transition-colors flex items-center justify-center shrink-0"
       onclick={mobileOpen ? closeDrawer : openDrawer}
       aria-label={mobileOpen ? "Close menu" : "Open menu"}
       aria-expanded={mobileOpen}

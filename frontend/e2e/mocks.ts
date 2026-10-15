@@ -7,21 +7,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 export type Fixtures = {
-  overview: unknown;
-  tokens: unknown;
-  models: unknown;
+  lanes: unknown;
+  usage: unknown;
   config: unknown;
   configMeta: unknown;
   logs: {
     entries: Array<{ level: string; message: string; fields?: string }>;
   } & Record<string, unknown>;
-  metrics: unknown;
-  setup: unknown;
   traces: unknown;
   version: unknown;
-  upstreamDrift: unknown;
   authStatus: unknown;
-  notices: unknown;
 };
 
 /**
@@ -31,63 +26,24 @@ export type Fixtures = {
 export function loadFixtures(fixtureDir?: string): Fixtures {
   const dir = fixtureDir ?? join(__dirname, "fixtures");
   return {
-    overview: JSON.parse(readFileSync(join(dir, "overview.json"), "utf-8")),
-    tokens: JSON.parse(readFileSync(join(dir, "tokens.json"), "utf-8")),
-    models: JSON.parse(readFileSync(join(dir, "models.json"), "utf-8")),
+    lanes: JSON.parse(readFileSync(join(dir, "lanes.json"), "utf-8")),
+    usage: JSON.parse(readFileSync(join(dir, "usage.json"), "utf-8")),
     config: JSON.parse(readFileSync(join(dir, "config.json"), "utf-8")),
     configMeta: JSON.parse(
       readFileSync(join(dir, "config-meta.json"), "utf-8"),
     ),
     logs: JSON.parse(readFileSync(join(dir, "logs.json"), "utf-8")),
-    metrics: JSON.parse(readFileSync(join(dir, "metrics.json"), "utf-8")),
-    setup: JSON.parse(readFileSync(join(dir, "setup.json"), "utf-8")),
     traces: JSON.parse(readFileSync(join(dir, "traces.json"), "utf-8")),
     version: JSON.parse(readFileSync(join(dir, "version.json"), "utf-8")),
-    upstreamDrift: JSON.parse(
-      readFileSync(join(dir, "upstream-drift.json"), "utf-8"),
-    ),
     authStatus: JSON.parse(
       readFileSync(join(dir, "auth-status.json"), "utf-8"),
     ),
-    notices: JSON.parse(readFileSync(join(dir, "notices.json"), "utf-8")),
   };
-}
-
-// Real-world delta overlay (purge: fixtures/ + fixtures-realworld/ twins
-// unified). Base is always the hermetic fixtures/ pack; files present in
-// e2e/fixtures-delta/ override it with production-shaped rows (traffic
-// entries, peak window, live freebucks). New specs use this instead of a
-// second full pack; per-test JSON.parse(JSON.stringify()) copies still
-// apply where the test mutates the payload.
-export function loadRealworldFixtures(): Fixtures {
-  const base = loadFixtures();
-  const dir = join(__dirname, "fixtures-delta");
-  const delta: Partial<Record<keyof Fixtures, unknown>> = {};
-  // Per-file load, NOT one try around the whole set: a single missing or
-  // malformed file used to throw ENOENT and silently discard EVERY delta,
-  // so all seven specs below ran against the hermetic base pack and failed
-  // on production-shaped rows that were never actually served. A missing
-  // file now keeps just that one base fixture.
-  const loadDelta = (key: keyof Fixtures, file: string) => {
-    try {
-      delta[key] = JSON.parse(readFileSync(join(dir, file), "utf-8"));
-    } catch {
-      // Keep the hermetic base value for this key only.
-    }
-  };
-  loadDelta("overview", "overview.json");
-  loadDelta("tokens", "tokens.json");
-  loadDelta("config", "config.json");
-  loadDelta("configMeta", "config-meta.json");
-  loadDelta("logs", "logs.json");
-  loadDelta("metrics", "metrics.json");
-  loadDelta("notices", "notices.json");
-  return { ...base, ...delta };
 }
 
 // The SPA shell served for /admin/* routes (same file serve-static.mjs
 // serves); the login-page mock below fulfills with it so it can also issue
-// the fb_csrf double-submit cookie like the real gateway does.
+// the fl_csrf double-submit cookie like the real gateway does.
 const indexPath = join(
   __dirname,
   "../../backend/internal/dashboard/dist/index.html",
@@ -97,7 +53,7 @@ export type MockOptions = {
   /**
    * Model the full login page the way the real gateway does (the dashboard
    * journey tests need it): GET /admin/login is fulfilled with the built SPA shell
-   * plus the non-HttpOnly fb_csrf double-submit cookie. When unset (the
+   * plus the non-HttpOnly fl_csrf double-submit cookie. When unset (the
    * dashboard contract), GET /admin/login is passed through so the
    * static dev server serves the SPA without a CSRF cookie.
    */
@@ -105,13 +61,22 @@ export type MockOptions = {
 };
 
 export type MockOverrides = Partial<
-  Record<keyof Fixtures | "configWithApiKeys" | "nextAccount", unknown>
+  Record<keyof Fixtures | "configWithApiKeys", unknown>
 >;
 
 /**
- * Shared hermetic route mock layer (issue #294): every /admin/* endpoint the
- * SPA talks to is fulfilled from the fixture pack. The dashboard-*.spec.ts
- * slices previously copy-pasted this harness; they now import it.
+ * Shared hermetic route mock layer: every /admin/* endpoint the lane-era SPA
+ * talks to is fulfilled from the fixture pack:
+ *   lanes (GET /admin/api/lanes), usage (GET /admin/api/usage, bare and
+ *   ?group_by=key), traces, config, config/meta, logs (with ?level=/?msg=
+ *   filtering), version, auth/status, login, logout-less change-password,
+ *   and the POST /admin/config break-glass backstop.
+ *
+ * The pooled-era families (overview, tokens, pool next-account, maturity,
+ * quota, ads, setup, notices, metrics, upstream-drift) died with their
+ * backend in the Freebuff removal; their routes are gone from this layer so
+ * a spec that still needs one fails loudly instead of reading a stale
+ * fixture.
  *
  * `overrides` lets a test substitute one fixture (or inject API_KEYS via the
  * `configWithApiKeys` key). `opts.loginPage` switches the GET /admin/login
@@ -123,72 +88,35 @@ export async function mockDashboard(
   overrides: MockOverrides = {},
   opts: MockOptions = {},
 ) {
-  // Helpers to pick overridden or base fixture
+  // Helper to pick overridden or base fixture
   const pick = (key: keyof Fixtures) =>
     overrides[key] ?? (fixtures as Record<string, unknown>)[key];
 
-  // Overview (also matches ?view=live hot polls: the mock answers the full
-  // shape and the SPA merges it like an old server would).
-  await page.route("**/admin/api/overview*", async (route) => {
+  // Lane catalog (GET /admin/api/lanes): the served lane table the Overview
+  // and Models pages render from.
+  await page.route("**/admin/api/lanes*", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(pick("overview")),
+      body: JSON.stringify(pick("lanes")),
     });
   });
 
-  // Tokens (also matches ?view=live hot polls, same full-shape answer).
-  await page.route("**/admin/api/tokens*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(pick("tokens")),
-    });
-  });
-
-  // Pool next-account hint (contract sweep): the Strategy card fetches
-  // GET /admin/api/pool/next-account?model= for the head-of-walk lane.
-  // Specs serve the answer via the `nextAccount` override; absent means
-  // ok:false (no lane named) so the card renders the rule text.
-  await page.route("**/admin/api/pool/next-account*", async (route) => {
+  // Usage (GET /admin/api/usage): range totals + entries. `?group_by=key`
+  // answers the per-client-key shape; the base fixture carries no keys, so
+  // the default answer is the honest empty list (specs that need rows
+  // override this route after mockDashboard).
+  await page.route("**/admin/api/usage*", async (route) => {
     const url = new URL(route.request().url());
-    const hint = (overrides as Record<string, unknown>)["nextAccount"];
+    const usage = pick("usage") as Record<string, unknown>;
     const body =
-      hint && typeof hint === "object"
-        ? { ok: true, ...hint, model: url.searchParams.get("model") ?? "" }
-        : { ok: false, model: url.searchParams.get("model") ?? "" };
+      url.searchParams.get("group_by") === "key"
+        ? { ...usage, keys: [] }
+        : usage;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(body),
-    });
-  });
-
-  // Config defaults (contract sweep): gateway-owned queue numbers.
-  await page.route("**/admin/api/config/defaults", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        defaults: {},
-        queue: {
-          queue_wait_secs: 30,
-          queue_depth: 16,
-          slots_per_account: 3,
-          max_spill_accounts: 0,
-          balance_min_secs: 5,
-          balance_max_secs: 300,
-        },
-      }),
-    });
-  });
-
-  // Models
-  await page.route("**/admin/api/models", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(pick("models")),
     });
   });
 
@@ -201,37 +129,7 @@ export async function mockDashboard(
     });
   });
 
-  // Maturity history (ADR-0016 run records): the Maturity page fetches
-  // this once per maturity-bearing token for the 7-day strip and the
-  // touches/spend/projected ledger. Served for every token; specs needing
-  // bespoke events re-route after mockDashboard (their later route wins).
-  await page.route("**/admin/api/maturity/history*", async (route) => {
-    const url = new URL(route.request().url());
-    const token = Number(url.searchParams.get("token") ?? 0);
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        enabled: true,
-        token,
-        events: [
-          { ts: 1785900000000, kind: "touch", detail: "admit ok" },
-          { ts: 1785903600000, kind: "config", detail: "enabled target=7" },
-        ],
-      }),
-    });
-  });
-
-  // Setup
-  await page.route("**/admin/api/setup", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(pick("setup")),
-    });
-  });
-
-  // Config - Supports override that includes API_KEYS for Tokens parsing test.
+  // Config - Supports override that includes API_KEYS for the keys editor.
   await page.route(/\/admin\/api\/config(\?.*)?$/, async (route) => {
     const cfg = overrides["configWithApiKeys"] ?? pick("config");
     await route.fulfill({
@@ -286,59 +184,12 @@ export async function mockDashboard(
     await route.fulfill({ status: 200, contentType: "application/json", body });
   });
 
-  // Metrics
-  await page.route("**/admin/api/metrics", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(pick("metrics")),
-    });
-  });
-
   // Version
   await page.route("**/admin/api/version", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(pick("version")),
-    });
-  });
-
-  // Upstream drift
-  await page.route("**/admin/api/upstream-drift", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(pick("upstreamDrift")),
-    });
-  });
-  // Notices
-  await page.route("**/admin/api/notices", async (route) => {
-    const defaultNotices = {
-      notices: [
-        {
-          id: "upstream-tier-change",
-          type: "announcement",
-          title: "Official Upstream Announcement",
-          message:
-            "Solar Pro 4 is now unmetered at full access and available with limited access.",
-          badge: "Freebuff Team",
-          tone: "accent",
-        },
-      ],
-      peak_hours: {
-        is_peak: false,
-        window_start_utc: "00:00 UTC",
-        window_end_utc: "10:00 UTC",
-        next_window_in: "12h 0m",
-      },
-      count: 1,
-    };
-    const body = overrides["notices"] ?? pick("notices") ?? defaultNotices;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(body),
     });
   });
 
@@ -352,8 +203,8 @@ export async function mockDashboard(
   });
 
   // POST /admin/login - default success; individual tests may override for 401 case.
-  // The real gateway (backend/internal/server/admin_auth.go) issues the
-  // non-HttpOnly fb_csrf double-submit cookie on the login PAGE. Each response
+  // The real gateway (backend/internal/admin/admin_auth.go) issues the
+  // non-HttpOnly fl_csrf double-submit cookie on the login PAGE. Each response
   // carries exactly ONE Set-Cookie: route.fulfill joins multiple values into a
   // single broken cookie.
   await page.route("**/admin/login", async (route) => {
@@ -364,7 +215,7 @@ export async function mockDashboard(
         body: JSON.stringify({ ok: true }),
         headers: {
           "Set-Cookie":
-            "fb_admin=mock-token; Path=/; HttpOnly; SameSite=Strict",
+            "fl_admin=mock-token; Path=/; HttpOnly; SameSite=Strict",
         },
       });
     } else if (opts.loginPage) {
@@ -373,7 +224,7 @@ export async function mockDashboard(
         contentType: "text/html",
         body: readFileSync(indexPath, "utf-8"),
         headers: {
-          "Set-Cookie": "fb_csrf=mocknonce123; Path=/; SameSite=Strict",
+          "Set-Cookie": "fl_csrf=mocknonce123; Path=/; SameSite=Strict",
         },
       });
     } else {
@@ -434,11 +285,8 @@ const OVERLAY_RESTART_ONLY = ["LOG_LEVEL", "LOG_FORMAT"];
 // inert while looking live. POST 400s with the backend-verbatim pointer,
 // like the gateway's handleSettingsPost gate.
 const OVERLAY_ENV_ONLY: Record<string, true> = {
-  SESSION_STATE_FILE: true,
-  SESSION_PERSIST: true,
   LOG_FILE: true,
   HTTP_READ_TIMEOUT: true,
-  AUTO_DISCOVER_TOKEN: true,
 };
 
 /**
@@ -447,8 +295,8 @@ const OVERLAY_ENV_ONLY: Record<string, true> = {
  * gateway's live vs restart-only messages plus the env-shadow suffix), and
  * DELETE /admin/api/settings/:key drops the row so saved-value resets
  * round-trip. Every successful POST is collected into `posted`, every
- * DELETE key into the returned `deleted` list. POSTs for the five env-only
- * keys 400 with the gateway's verbatim pointer instead (never collected).
+ * DELETE key into the returned `deleted` list. POSTs for the env-only keys
+ * 400 with the gateway's verbatim pointer instead (never collected).
  */
 export async function mockSettingsOverlay(
   page: Page,

@@ -18,7 +18,7 @@
     "restart_only": false,
     "secret": false,
     "essential": false,
-    "description": "Show the Dev Tools page (batch chat, session spawner) in the admin dashboard. Default off: it is a manual testing surface that hammers /v1/*."
+    "description": "Show the Playground page in the admin dashboard: a manual prompt surface that posts one message through the real chat pipeline (streaming) so a lane model can be exercised end to end. Default off: it is a manual testing surface that hammers /v1/*."
   },
   {
     "key": "HTTP_READ_TIMEOUT",

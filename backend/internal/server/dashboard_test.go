@@ -89,13 +89,13 @@ func TestDashboardCookieDynamicProtocol(t *testing.T) {
 	defer func() { _ = plain.Body.Close() }()
 	var admin *http.Cookie
 	for _, cc := range plain.Cookies() {
-		if cc.Name == "fb_admin" {
+		if cc.Name == "fl_admin" {
 			admin = cc
 			break
 		}
 	}
 	if admin == nil {
-		t.Fatal("plain-HTTP login did not set fb_admin")
+		t.Fatal("plain-HTTP login did not set fl_admin")
 		return
 	}
 	if admin.Secure {
@@ -161,17 +161,17 @@ func TestDashboardLoginFlow(t *testing.T) {
 		t.Fatalf("login redirect = %q, want /admin", loc)
 	}
 	// The login response carries the session cookie plus the double-submit
-	// CSRF cookie (fb_csrf, readable by the SPA); the session cookie is the
+	// CSRF cookie (fl_csrf, readable by the SPA); the session cookie is the
 	// one that must be HttpOnly + SameSite=Strict.
 	var c *http.Cookie
 	for _, cc := range resp.Cookies() {
-		if cc.Name == "fb_admin" {
+		if cc.Name == "fl_admin" {
 			c = cc
 			break
 		}
 	}
 	if c == nil || c.Value == "" {
-		t.Fatal("login did not set the fb_admin session cookie")
+		t.Fatal("login did not set the fl_admin session cookie")
 		return
 	}
 	if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
@@ -193,7 +193,7 @@ func TestDashboardLoginFlow(t *testing.T) {
 func TestDashboardRejectsTamperedCookie(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	// A syntactically valid-looking but unsigned cookie value.
-	resp := get(t, ts.URL+"/admin", "fb_admin=9999999999.deadbeef")
+	resp := get(t, ts.URL+"/admin", "fl_admin=9999999999.deadbeef")
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("tampered-cookie status = %d, want 302 redirect to login", resp.StatusCode)
@@ -367,7 +367,7 @@ func TestDashboardConfigSaveEnvOverrideReported(t *testing.T) {
 	}
 }
 
-// TestDashboardLogoutClearsCookie: POST /admin/logout clears the fb_admin
+// TestDashboardLogoutClearsCookie: POST /admin/logout clears the fl_admin
 // cookie (MaxAge<0) and answers JSON ok:true; a session-less client is then
 // back behind the cookie gate. GET /admin/logout is unregistered (SPA
 // fallthrough, clears nothing): the SPA logs out via POST
@@ -388,8 +388,8 @@ func TestDashboardLogoutClearsCookie(t *testing.T) {
 		t.Fatalf("logout GET status = %d, want the SPA-fallthrough status %d", getResp.StatusCode, unknownResp.StatusCode)
 	}
 	for _, c := range getResp.Cookies() {
-		if c.Name == "fb_admin" && c.MaxAge < 0 {
-			t.Fatal("logout GET cleared the fb_admin cookie (GET must not log out)")
+		if c.Name == "fl_admin" && c.MaxAge < 0 {
+			t.Fatal("logout GET cleared the fl_admin cookie (GET must not log out)")
 		}
 	}
 
@@ -412,7 +412,7 @@ func TestDashboardLogoutClearsCookie(t *testing.T) {
 	}
 	cleared := false
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cleared = true
 			if c.MaxAge >= 0 {
 				t.Errorf("logout cookie MaxAge = %d, want < 0 (expired)", c.MaxAge)
@@ -420,7 +420,7 @@ func TestDashboardLogoutClearsCookie(t *testing.T) {
 		}
 	}
 	if !cleared {
-		t.Fatal("logout response did not set an expiring fb_admin cookie")
+		t.Fatal("logout response did not set an expiring fl_admin cookie")
 	}
 
 	// Without the cookie the sensitive API is behind the gate again.
@@ -484,7 +484,7 @@ func postConfig(t *testing.T, url, cookie, content string) *http.Response {
 	return resp
 }
 
-// authedCookie logs into the test dashboard and returns the fb_admin
+// authedCookie logs into the test dashboard and returns the fl_admin
 // session cookie (the login response also carries the non-HttpOnly
 // double-submit CSRF cookie, so the session cookie is matched by name).
 func authedCookie(t *testing.T, ts *httptest.Server) string {
@@ -492,11 +492,11 @@ func authedCookie(t *testing.T, ts *httptest.Server) string {
 	resp := postLogin(t, ts.URL+"/admin/login", "secret")
 	defer func() { _ = resp.Body.Close() }()
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			return c.Name + "=" + c.Value
 		}
 	}
-	t.Fatal("login did not set the fb_admin session cookie")
+	t.Fatal("login did not set the fl_admin session cookie")
 	return ""
 }
 

@@ -1,7 +1,6 @@
 import { writable, get } from "svelte/store";
 import { fetchAPI, deleteAPI } from "../api/client.js";
 import { adminApi } from "../api/paths.js";
-import { refreshTokens } from "./tokens.js";
 import { parseEnv } from "../utils/env.js";
 import { push as pushToast, dismiss as dismissToast } from "./toast.js";
 import { tr } from "../i18n.js";
@@ -184,7 +183,6 @@ export async function resetSetting(key) {
 
     notifyResult(resetOutcome);
     await fetchData();
-    refreshTokens();
   } catch (e) {
     const resetFailure = {
       ok: false,
@@ -198,5 +196,4 @@ export async function resetSetting(key) {
 
 export async function overlaySaved() {
   await fetchData();
-  refreshTokens();
 }

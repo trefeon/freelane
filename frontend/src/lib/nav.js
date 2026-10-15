@@ -1,18 +1,18 @@
 import {
   LayoutDashboard,
-  Users,
   Cpu,
   Settings as SettingsIcon,
   ScrollText,
+  SquareTerminal,
 } from "@lucide/svelte";
 import Overview from "./pages/Overview.svelte";
-import Tokens from "./pages/Tokens.svelte";
-import Plans from "./pages/Plans.svelte";
+import Models from "./pages/Models.svelte";
 import Activity from "./pages/Activity.svelte";
 import Settings from "./pages/Settings.svelte";
+import Playground from "./pages/Playground.svelte";
 
-// Single source of truth for the dashboard page set (issue #290, dashboard
-// IA Phase 2: 11 page ids collapsed to 5). Both the sidebar's tab list
+// Single source of truth for the dashboard page set (keyless-lane era, S4:
+// the pooled-era pages died with their backend). Both the sidebar's tab list
 // (lib/Sidebar.svelte) and App.svelte's page mount derive from this array,
 // so a page added here appears consistently everywhere.
 //
@@ -24,9 +24,9 @@ import Settings from "./pages/Settings.svelte";
 //   inSidebar  false for pages reachable by URL but not listed in the sidebar
 //
 // Removed pages redirect via LEGACY_PAGE_REDIRECTS below (consumed by
-// App.svelte): setup -> overview, maturity -> tokens/warming,
-// quota+models -> plans, logs+metrics+traces -> activity,
-// playground/devtools/review/ads -> overview, config -> settings.
+// App.svelte): tokens/accounts/pool -> overview, plans -> models,
+// metrics/traces/keys -> activity (their tabs), devtools -> playground,
+// config -> settings.
 export const NAV_ITEMS = [
   {
     id: "overview",
@@ -34,8 +34,7 @@ export const NAV_ITEMS = [
     label: "Overview",
     icon: LayoutDashboard,
   },
-  { id: "tokens", component: Tokens, label: "Accounts", icon: Users },
-  { id: "plans", component: Plans, label: "Models", icon: Cpu },
+  { id: "models", component: Models, label: "Models", icon: Cpu },
   { id: "activity", component: Activity, label: "Logs", icon: ScrollText },
   {
     id: "settings",
@@ -43,30 +42,40 @@ export const NAV_ITEMS = [
     label: "Settings",
     icon: SettingsIcon,
   },
+  {
+    id: "playground",
+    component: Playground,
+    label: "Playground",
+    icon: SquareTerminal,
+  },
 ];
 
 /**
- * Legacy page ids removed by the dashboard IA merge, mapped to their
+ * Legacy page ids removed by earlier dashboard reshapes, mapped to their
  * redirect target. A string value redirects to that page with no tab
  * one-shot; an object also carries the tab the target page opens on
  * (delivered one-shot via sessionStorage "fp-page-tab:<page>").
+ *
+ * Lane era (S4): the pooled-era ids (tokens/accounts/pool, maturity, quota,
+ * usage, plans, ads, setup) have no lane-era page of their own; they land on
+ * the closest surviving view instead of a NotFound.
  */
 export const LEGACY_PAGE_REDIRECTS = {
-  pool: "tokens",
-  usage: "plans",
-  accounts: "tokens",
+  pool: "overview",
+  tokens: "overview",
+  accounts: "overview",
   setup: "overview",
-  maturity: { page: "tokens", tab: "streaks" },
-  quota: { page: "tokens", tab: "allowances" },
-  models: { page: "plans", tab: "catalog" },
+  maturity: "overview",
+  quota: "overview",
+  ads: "overview",
+  plans: "models",
+  usage: { page: "activity", tab: "metrics" },
   logs: "activity",
   metrics: { page: "activity", tab: "metrics" },
   traces: { page: "activity", tab: "traces" },
   team: { page: "activity", tab: "keys" },
-  playground: "overview",
-  devtools: "overview",
+  devtools: "playground",
   review: "overview",
-  ads: "overview",
   config: "settings",
 };
 

@@ -24,13 +24,13 @@ func TestAdminRequireLoginToggleFlow(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
 	}
 	if cookie == nil {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 
@@ -131,13 +131,13 @@ func TestAdminRequireLoginRemoteRejected(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
 	}
 	if cookie == nil {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 

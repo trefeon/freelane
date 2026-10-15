@@ -27,7 +27,7 @@ func attachShadowStore(t *testing.T, s *Server) *store.Store {
 }
 
 // shadowLogin performs the dashboard password login and returns the session
-// cookie (fb_admin only, so the double-submit CSRF check stays out of the
+// cookie (fl_admin only, so the double-submit CSRF check stays out of the
 // way — these tests exercise handler diagnostics, not the CSRF gate).
 func shadowLogin(t *testing.T, h http.Handler, password string) *http.Cookie {
 	t.Helper()
@@ -40,11 +40,11 @@ func shadowLogin(t *testing.T, h http.Handler, password string) *http.Cookie {
 		t.Fatalf("login status = %d, want 302", rec.Code)
 	}
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			return c
 		}
 	}
-	t.Fatal("login did not set fb_admin cookie")
+	t.Fatal("login did not set fl_admin cookie")
 	return nil
 }
 

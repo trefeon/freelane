@@ -67,13 +67,6 @@
     return `${pct.toFixed(1)}%`;
   }
 
-  function formatFreebucks(cost) {
-    const n = Number(cost ?? 0);
-    if (!Number.isFinite(n) || n === 0) return "0 Freebucks";
-    const s = Number.isInteger(n) ? String(n) : n.toFixed(1);
-    return `${s} Freebucks`;
-  }
-
   function formatTime(v) {
     if (v == null || v === "") return "—";
     const n = typeof v === "number" ? v : Number(v);
@@ -125,7 +118,7 @@
           <table class="fp-table w-full">
             <caption class="sr-only"
               >{$tr(
-                "Per-client API key usage — requests, tokens, window and Freebucks",
+                "Per-client API key usage — requests, tokens and window",
               )}</caption
             >
             <thead>
@@ -134,7 +127,6 @@
                 <th scope="col" class="num">{$tr("Requests")}</th>
                 <th scope="col" class="num">{$tr("Total tokens")}</th>
                 <th scope="col">{$tr("Window")}</th>
-                <th scope="col" class="num">{$tr("Freebucks")}</th>
               </tr>
             </thead>
             <tbody>
@@ -172,9 +164,6 @@
                   <td class="font-mono text-xs whitespace-nowrap">
                     {formatTime(k.first_seen)} → {formatTime(k.last_seen)}
                   </td>
-                  <td class="num whitespace-nowrap"
-                    >{formatFreebucks(k.freebucks)}</td
-                  >
                 </tr>
               {/each}
             </tbody>

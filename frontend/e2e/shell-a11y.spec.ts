@@ -28,15 +28,15 @@ test.describe("dashboard shell a11y (mock backend)", () => {
       sidebar.locator('nav[aria-label="Main navigation"]'),
     ).toBeVisible();
     const overviewLink = sidebar.getByRole("link", { name: "Overview" });
-    const poolLink = sidebar.getByRole("link", { name: "Accounts" });
+    const modelsLink = sidebar.getByRole("link", { name: "Models" });
     await expect(overviewLink).toHaveAttribute("aria-current", "page");
-    await expect(poolLink).not.toHaveAttribute("aria-current", "page");
+    await expect(modelsLink).not.toHaveAttribute("aria-current", "page");
 
-    await poolLink.click();
+    await modelsLink.click();
     await expect(
-      page.getByRole("heading", { name: "Accounts", exact: true }),
+      page.getByRole("heading", { name: "Models", exact: true }),
     ).toBeVisible();
-    await expect(poolLink).toHaveAttribute("aria-current", "page");
+    await expect(modelsLink).toHaveAttribute("aria-current", "page");
     await expect(overviewLink).not.toHaveAttribute("aria-current", "page");
   });
 
@@ -139,62 +139,5 @@ test.describe("dashboard shell a11y (mock backend)", () => {
       new_password: "another-new-pass",
     });
     await expect(page.getByText("Password changed")).toBeVisible();
-  });
-
-  test("device-login copy button flips to Copied via the clipboard stub", async ({
-    page,
-  }) => {
-    const f = loadFixtures();
-    await mockDashboard(page, f);
-    await mockSettingsOverlay(page, []);
-    await page.addInitScript(() => {
-      (window as unknown as Record<string, unknown>).__copied = null;
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (t: string) => {
-            (window as unknown as Record<string, unknown>).__copied = t;
-          },
-        },
-        configurable: true,
-      });
-    });
-    const loginUrl = "https://freebuff.app/device/login?code=fp-shell-a11y";
-    await page.route("**/admin/login/start", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          fingerprint: "fp-shell-a11y",
-          login_url: loginUrl,
-        }),
-      });
-    });
-    await page.route("**/admin/login/status**", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "pending" }),
-      });
-    });
-    await page.goto(adminUrl("tokens"));
-    await expect(
-      page.getByRole("heading", { name: "Accounts", exact: true }),
-    ).toBeVisible();
-
-    // Fake timers from here: the 1.5s Copied flip-back is timer-driven.
-    await page.clock.install();
-    await page.getByRole("button", { name: "Device Login" }).click();
-    await expect(
-      page.getByText("Open this URL in your browser to sign in:"),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Copy link" }).click();
-    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => (window as unknown as Record<string, unknown>).__copied,
-      ),
-    ).toBe(loginUrl);
-    await page.clock.fastForward(1600);
-    await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   });
 });

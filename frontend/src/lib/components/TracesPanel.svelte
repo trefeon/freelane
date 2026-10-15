@@ -10,12 +10,7 @@
   import { tr } from "../i18n.js";
   import { formatTime } from "../utils/format.js";
 
-  let {
-    cursor = 0,
-    focusReqId = "",
-    onOpenToken = null,
-    onOpenLogs = null,
-  } = $props();
+  let { cursor = 0, focusReqId = "", onOpenLogs = null } = $props();
 
   let data = $state(null);
   let loading = $state(true);
@@ -106,24 +101,15 @@
       total: traceTotal,
     }),
   );
-  // Fallback highlight when rows carry no req_id: match token/time instead.
+  // Fallback highlight when rows carry no req_id: match on time instead.
   function highlightRow(t) {
     if (!effectiveFocus || rowsHaveReqId) return false;
-    return (
-      String(t.token ?? "") === String(effectiveFocus) ||
-      String(t.time ?? "").includes(String(effectiveFocus))
-    );
-  }
-
-  function accIndex(tok) {
-    const t = String(tok ?? "").trim();
-    return /^\d+$/.test(t) ? Number(t) : null;
+    return String(t.time ?? "").includes(String(effectiveFocus));
   }
 
   // Per-trace LLM token counts ride the Contract UsageRecord keys verbatim
   // (input/output/cached/reasoning/total); older rows without them render
-  // no token line. Never confuse these with the Account column: that value
-  // is the serving pool account index, not LLM token usage.
+  // no token line.
   function num(n) {
     const v = Number(n);
     return Number.isFinite(v) ? v.toLocaleString() : "0";
@@ -148,28 +134,6 @@
     if (Number(t.reasoning) > 0) parts.push(`${num(t.reasoning)} reasoning`);
     return parts.join(" · ");
   }
-  // Rate-limited error rows may carry no serving token but a `rate_tokens`
-  // list (comma-joined 1-based pool indices, e.g. "2" or "1,3"). Show the
-  // first binding token as #N with a title naming every limited account.
-  // `agent` names the serving agent when the backend supplies it.
-  function rateList(t) {
-    const raw = String(t?.rate_tokens ?? "").trim();
-    if (!raw) return [];
-    return raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => /^\d+$/.test(s));
-  }
-  function rateFirst(t) {
-    const l = rateList(t);
-    return l.length ? Number(l[0]) : null;
-  }
-
-  // ── Dense cells ──────────────────────────────────────────────────────
-  // The ring is 200 rows deep, so every cell is one line: the visible form
-  // stays short and the exact values ride `title` plus the row's expanded
-  // detail, which is reachable by keyboard and by touch.
-
   // 276,467 → 276.5k. Locale-grouped digits would triple the cell width.
   function compactNum(n) {
     const v = Number(n);
@@ -216,7 +180,7 @@
   // Whether the row's detail has anything the one-line cells left out.
   function hasDetail(t) {
     return Boolean(
-      phaseList(t).length || hasUsage(t) || t?.agent || t?.error || rowReqId(t),
+      phaseList(t).length || hasUsage(t) || t?.error || rowReqId(t),
     );
   }
 
@@ -245,9 +209,6 @@
       {/if}
       {#if hasUsage(t)}
         <span>{$tr("Tokens: {list}", { list: tokLine(t) })}</span>
-      {/if}
-      {#if t.agent}
-        <span>{$tr("Agent: {name}", { name: t.agent })}</span>
       {/if}
       {#if rowReqId(t)}
         <span>{$tr("req_id: {id}", { id: rowReqId(t) })}</span>
@@ -326,16 +287,13 @@
           >
             <caption class="sr-only"
               >{$tr(
-                "Chat traces — time, account, model, tokens, status, latency and phases",
+                "Chat traces — time, model, tokens, status, latency and phases",
               )}</caption
             >
             <thead>
               <tr>
                 <th scope="col" class="w-[96px] whitespace-nowrap"
                   >{$tr("Time")}</th
-                >
-                <th scope="col" class="w-[64px] whitespace-nowrap"
-                  >{$tr("Account")}</th
                 >
                 <th scope="col" class="w-[22%] whitespace-nowrap"
                   >{$tr("Model")}</th
@@ -357,67 +315,17 @@
             </thead>
             <tbody>
               {#each displayTraces as t, i (t.time + "|" + (rowReqId(t) ?? "") + "|" + i)}
-                {@const tidx = accIndex(t.token)}
                 {@const reqId = rowReqId(t)}
-                {@const limited = rateFirst(t)}
                 {@const usage = tokLine(t)}
                 {@const open = expandedIndex === i}
-                <tr class={highlightRow(t) ? "bg-amber-500/5" : ""}>
+                <tr class={highlightRow(t) ? "bg-[var(--fp-warning)]/5" : ""}>
                   <td
                     class="whitespace-nowrap font-mono text-[11px] text-[var(--fp-muted)]"
                     >{formatTime(t.time)}</td
                   >
-                  <td class="whitespace-nowrap">
-                    {#if tidx !== null}
-                      <button
-                        type="button"
-                        onclick={() => onOpenToken?.(tidx)}
-                        title={$tr("Pool account {idx} — not LLM token usage", {
-                          idx: tidx,
-                        })}
-                        aria-label={$tr(
-                          "Pool account {idx} — not LLM token usage",
-                          { idx: tidx },
-                        )}
-                        class="fp-num font-mono text-xs text-[var(--fp-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
-                        >#{t.token}</button
-                      >
-                    {:else if limited !== null}
-                      <button
-                        type="button"
-                        onclick={() => onOpenToken?.(limited)}
-                        title={$tr(
-                          "Rate-limited accounts {list} — first binding token shown",
-                          { list: rateList(t).join(", ") },
-                        )}
-                        aria-label={$tr(
-                          "Rate-limited accounts {list} — first binding token shown",
-                          { list: rateList(t).join(", ") },
-                        )}
-                        class="fp-num font-mono text-xs text-[var(--fp-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
-                        >#{limited}</button
-                      >
-                    {:else if t.token && t.token !== "—"}
-                      <span
-                        class="fp-num font-mono text-xs"
-                        title={$tr(
-                          "Serving account {name} — not LLM token usage",
-                          { name: t.token },
-                        )}>#{t.token}</span
-                      >
-                    {:else}
-                      <span class="fp-num font-mono text-xs">—</span>
-                    {/if}
-                  </td>
                   <td class="font-mono text-[11px]">
-                    <span
-                      class="block truncate max-w-full"
-                      title={t.agent
-                        ? $tr("{model} · agent {agent}", {
-                            model: t.model || "—",
-                            agent: t.agent,
-                          })
-                        : t.model}>{t.model || "—"}</span
+                    <span class="block truncate max-w-full" title={t.model}
+                      >{t.model || "—"}</span
                     >
                   </td>
                   <td
@@ -498,7 +406,7 @@
                 </tr>
                 {#if open}
                   <tr class="bg-[var(--fp-surface-2)]">
-                    <td colspan={8}>{@render traceDetail(t)}</td>
+                    <td colspan={7}>{@render traceDetail(t)}</td>
                   </tr>
                 {/if}
               {/each}
@@ -510,9 +418,7 @@
           aria-label={$tr("Chat traces")}
         >
           {#each displayTraces as t, i (t.time + "|" + (rowReqId(t) ?? "") + "|" + i)}
-            {@const tidx = accIndex(t.token)}
             {@const reqId = rowReqId(t)}
-            {@const limited = rateFirst(t)}
             {@const usage = tokLine(t)}
             {@const open = expandedIndex === i}
             <li class="fp-inset rounded px-3 py-2 flex flex-col gap-1 min-w-0">
@@ -542,51 +448,9 @@
                 </span>
               </div>
               <div class="flex items-center gap-1.5 min-w-0 text-xs">
-                {#if tidx !== null}
-                  <button
-                    type="button"
-                    onclick={() => onOpenToken?.(tidx)}
-                    title={$tr("Pool account {idx} — not LLM token usage", {
-                      idx: tidx,
-                    })}
-                    aria-label={$tr(
-                      "Pool account {idx} — not LLM token usage",
-                      { idx: tidx },
-                    )}
-                    class="fp-num font-mono text-[var(--fp-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0 shrink-0"
-                    >#{t.token}</button
-                  >
-                {:else if limited !== null}
-                  <button
-                    type="button"
-                    onclick={() => onOpenToken?.(limited)}
-                    title={$tr(
-                      "Rate-limited accounts {list} — first binding token shown",
-                      { list: rateList(t).join(", ") },
-                    )}
-                    aria-label={$tr(
-                      "Rate-limited accounts {list} — first binding token shown",
-                      { list: rateList(t).join(", ") },
-                    )}
-                    class="fp-num font-mono text-[var(--fp-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0 shrink-0"
-                    >#{limited}</button
-                  >
-                {:else if t.token && t.token !== "—"}
-                  <span
-                    class="fp-num font-mono shrink-0"
-                    title={$tr("Serving account {name} — not LLM token usage", {
-                      name: t.token,
-                    })}>#{t.token}</span
-                  >
-                {:else}
-                  <span class="fp-num font-mono shrink-0">—</span>
-                {/if}
                 <code
                   class="fp-num truncate min-w-0 text-[11px] text-[var(--fp-muted)]"
-                  >{t.model || "—"}{#if t.agent}
-                    <span class="text-[var(--fp-dim)]">
-                      · {t.agent}</span
-                    >{/if}</code
+                  >{t.model || "—"}</code
                 >
               </div>
               {#if phaseList(t).length}

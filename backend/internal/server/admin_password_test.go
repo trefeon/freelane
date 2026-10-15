@@ -71,13 +71,13 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
 	}
 	if cookie == nil || cookie.Value == "" {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 
@@ -164,7 +164,7 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 
 	// Update cookie from response if present
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
@@ -269,13 +269,13 @@ func TestAdminChangePasswordEnvShadowed(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
 	}
 	if cookie == nil || cookie.Value == "" {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 
@@ -349,13 +349,13 @@ func TestAdminChangePasswordUnsafeCharset(t *testing.T) {
 	_ = resp.Body.Close()
 	var cookie *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			cookie = c
 			break
 		}
 	}
 	if cookie == nil {
-		t.Fatal("login did not set fb_admin cookie")
+		t.Fatal("login did not set fl_admin cookie")
 		return
 	}
 

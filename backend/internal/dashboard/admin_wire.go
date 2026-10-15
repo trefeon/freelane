@@ -236,10 +236,11 @@ func AdminAPIPaths() []AdminAPIPath {
 	return []AdminAPIPath{
 		{Method: "POST", Path: "/admin/reload", OperationID: "reload", Summary: "Reload configuration from disk and apply live (Bearer ADMIN_TOKEN)", Auth: "adminToken", Kind: AdminAPIKindJSON, Response: ReloadResponse{}},
 		{Method: "GET", Path: "/admin/login", OperationID: "loginPage", Summary: "Login page shell (HTML)", Auth: "none", Kind: AdminAPIKindPage},
-		{Method: "POST", Path: "/admin/login", OperationID: "login", Summary: "Dashboard login (sets the fb_admin session cookie; 302 to /admin on success)", Auth: "none", Kind: AdminAPIKindJSON, Request: LoginRequest{}, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/logout", OperationID: "logout", Summary: "Dashboard logout (clears the fb_admin session cookie)", Auth: "none", Kind: AdminAPIKindJSON, Response: LogoutResponse{}},
+		{Method: "POST", Path: "/admin/login", OperationID: "login", Summary: "Dashboard login (sets the fl_admin session cookie; 302 to /admin on success)", Auth: "none", Kind: AdminAPIKindJSON, Request: LoginRequest{}, Response: ResultEnvelope{}},
+		{Method: "POST", Path: "/admin/logout", OperationID: "logout", Summary: "Dashboard logout (clears the fl_admin session cookie)", Auth: "none", Kind: AdminAPIKindJSON, Response: LogoutResponse{}},
 
 		{Method: "GET", Path: "/admin/api/traces", OperationID: "getTraces", Summary: "Recent chat traces", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: tracesData{}},
+		{Method: "GET", Path: "/admin/api/lanes", OperationID: "getLanes", Summary: "Served keyless lane catalog: lane identity, endpoint and per-model spec lock (MODELS_ALLOW applied)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: LaneCatalog{}},
 		{Method: "GET", Path: "/admin/api/config", OperationID: "getConfig", Summary: "Effective config + live .env export (sensitive)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: configData{}},
 		{Method: "GET", Path: "/admin/api/config/meta", OperationID: "getConfigMeta", Summary: "Configuration catalog (the settings form schema)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: []config.KeyDef{}},
 		{Method: "GET", Path: "/admin/api/settings", OperationID: "getSettings", Summary: "DB settings overlay: effective values plus source tiers", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: SettingsListResponse{}},

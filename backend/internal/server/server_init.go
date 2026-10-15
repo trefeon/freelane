@@ -202,7 +202,7 @@ func New(cfg *config.Config, logger *slog.Logger, logs *logring.Handler, configP
 		opt(s)
 	}
 	if cfg.DashboardEnabled {
-		dashOpts := []dashboard.Option{}
+		dashOpts := []dashboard.Option{dashboard.WithLaneCatalog(s.laneCatalogForDashboard)}
 		if s.version != "" {
 			dashOpts = append(dashOpts, dashboard.WithVersion(s.version, s.updates))
 		}

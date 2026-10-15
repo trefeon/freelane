@@ -299,24 +299,24 @@ func TestDashboardCSRFLoginGate(t *testing.T) {
 	if resp.StatusCode != http.StatusFound {
 		t.Errorf("header-less login POST status = %d, want 302", resp.StatusCode)
 	}
-	// The login response carries the fb_admin session cookie AND the
-	// non-HttpOnly fb_csrf double-submit cookie (the SPA echoes it as
+	// The login response carries the fl_admin session cookie AND the
+	// non-HttpOnly fl_csrf double-submit cookie (the SPA echoes it as
 	// X-CSRF-Token), so the assertion matches by name.
 	cookies := resp.Cookies()
 	if len(cookies) != 2 {
-		t.Errorf("header-less login cookies = %d, want 2 (fb_admin + fb_csrf)", len(cookies))
+		t.Errorf("header-less login cookies = %d, want 2 (fl_admin + fl_csrf)", len(cookies))
 	}
 	foundAdmin, foundCSRF := false, false
 	for _, c := range cookies {
 		switch c.Name {
-		case "fb_admin":
+		case "fl_admin":
 			foundAdmin = true
-		case "fb_csrf":
+		case "fl_csrf":
 			foundCSRF = true
 		}
 	}
 	if !foundAdmin || !foundCSRF {
-		t.Errorf("login cookies = %v, want fb_admin and fb_csrf", cookies)
+		t.Errorf("login cookies = %v, want fl_admin and fl_csrf", cookies)
 	}
 }
 
@@ -326,7 +326,7 @@ func TestDashboardCSRFLoginGate(t *testing.T) {
 // dot separator fails validation → 302 to login.
 func TestDashboardMalformedCookieRedirects(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
-	resp := get(t, ts.URL+"/admin", "fb_admin=no-dot-here")
+	resp := get(t, ts.URL+"/admin", "fl_admin=no-dot-here")
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("malformed-cookie status = %d, want 302", resp.StatusCode)

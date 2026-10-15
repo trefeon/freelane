@@ -48,13 +48,13 @@ async function mockPageState(
 test.describe("per-page persist", () => {
   test("boot with no hash restores the last-visited page", async ({ page }) => {
     await mockDashboard(page, loadFixtures());
-    await mockPageState(page, { shell: { lastHash: "tokens" } });
+    await mockPageState(page, { shell: { lastHash: "models" } });
     await page.goto(root);
     await expect
       .poll(() => new URL(page.url()).hash, { timeout: 10_000 })
-      .toBe("#tokens");
+      .toBe("#models");
     await expect(
-      page.getByRole("heading", { name: "Accounts", exact: true }),
+      page.getByRole("heading", { name: "Models", exact: true }),
     ).toBeVisible();
   });
 
@@ -62,14 +62,14 @@ test.describe("per-page persist", () => {
     page,
   }) => {
     await mockDashboard(page, loadFixtures());
-    await mockPageState(page, { shell: { lastHash: "tokens" } });
-    // A legacy hash is an explicit route too: it redirects to its target
-    // (and the normalized hash wins over the stored lastHash).
+    await mockPageState(page, { shell: { lastHash: "settings" } });
+    // A live page hash is an explicit route: it wins over the stored
+    // lastHash and is persisted as the newest visit.
     await page.goto(admin("models"));
     await expect(
       page.getByRole("heading", { level: 1, name: "Models", exact: true }),
     ).toBeVisible();
-    expect(new URL(page.url()).hash).toBe("#plans");
+    expect(new URL(page.url()).hash).toBe("#models");
   });
 
   test("logs filter text round-trips across reload", async ({ page }) => {
@@ -103,25 +103,6 @@ test.describe("per-page persist", () => {
     await page.reload();
     await page.getByRole("button", { name: "Table" }).click();
     await expect(page.locator("#log-msg")).toHaveValue("zz-filter-1");
-  });
-
-  test("tokens expanded row restores from the snapshot", async ({ page }) => {
-    await mockDashboard(page, loadFixtures());
-    await mockPageState(page, { tokens: { expandedToken: 0 } });
-    await page.goto(admin("tokens"));
-    const table = page.locator("table.fp-table");
-    await expect(table.getByText("Account #1")).toBeVisible({
-      timeout: 10_000,
-    });
-    // Expanded without any click: the snapshot drove expandedToken. The
-    // live countdown renders in the status cell; the drawer proves itself
-    // open via its pin select — Drop Session lives in the Instance cell,
-    // so it can no longer prove the drawer opened.
-    await expect(table.getByText("Active Session:")).toHaveCount(0);
-    await expect(
-      table.locator('[aria-label^="Session time remaining"]').first(),
-    ).toBeVisible();
-    await expect(table.getByLabel("Pin a model to this token")).toBeVisible();
   });
 
   test("logs full filter set round-trips across reload", async ({ page }) => {
@@ -193,12 +174,10 @@ test.describe("per-page persist", () => {
       ],
     });
     await mockPageState(page);
-    await page.goto(admin("plans"));
+    await page.goto(admin("settings"));
     await expect(
-      page.getByRole("heading", { level: 1, name: "Models", exact: true }),
+      page.getByRole("heading", { level: 1, name: "Settings", exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    // Controls live behind the Models Routing tab now.
-    await page.getByRole("button", { name: "Routing" }).click();
     const input = page.locator('input[aria-label="REASONING_IN_CONTENT"]');
     await expect(input).toBeVisible();
     await expect(
@@ -237,9 +216,8 @@ test.describe("per-page persist", () => {
     // Reload: the overlay GET reflects the POST, so the switch stays on.
     await page.reload();
     await expect(
-      page.getByRole("heading", { level: 1, name: "Models", exact: true }),
+      page.getByRole("heading", { level: 1, name: "Settings", exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Routing" }).click();
     await expect(
       page.locator('input[aria-label="REASONING_IN_CONTENT"]'),
     ).toBeVisible();
@@ -259,8 +237,7 @@ test.describe("per-page persist", () => {
     const posted: PostedSetting[] = [];
     await mockSettingsOverlay(page, posted, { postStatus: 400 });
     await mockPageState(page);
-    await page.goto(admin("plans"));
-    await page.getByRole("button", { name: "Routing" }).click();
+    await page.goto(admin("settings"));
     const input = page.locator('input[aria-label="REASONING_IN_CONTENT"]');
     await expect(input).toBeVisible({ timeout: 10_000 });
     // Row-anchored like the save test: the rejection must surface on the
@@ -304,29 +281,26 @@ test.describe("per-page persist", () => {
         { key: "REASONING_IN_CONTENT", value: "true", source: "db" },
       ],
     });
-    // Saved-value notes render inline on their section pages now: LOG_LEVEL
-    // on Settings, REASONING_IN_CONTENT on the Usage Controls tab.
-    // One saved-value note per page.
+    // Both saved rows live on Settings now: LOG_LEVEL on the Server Log
+    // Level card, REASONING_IN_CONTENT on the Model Output card.
     await page.goto(admin("settings"));
     await expect(page.getByRole("combobox", { name: "LOG_LEVEL" })).toBeVisible(
       { timeout: 10_000 },
     );
-    await expect(page.getByText("saved value", { exact: true })).toHaveCount(1);
-    await page.goto(admin("plans"));
-    await page.getByRole("button", { name: "Routing" }).click();
-    await expect(
-      page.locator('input[aria-label="REASONING_IN_CONTENT"]'),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("saved value", { exact: true })).toHaveCount(1);
-    // Reset on the Usage row drops REASONING_IN_CONTENT and refetches the form.
+    const reasoningRow = page.locator("div.py-4", {
+      has: page.locator('input[aria-label="REASONING_IN_CONTENT"]'),
+    });
+    await expect(reasoningRow).toBeVisible();
+    await expect(page.getByText("saved value", { exact: true })).toHaveCount(2);
+    // Reset on the Model Output row drops REASONING_IN_CONTENT and refetches.
     const delReq = page.waitForRequest(
       (r) =>
         r.method() === "DELETE" && r.url().includes("/admin/api/settings/"),
     );
-    await page.getByRole("button", { name: "Reset" }).first().click();
+    await reasoningRow.getByRole("button", { name: "Reset" }).first().click();
     await delReq;
     expect(deleted).toEqual(["REASONING_IN_CONTENT"]);
-    await expect(page.getByText("saved value", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("saved value", { exact: true })).toHaveCount(1);
     await expect(page.getByText("Saved value removed.")).toBeVisible();
   });
 
@@ -339,11 +313,10 @@ test.describe("per-page persist", () => {
       seed: [{ key: "REASONING_IN_CONTENT", value: "true", source: "db" }],
     });
     await mockPageState(page);
-    await page.goto(admin("plans"));
+    await page.goto(admin("settings"));
     await expect(
-      page.getByRole("heading", { level: 1, name: "Models", exact: true }),
+      page.getByRole("heading", { level: 1, name: "Settings", exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Routing" }).click();
     const input = page.locator('input[aria-label="REASONING_IN_CONTENT"]');
     await expect(input).toBeVisible();
     const row = page.locator("div.py-4", { has: input });

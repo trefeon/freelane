@@ -47,17 +47,17 @@ func settingsStoreTestServer(t *testing.T) (*httptest.Server, string, string, *s
 	defer func() { _ = resp.Body.Close() }()
 	var admin, csrf string
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			admin = c.Name + "=" + c.Value
 		}
-		if c.Name == "fb_csrf" {
+		if c.Name == "fl_csrf" {
 			csrf = c.Value
 		}
 	}
 	if admin == "" || csrf == "" {
-		t.Fatal("login did not set fb_admin + fb_csrf cookies")
+		t.Fatal("login did not set fl_admin + fl_csrf cookies")
 	}
-	return ts, admin + "; fb_csrf=" + csrf, csrf, st, srv.FlushSettingsSpill
+	return ts, admin + "; fl_csrf=" + csrf, csrf, st, srv.FlushSettingsSpill
 }
 
 // settingsDo performs one settings request and decodes the JSON envelope.
@@ -441,17 +441,17 @@ func migrateTestCookie(t *testing.T, ts *httptest.Server) string {
 	defer func() { _ = resp.Body.Close() }()
 	var admin, csrf string
 	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
+		if c.Name == "fl_admin" {
 			admin = c.Name + "=" + c.Value
 		}
-		if c.Name == "fb_csrf" {
+		if c.Name == "fl_csrf" {
 			csrf = c.Value
 		}
 	}
 	if admin == "" || csrf == "" {
-		t.Fatal("login did not set fb_admin + fb_csrf cookies")
+		t.Fatal("login did not set fl_admin + fl_csrf cookies")
 	}
-	return admin + "; fb_csrf=" + csrf
+	return admin + "; fl_csrf=" + csrf
 }
 
 // migratePayload fetches GET /admin/api/settings and returns its migrate

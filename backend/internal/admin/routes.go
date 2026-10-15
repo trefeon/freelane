@@ -63,6 +63,8 @@ func (a *adminHandlers) routeHandler(r dashboard.AdminRoute, d *dashboard.Dashbo
 		return http.HandlerFunc(d.HandleEvents)
 	case "GET /admin/api/traces":
 		return d.APIHandler("traces")
+	case "GET /admin/api/lanes":
+		return http.HandlerFunc(d.APILanes)
 	case "GET /admin/api/config":
 		return d.APIHandler("config")
 	case "GET /admin/api/config/meta":

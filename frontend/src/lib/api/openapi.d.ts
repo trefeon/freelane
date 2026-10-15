@@ -174,6 +174,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/admin/api/lanes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Served keyless lane catalog: lane identity, endpoint and per-model spec lock (MODELS_ALLOW applied) */
+    get: operations["getLanes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/admin/api/logs": {
     parameters: {
       query?: never;
@@ -425,7 +442,7 @@ export interface paths {
     /** Login page shell (HTML) */
     get: operations["loginPage"];
     put?: never;
-    /** Dashboard login (sets the fb_admin session cookie; 302 to /admin on success) */
+    /** Dashboard login (sets the fl_admin session cookie; 302 to /admin on success) */
     post: operations["login"];
     delete?: never;
     options?: never;
@@ -442,7 +459,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Dashboard logout (clears the fb_admin session cookie) */
+    /** Dashboard logout (clears the fl_admin session cookie) */
     post: operations["logout"];
     delete?: never;
     options?: never;
@@ -647,6 +664,26 @@ export interface components {
       message: string;
       ok: boolean;
       restart_only?: string[];
+    };
+    LaneCatalog: {
+      lanes: {
+        base_url: string;
+        direct_only: boolean;
+        id: string;
+        models: {
+          alias?: string;
+          context_tokens: number;
+          id: string;
+          max_output_tokens: number;
+          reasoning_efforts: string[];
+          supports_reasoning: boolean;
+          supports_streaming: boolean;
+          supports_tools: boolean;
+          supports_vision: boolean;
+          upstream_id: string;
+          wire_shapes: string[];
+        }[];
+      }[];
     };
     LoginRequest: {
       token: string;
@@ -1143,6 +1180,26 @@ export interface operations {
       };
     };
   };
+  getLanes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Served keyless lane catalog: lane identity, endpoint and per-model spec lock (MODELS_ALLOW applied) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LaneCatalog"];
+        };
+      };
+    };
+  };
   getLogs: {
     parameters: {
       query?: {
@@ -1578,7 +1635,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Dashboard login (sets the fb_admin session cookie; 302 to /admin on success) */
+      /** @description Dashboard login (sets the fl_admin session cookie; 302 to /admin on success) */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1598,7 +1655,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Dashboard logout (clears the fb_admin session cookie) */
+      /** @description Dashboard logout (clears the fl_admin session cookie) */
       200: {
         headers: {
           [name: string]: unknown;

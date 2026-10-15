@@ -3,7 +3,7 @@
  * Handles HTTP requests, headers, and error unwrapping.
  *
  * CSRF: state-changing requests echo the server's double-submit nonce
- * (`fb_csrf` cookie) as the X-CSRF-Token header. When the cookie is absent
+ * (`fl_csrf` cookie) as the X-CSRF-Token header. When the cookie is absent
  * the header is omitted and the server keeps its Origin/Sec-Fetch-Site
  * checks; the server sets the cookie on login and on any admin response
  * where it is still missing, so the wrapper re-reads it per request.
@@ -31,14 +31,14 @@ function handleAuthFailure(message) {
 }
 
 /**
- * Read the double-submit CSRF nonce (`fb_csrf`) from the cookie jar. The
+ * Read the double-submit CSRF nonce (`fl_csrf`) from the cookie jar. The
  * server sets it on successful login and on any admin response where it is
  * still absent; state-changing requests echo it back as X-CSRF-Token.
  * @returns {string} Nonce value, or '' when the cookie is absent.
  */
 export function csrfToken() {
   if (typeof document === "undefined") return "";
-  const m = document.cookie.match(/(?:^|;\s*)fb_csrf=([^;]*)/);
+  const m = document.cookie.match(/(?:^|;\s*)fl_csrf=([^;]*)/);
   return m ? decodeURIComponent(m[1]) : "";
 }
 

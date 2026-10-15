@@ -38,7 +38,7 @@ func stderrIsCharDevice() bool {
 // adminTokenCleartextWarning returns the startup warning for an ADMIN_TOKEN
 // deployment served over plain HTTP: the proxy binary has no TLS support
 // (http.Server.ListenAndServe only), so when LISTEN_ADDR binds a
-// non-loopback interface the admin login POST and the fb_admin session
+// non-loopback interface the admin login POST and the fl_admin session
 // cookie travel in cleartext across the network. Empty when there is
 // nothing to warn about (no ADMIN_TOKEN, or loopback-only listen).
 func adminTokenCleartextWarning(adminToken, listenAddr string) string {
