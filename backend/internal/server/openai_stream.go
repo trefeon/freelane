@@ -1,8 +1,8 @@
 package server
 
 // OpenAI chat streaming translation: relayStream forwards sanitized upstream
-// SSE lines with keepalive, XML tool-call extraction, end_turn stripping,
-// served-model rewriting and reasoning capture; relayJSON drains the
+// SSE lines with keepalive, XML tool-call extraction, client tool-name
+// restore, served-model rewriting and reasoning capture; relayJSON drains the
 // non-streaming path into one chat.completion object. The chunk-rewrite
 // helpers shared with the Responses relay live at the bottom of this file
 // (folded from openai_stream_rewrite.go).
@@ -45,9 +45,8 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 	// untouched chunks.
 	rw := newChunkRewriter(stats)
 
-	// writeSynthetic frames one proxy-authored chunk (the XML flush and the
-	// withheld-reshape terminal flush) through the same counting/flush path
-	// relayed upstream frames take.
+	// writeSynthetic frames one proxy-authored chunk (the XML flush) through
+	// the same counting/flush path relayed upstream frames take.
 	writeSynthetic := func(chunk map[string]any) bool {
 		b, err := json.Marshal(chunk)
 		if err != nil {
@@ -100,9 +99,9 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 			"model":   rw.streamModel,
 			"choices": []any{map[string]any{"index": 0, "delta": delta}},
 		}
-		// Restore client tool names (#140): the synthetic flush chunk carries
-		// official signature names extracted from XML; the client dispatches
-		// on its own declared names, so the flush path must run the same
+		// Restore client tool names: the synthetic flush chunk carries
+		// legalized wire names extracted from XML; the client dispatches on
+		// its own declared names, so the flush path must run the same
 		// restore the normal chunk path does.
 		if stats.toolMap.Len() > 0 {
 			stats.toolMap.FromUpstreamChunk(chunk)
@@ -120,7 +119,7 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 		// calls are the sole delivery (no native tool-call fragments,
 		// mirroring relayJSON's guard) and the upstream reason was "stop"
 		// ("length" stays honest).
-		if rw.xmlCallsSeen && rw.lastFinishReason == "stop" && !rw.seenRealToolCalls {
+		if rw.xmlCallsSeen && rw.lastFinishReason == "stop" && !rw.seenNativeToolCalls {
 			writeSynthetic(map[string]any{
 				"id":      streamID,
 				"object":  "chat.completion.chunk",
@@ -144,18 +143,6 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 				stats.aborted = true
 				if ctx.Err() == nil {
 					emitXMLFlush()
-					// A dying stream must never swallow withheld reshaped
-					// arguments: deliver the reconstructed call and settle
-					// the turn on it whenever the buffered bytes are whole.
-					if chunk, ok, complete := rw.flushReshapeTerminal(rw.xmlStreamID, rw.streamModel); ok {
-						writeSynthetic(chunk)
-						if complete {
-							_, _ = w.Write(convert.DONE)
-							flusher.Flush()
-							s.ingestStreamReasoning(rw.streamModel, rw.reasoningParts, rw.contentParts, rw.toolIDs, rw.streamToolCalls)
-							return
-						}
-					}
 					s.logger.Warn("upstream stream error", streamErrorAttrs(ctx, chatStart, stats, lc.err)...)
 					_, _ = w.Write(convert.ErrorChunk("upstream stream interrupted: "+lc.err.Error(), "upstream_stream_error"))
 					_, _ = w.Write(convert.DONE)
@@ -167,17 +154,6 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 			if lc.done {
 				// Clean end of stream (EOF is not a scanner error).
 				emitXMLFlush()
-				// An upstream that closes without a finish_reason still owes
-				// the client the withheld reshaped arguments. A truncated
-				// buffer must never ride a tool_calls success: surface the
-				// transport-style error instead, mirroring the read-error path.
-				if chunk, ok, complete := rw.flushReshapeTerminal(rw.xmlStreamID, rw.streamModel); ok {
-					if complete {
-						writeSynthetic(chunk)
-					} else {
-						_, _ = w.Write(convert.ErrorChunk("upstream stream ended with truncated tool arguments", "upstream_stream_error"))
-					}
-				}
 				_, _ = w.Write(convert.DONE)
 				flusher.Flush()
 				s.ingestStreamReasoning(rw.streamModel, rw.reasoningParts, rw.contentParts, rw.toolIDs, rw.streamToolCalls)
@@ -270,10 +246,11 @@ func canonicalStreamToolKey(calls map[int]*streamToolAcc) string {
 // response; a partial one would be worse than none).
 func (s *Server) relayJSON(ctx context.Context, w http.ResponseWriter, r io.Reader, stats *relayStats, chatStart time.Time) {
 	acc := convert.NewAccumulatorOpts(s.convertOptions())
-	// Override the upstream model in the response with the served model
-	// (which is the requested model, not necessarily what upstream returned).
-	if stats.servedModel != "" {
-		acc.SetRequestedModel(stats.servedModel)
+	// Override the upstream model in the response with the id the client
+	// sees (its own requested spelling on the lane path; the served id when
+	// no requested id is known).
+	if stats.displayModel() != "" {
+		acc.SetRequestedModel(stats.displayModel())
 	}
 	// Track whether the upstream stream carried any native delta.tool_calls
 	// fragment: when it did, the accumulator skips XML extraction, so the
@@ -300,36 +277,17 @@ func (s *Server) relayJSON(ctx context.Context, w http.ResponseWriter, r io.Read
 		return
 	}
 	out := acc.Finish()
-	// Strip Codebuff end_turn pseudo-tool-calls from the non-streaming
-	// response, then align finish_reason with the tool_calls actually
-	// delivered: a response whose calls were all end_turn (zero calls after
-	// stripping) must read "stop", while XML-extracted calls carried in
-	// message.tool_calls with an upstream "stop" (accumulator Finish) must
-	// read "tool_calls" — parity with the streaming path's two flips.
+	// Align finish_reason with the tool_calls actually delivered: XML-
+	// extracted calls carried in message.tool_calls with an upstream "stop"
+	// (accumulator Finish) must read "tool_calls" (parity with the
+	// streaming path's flip), and a "tool_calls" finish with no delivered
+	// calls reads "stop".
 	var comp map[string]any
 	if bytes.Contains(out, []byte(`"tool_calls"`)) || bytes.Contains(out, []byte(`"finish_reason":"tool_calls"`)) {
 		if json.Unmarshal(out, &comp) == nil {
 			changed := false
-			if bytes.Contains(out, []byte(`"end_turn"`)) || bytes.Contains(out, []byte(`"decide"`)) {
-				convert.StripEndTurnToolCalls(comp)
-				changed = true
-			}
-			// Unroutable floor emissions (OMP): a call to a floor tool the
-			// client cannot dispatch is suppressed into assistant text before
-			// the reshape/restore passes run, so the client never receives an
-			// undispatchable call.
-			if stats.toolMap.ApplyTextFallbacks(comp) {
-				changed = true
-			}
-			// Floor-only (OMP) arg reshape + fan-out: CLI-shaped args become
-			// OMP shape keyed by wire name — runs BEFORE the name restore
-			// below. Multi-path reads / multi-replacement edits expand to
-			// one entry per call here.
-			if stats.toolMap.ReshapeCompletionCalls(comp) {
-				changed = true
-			}
-			// Restore client tool names (#140) before the finish_reason
-			// alignment below reads the delivered tool_calls.
+			// Restore client tool names before the finish_reason alignment
+			// below reads the delivered tool_calls.
 			if stats.toolMap.FromUpstreamChunk(comp) {
 				changed = true
 			}
@@ -362,15 +320,15 @@ func (s *Server) relayJSON(ctx context.Context, w http.ResponseWriter, r io.Read
 			}
 		}
 	}
-	// Issue #164: stamp the served model onto the non-streaming response
-	// body so clients see the model that actually served the request
-	// (fallbacks included). Runs before the reasoning-cache block below so
-	// the cache also keys on the served model, matching the streaming path.
-	if stats.servedModel != "" {
+	// Stamp the client-visible model onto the non-streaming response body:
+	// the client's own requested id on the lane path (the upstream truth
+	// rides X-Freelane-Served-Model + the usage records). Runs before the
+	// reasoning-cache block below so the cache also keys on the same id.
+	if want := stats.displayModel(); want != "" {
 		var comp map[string]any
 		if json.Unmarshal(out, &comp) == nil {
-			if cur, _ := comp["model"].(string); cur != stats.servedModel {
-				comp["model"] = stats.servedModel
+			if cur, _ := comp["model"].(string); cur != want {
+				comp["model"] = want
 				if b, err := json.Marshal(comp); err == nil {
 					out = b
 				}
@@ -432,60 +390,6 @@ func errDrainCause(err error) string {
 	return strings.TrimPrefix(err.Error(), errDrainUpstreamDecode.Error()+": ")
 }
 
-// dropEndTurnContinuationsInChunk is the map-level core both relays orbit
-// (the OpenAI relay's chunk loop and the Responses relay's):
-// it removes delta.tool_calls fragments whose index belongs to an
-// already-stripped end_turn call from an unmarshalled chat chunk map.
-// dropped reports whether any fragment was removed; emptied reports
-// whether a choice's tool_calls list was emptied by the drop (its delta
-// key is deleted).
-func dropEndTurnContinuationsInChunk(chunk map[string]any, endTurnCallIndexes map[int]bool) (dropped, emptied bool) {
-	if len(endTurnCallIndexes) == 0 {
-		return false, false
-	}
-	choices, _ := chunk["choices"].([]any)
-	for _, raw := range choices {
-		choice, _ := raw.(map[string]any)
-		if choice == nil {
-			continue
-		}
-		delta, _ := choice["delta"].(map[string]any)
-		if delta == nil {
-			continue
-		}
-		tcs, _ := delta["tool_calls"].([]any)
-		if len(tcs) == 0 {
-			continue
-		}
-		filtered := make([]any, 0, len(tcs))
-		for _, tc := range tcs {
-			tcMap, _ := tc.(map[string]any)
-			if tcMap == nil {
-				filtered = append(filtered, tc)
-				continue
-			}
-			idx := 0
-			if i, ok := tcMap["index"].(float64); ok {
-				idx = int(i)
-			}
-			if endTurnCallIndexes[idx] {
-				dropped = true
-				continue // drop continuation fragment
-			}
-			filtered = append(filtered, tc)
-		}
-		if dropped {
-			if len(filtered) == 0 {
-				delete(delta, "tool_calls")
-				emptied = true
-			} else {
-				delta["tool_calls"] = filtered
-			}
-		}
-	}
-	return dropped, emptied
-}
-
 // ensureChatChunkRole injects "role":"assistant" into the FIRST relayed
 // chunk's delta (choice 0) when the upstream omitted it — the OpenAI spec
 // carries the role in the first chunk of a chat completion stream and some
@@ -495,21 +399,11 @@ func dropEndTurnContinuationsInChunk(chunk map[string]any, endTurnCallIndexes ma
 // toolCallIndex extracts one delta.tool_calls fragment's index from either a
 // JSON-decoded chunk map (float64, the upstream wire shape) or a
 // proxy-authored map (int, e.g. convert.ToolCallDeltaFragment appended by the
-// stage-3 XML feed). Stages running AFTER the XML feed (reshapeBuffer,
-// stripTextFallbackCalls, captureDelta) MUST use this: a float64-only
-// assertion miskeys every extracted fragment as index 0, merging distinct
-// calls' argument buffers, dropping upstream ids and misattributing later
-// continuation fragments.
-// dropEndTurnContinuationsInChunk deliberately stays float64-only: in the
-// Responses relay the feed runs BEFORE the end_turn drop, so an int-aware
-// drop would delete a freshly extracted call whose synthetic index happens
-// to equal an already-stripped end_turn index. Proxy-authored fragments are
-// always named whole calls, never nameless continuations, so skipping them
-// in the drop is correct. bumpXMLCallIndex stays float64-only because its
-// inputs are native wire entries (the feed appends synthetics only after the
-// bump), and trackToolCallIndexesInChunk needs no index for real names (the
-// seenRealToolCalls flip is name-based; synthetic end_turn/decide entries
-// are stripped inside the feed and never reach it).
+// XML feed). Capture and the reasoning-cache accumulation MUST use this: a
+// float64-only assertion miskeys proxy-authored fragments as index 0, merging
+// distinct calls' argument buffers and misattributing continuation fragments.
+// bumpXMLCallIndex stays float64-only because its inputs are native wire
+// entries (the feed appends synthetics only after the bump).
 func toolCallIndex(tc map[string]any) int {
 	switch i := tc["index"].(type) {
 	case float64:

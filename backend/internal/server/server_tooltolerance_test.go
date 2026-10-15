@@ -8,16 +8,16 @@ import (
 	"testing"
 )
 
-// TestChatToolNameToleranceE2E pins the issue #140 layer end-to-end: a
-// client dispatching on THIRD-PARTY tool names (Cline's read_file /
-// write_to_file / execute_command) has them renamed to official signature
-// names on the upstream wire (so foreign_toolset / third_party_client never
-// fire), and the model's tool_call comes back carrying the CLIENT's name.
+// TestChatToolNameToleranceE2E pins the tool-name layer end-to-end for
+// third-party toolsets (Cline's read_file / write_to_file / execute_command):
+// every name satisfies the wire grammar, so the client's own names cross
+// verbatim, nothing is renamed, and the model's tool_call comes back under
+// the client's own name.
 func TestChatToolNameToleranceE2E(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
-	// Echo the OFFICIAL name, as upstream would: the model saw read_files
-	// (the renamed client tool) and calls it.
+	// Echo the client's own name, as the upstream would: the model saw
+	// read_file (forwarded verbatim) and calls it.
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		chunk := map[string]any{
@@ -29,7 +29,7 @@ func TestChatToolNameToleranceE2E(t *testing.T) {
 						"index":    float64(0),
 						"id":       "call_tol1",
 						"type":     "function",
-						"function": map[string]any{"name": "read_files", "arguments": `{"path":"config.json"}`},
+						"function": map[string]any{"name": "read_file", "arguments": `{"path":"config.json"}`},
 					}},
 				},
 				"finish_reason": nil,
@@ -62,7 +62,7 @@ func TestChatToolNameToleranceE2E(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
 	}
 
-	// Upstream saw OFFICIAL names (plus end_turn injection), never client ones.
+	// Upstream saw the client's own names verbatim.
 	var upstreamNames []string
 	for _, raw := range mock.RecordedChatBodiesSnapshot() {
 		var sent struct {
@@ -80,22 +80,21 @@ func TestChatToolNameToleranceE2E(t *testing.T) {
 		}
 	}
 	joined := strings.Join(upstreamNames, ",")
-	if !strings.Contains(joined, "read_files") {
-		t.Errorf("upstream tools missing read_files: %v", upstreamNames)
-	}
-	if !strings.Contains(joined, "run_terminal_command") {
-		t.Errorf("upstream tools missing run_terminal_command: %v", upstreamNames)
-	}
-	for _, name := range upstreamNames {
-		if name == "read_file" || name == "execute_command" {
-			t.Errorf("client names leaked upstream: %v", upstreamNames)
+	for _, want := range []string{"read_file", "execute_command", "ask_followup_question"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("upstream tools missing %s: %v", want, upstreamNames)
 		}
 	}
-	// The client sees ITS name back in the stream.
+	for _, name := range upstreamNames {
+		if name == "read_files" || name == "run_terminal_command" {
+			t.Errorf("official signature name leaked upstream: %v", upstreamNames)
+		}
+	}
+	// The client sees its own name back in the stream, nothing renamed.
 	if !strings.Contains(string(data), `"read_file"`) {
 		t.Errorf("response missing client name read_file: %s", data)
 	}
 	if strings.Contains(string(data), `"read_files"`) {
-		t.Errorf("official name leaked to client: %s", data)
+		t.Errorf("renamed name leaked to client: %s", data)
 	}
 }

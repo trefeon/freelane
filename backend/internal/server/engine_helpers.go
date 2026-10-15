@@ -81,9 +81,7 @@ func (s *Server) traceChat(model string, ms int64, status, errClass string, phas
 	// UsageRecord key names, logged only when the relay observed a real
 	// usage block. An ok-status chat with no usage block logs usage=absent
 	// instead, so a 0-token row reads as "upstream sent nothing" rather
-	// than missing data. Wire shape for gate debuggability: tools is the
-	// client-declared count, floor_only marks the OMP-family floor-only
-	// replacement.
+	// than missing data. tools is the client-declared tool count.
 	if st != nil && st.usageTotal > 0 {
 		attrs = append(attrs,
 			"input", st.usageInput,
@@ -97,9 +95,6 @@ func (s *Server) traceChat(model string, ms int64, status, errClass string, phas
 	}
 	if st != nil {
 		attrs = append(attrs, "tools", st.toolCount)
-		if st.floorOnly {
-			attrs = append(attrs, "floor_only", true)
-		}
 	}
 	for _, name := range []string{
 		phasetiming.UpstreamTTFBMS,
@@ -166,12 +161,9 @@ type chatTraceState struct {
 	usageCached    int64
 	usageReasoning int64
 	usageTotal     int64
-	// toolCount is the client-declared tools length (toolMap.ToolCount)
-	// and floorOnly whether the OMP-family floor-only wire replaced the
-	// client defs (convert floorOnlyOMP). Logged as tools=N / floor_only
-	// for wire-shape debuggability (gate verdicts key on definitions).
+	// toolCount is the client-declared tools length (toolMap.ToolCount),
+	// logged as tools=N for wire-shape debuggability.
 	toolCount int
-	floorOnly bool
 	// clientKeyHash is the client API-key identity for this request
 	// (hex(sha256(rawKey))[:16]), "" when no key matched. Finalized by
 	// chatCore; the usage ring (via the request context) and the

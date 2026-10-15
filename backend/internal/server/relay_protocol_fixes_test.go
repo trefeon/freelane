@@ -1,15 +1,15 @@
 package server
 
 // Regression tests for relay protocol fixes:
-//   1. OpenAI end_turn continuation-fragment drop must run on EVERY
-//      tool-bearing chunk, not only chunks containing the "end_turn" string.
-//   2. Anthropic streaming finalize must preserve max_tokens (and other)
+//   1. Anthropic streaming finalize must preserve max_tokens (and other)
 //      stop reasons instead of unconditionally overriding to tool_use.
-//   3. Anthropic streaming block state machine must keep the sequential
+//   2. Anthropic streaming block state machine must keep the sequential
 //      block lifecycle across interleaved tools/text/thinking fragments.
-//   4. Responses relays must surface upstream finish_reason "length" as
+//   3. Responses relays must surface upstream finish_reason "length" as
 //      status "incomplete" with incomplete_details {reason:
 //      max_output_tokens} (streaming + non-streaming).
+//   4. Client tool names legalized for the wire (grammar violations) must be
+//      restored on every streaming and non-streaming relay path.
 // Plus: Responses SSE frames carry the documented event: field, and the
 // transport-error path emits response.failed with the error attached
 // (skipping per-item done events). These drive the relays directly with
@@ -64,43 +64,6 @@ func collectSSEFrames(t *testing.T, body string) []sseFrame {
 	return out
 }
 
-// TestRelayStreamEndTurnContinuationDrop pins Fix 1: an arguments-only
-// continuation fragment for an already-stripped end_turn index must be
-// dropped even though the chunk carries no "end_turn" string. Regression:
-// the continuation drop was gated inside the `bytes.Contains(clean,
-// "end_turn")` block, so a later nameless fragment (recognizable only by
-// index) leaked as a native tool_calls entry.
-func TestRelayStreamEndTurnContinuationDrop(t *testing.T) {
-	s := testRelayServer()
-	rec := httptest.NewRecorder()
-
-	ss := strings.Join([]string{
-		testutilSSE(`{"id":"chatcmpl-cd","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_et","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"finish_reason":null}]}`),
-		// Arguments-only continuation for index 0: NO "end_turn" string.
-		testutilSSE(`{"id":"chatcmpl-cd","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"key\":\"leak\"}"}}]},"finish_reason":null}]}`),
-		testutilSSE(`{"id":"chatcmpl-cd","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
-	}, "")
-
-	s.relayStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now())
-	body := rec.Body.String()
-
-	if strings.Contains(body, `"name":"end_turn"`) {
-		t.Errorf("end_turn leaked to client: %q", truncateStr(body, 400))
-	}
-	if strings.Contains(body, `"tool_calls"`) {
-		t.Errorf("continuation fragment for stripped end_turn index leaked as tool_calls: %q", truncateStr(body, 400))
-	}
-	if strings.Contains(body, "leak") {
-		t.Errorf("stripped call's arguments leaked to client: %q", truncateStr(body, 400))
-	}
-	if !strings.Contains(body, `"finish_reason":"stop"`) {
-		t.Errorf("terminal finish_reason not rewritten to stop: %q", truncateStr(body, 400))
-	}
-	if !strings.Contains(body, "data: [DONE]") {
-		t.Error("response missing [DONE] terminator")
-	}
-}
-
 // TestAnthropicStreamMaxTokensStopReasonPreserved pins Fix 2: the streaming
 // finalize must mirror the non-streaming path (anthropicMessageFromCompletion)
 // — only "end_turn" is promoted to "tool_use" when real tool fragments were
@@ -131,10 +94,8 @@ func TestAnthropicStreamMaxTokensStopReasonPreserved(t *testing.T) {
 			want:         "tool_use",
 		},
 		{
-			name: "end_turn-only stripped",
-			fragments: []string{
-				`{"tool_calls":[{"index":0,"id":"call_e","type":"function","function":{"name":"end_turn","arguments":"{}"}}]}`,
-			},
+			name:         "tool_calls finish with zero relayed fragments demotes to end_turn",
+			fragments:    nil,
 			finishReason: "tool_calls",
 			want:         "end_turn",
 		},
@@ -492,57 +453,62 @@ func TestResponsesStreamTransportErrorFailed(t *testing.T) {
 	}
 }
 
-// TestResponsesStreamRestoresClientToolNames pins client tool-name restore
-// on the /v1/responses STREAM path: an upstream tool_call carrying the
-// official signature name (the request renamed the client's mapped tool)
-// must surface as the client's dispatch name in the emitted function_call
-// item — otherwise the client's dispatcher never routes the call.
-func TestResponsesStreamRestoresClientToolNames(t *testing.T) {
+// TestResponsesStreamRestoresLegalizedToolNames pins client tool-name
+// restore on the /v1/responses STREAM path: a client tool whose name the
+// wire grammar cannot carry (web.run) was legalized for the upstream; an
+// upstream tool_call echoing that legalized wire name must surface as the
+// client's own dispatch name in the emitted function_call item — otherwise
+// the client's dispatcher never routes the call.
+func TestResponsesStreamRestoresLegalizedToolNames(t *testing.T) {
 	s := testRelayServer()
-	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"bash"}}]}`))
+	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"web.run"}}]}`))
+	wire := convert.LegalizeWireName("web.run")
 	rec := httptest.NewRecorder()
 	ss := strings.Join([]string{
-		testutilSSE(`{"id":"chatcmpl-tn","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_r1","type":"function","function":{"name":"run_terminal_command","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":null}]}`),
+		testutilSSE(`{"id":"chatcmpl-tn","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_r1","type":"function","function":{"name":"` + wire + `","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":null}]}`),
 		testutilSSE(`{"id":"chatcmpl-tn","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
 	}, "")
 	s.relayResponsesStream(context.Background(), rec, strings.NewReader(ss), &relayStats{toolMap: tm}, time.Now(), "m", "resp_tn")
 	body := rec.Body.String()
-	if !strings.Contains(body, `"name":"bash"`) {
+	if !strings.Contains(body, `"name":"web.run"`) {
 		t.Errorf("responses stream did not restore client tool name: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, `"name":"run_terminal_command"`) {
-		t.Errorf("responses stream leaked the official tool name: %q", truncateStr(body, 400))
+	if strings.Contains(body, `"name":"`+wire+`"`) {
+		t.Errorf("responses stream leaked the legalized wire name: %q", truncateStr(body, 400))
 	}
 }
 
-// TestResponsesJSONRestoresClientToolNames pins the same restore on the
+// TestResponsesJSONRestoresLegalizedToolNames pins the same restore on the
 // non-streaming /v1/responses JSON path: the completed response's
 // function_call output item must carry the client's dispatch name.
-func TestResponsesJSONRestoresClientToolNames(t *testing.T) {
+func TestResponsesJSONRestoresLegalizedToolNames(t *testing.T) {
 	s := testRelayServer()
-	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"bash"}}]}`))
+	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"web.run"}}]}`))
+	wire := convert.LegalizeWireName("web.run")
 	rec := httptest.NewRecorder()
 	ss := strings.Join([]string{
-		testutilSSE(`{"id":"chatcmpl-tj","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_j1","type":"function","function":{"name":"run_terminal_command","arguments":"{\"command\":\"ls\"}"}}]},"finish_reason":null}]}`),
+		testutilSSE(`{"id":"chatcmpl-tj","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_j1","type":"function","function":{"name":"` + wire + `","arguments":"{\"command\":\"ls\"}"}}]},"finish_reason":null}]}`),
 		testutilSSE(`{"id":"chatcmpl-tj","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
 	}, "")
 	s.relayResponsesJSON(context.Background(), rec, strings.NewReader(ss), &relayStats{toolMap: tm}, time.Now(), "m", "resp_tj")
 	body := rec.Body.String()
-	if !strings.Contains(body, `"name":"bash"`) {
+	if !strings.Contains(body, `"name":"web.run"`) {
 		t.Errorf("responses JSON did not restore client tool name: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, `"name":"run_terminal_command"`) {
-		t.Errorf("responses JSON leaked the official tool name: %q", truncateStr(body, 400))
+	if strings.Contains(body, `"name":"`+wire+`"`) {
+		t.Errorf("responses JSON leaked the legalized wire name: %q", truncateStr(body, 400))
 	}
 }
 
 // TestOpenAIStreamXMLFlushRestoresClientToolNames pins the flush-only path:
 // a tool call extracted from an UNCLOSED XML block at stream end is relayed
 // as a synthetic native chunk that must run the same client tool-name
-// restore as the normal chunk path.
+// restore as the normal chunk path (the model echoes the legalized wire
+// name it was shown).
 func TestOpenAIStreamXMLFlushRestoresClientToolNames(t *testing.T) {
 	s := testRelayServer()
-	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"bash"}}]}`))
+	tm := convert.NewToolMapper([]byte(`{"tools":[{"type":"function","function":{"name":"web.run"}}]}`))
+	wire := convert.LegalizeWireName("web.run")
 	rec := httptest.NewRecorder()
 	// The <tool_call> block is never closed: the extractor's end-of-stream
 	// Flush releases the completed call as one synthetic native chunk.
@@ -550,15 +516,15 @@ func TestOpenAIStreamXMLFlushRestoresClientToolNames(t *testing.T) {
 		testutilSSE(`{"id":"chatcmpl-xf","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"<tool_call>"},"finish_reason":null}]}`),
 		// The OUTER <tool_call> never closes; the inner <function_call>
 		// block is complete, so the end-of-stream Flush releases the call.
-		testutilSSE(`{"id":"chatcmpl-xf","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"<function_call><function=run_terminal_command><parameter=command>pwd</parameter></function></function_call>"},"finish_reason":null}]}`),
+		testutilSSE(`{"id":"chatcmpl-xf","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"<function_call><function=` + wire + `><parameter=command>pwd</parameter></function></function_call>"},"finish_reason":null}]}`),
 	}, "")
 	s.relayStream(context.Background(), rec, strings.NewReader(ss), &relayStats{toolMap: tm}, time.Now())
 	body := rec.Body.String()
-	if !strings.Contains(body, `"name":"bash"`) {
+	if !strings.Contains(body, `"name":"web.run"`) {
 		t.Errorf("XML flush chunk did not restore client tool name: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, "run_terminal_command") {
-		t.Errorf("XML flush chunk leaked the official tool name: %q", truncateStr(body, 400))
+	if strings.Contains(body, wire) {
+		t.Errorf("XML flush chunk leaked the legalized wire name: %q", truncateStr(body, 400))
 	}
 }
 

@@ -6,15 +6,11 @@ package server
 //     empty-delta chunk with finish_reason "tool_calls" before [DONE].
 //   - P3: non-streaming /v1/responses drops upstream reasoning_content —
 //     it must surface a reasoning output item (stream/non-stream parity).
-//   - P3: the end_turn continuation-fragment drop is shared between the
-//     chat streaming relay (bytes) and the Responses relay (map): both
-//     entry points must stay byte-equivalent.
 
 import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -235,135 +231,6 @@ func TestRelayReviewFixResponsesJSONNoReasoningItem(t *testing.T) {
 	if len(resp.Output) != 1 || resp.Output[0]["type"] != "message" {
 		t.Errorf("output = %v, want exactly one message item", resp.Output)
 	}
-}
-
-// TestRelayReviewFixResponsesStreamEndTurnContinuation pins the Responses
-// relay end-to-end on the shared helper: end_turn fragments and their
-// argument continuations must never become function_call output items,
-// while real calls on other indexes survive with their arguments intact.
-func TestRelayReviewFixResponsesStreamEndTurnContinuation(t *testing.T) {
-	t.Run("continuation never leaks, real call kept", func(t *testing.T) {
-		s := testRelayServer()
-		rec := httptest.NewRecorder()
-		ss := strings.Join([]string{
-			testutilSSE(`{"id":"chatcmpl-ce","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_e","type":"function","function":{"name":"end_turn","arguments":""}}]},"finish_reason":null}]}`),
-			testutilSSE(`{"id":"chatcmpl-ce","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":null}]}`),
-			testutilSSE(`{"id":"chatcmpl-ce","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_r","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":null}]}`),
-			testutilSSE(`{"id":"chatcmpl-ce","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
-		}, "")
-		s.relayResponsesStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now(), "m", "resp_ce")
-
-		var completed map[string]any
-		for _, ev := range collectSSEFrames(t, rec.Body.String()) {
-			if ev.data["type"] == "response.completed" {
-				completed, _ = ev.data["response"].(map[string]any)
-			}
-		}
-		if completed == nil {
-			t.Fatal("response.completed missing")
-			return
-		}
-		out, _ := completed["output"].([]any)
-		var calls []map[string]any
-		for _, raw := range out {
-			if item, ok := raw.(map[string]any); ok && item["type"] == "function_call" {
-				calls = append(calls, item)
-			}
-		}
-		if len(calls) != 1 {
-			t.Fatalf("function_call items = %d (%v), want exactly the real call", len(calls), out)
-		}
-		if calls[0]["name"] != "bash" || calls[0]["arguments"] != `{"command":"pwd"}` {
-			t.Errorf("function_call = %v, want bash with its arguments", calls[0])
-		}
-	})
-
-	t.Run("end_turn-only stream relays no function_call items", func(t *testing.T) {
-		s := testRelayServer()
-		rec := httptest.NewRecorder()
-		ss := strings.Join([]string{
-			testutilSSE(`{"id":"chatcmpl-eo","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_e","type":"function","function":{"name":"end_turn","arguments":""}}]},"finish_reason":null}]}`),
-			testutilSSE(`{"id":"chatcmpl-eo","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":null}]}`),
-			testutilSSE(`{"id":"chatcmpl-eo","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
-		}, "")
-		s.relayResponsesStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now(), "m", "resp_eo")
-
-		var completed map[string]any
-		for _, ev := range collectSSEFrames(t, rec.Body.String()) {
-			if ev.data["type"] == "response.completed" {
-				completed, _ = ev.data["response"].(map[string]any)
-			}
-		}
-		if completed == nil {
-			t.Fatal("response.completed missing")
-			return
-		}
-		out, _ := completed["output"].([]any)
-		for _, raw := range out {
-			item, _ := raw.(map[string]any)
-			if item == nil || item["type"] != "function_call" {
-				continue
-			}
-			t.Errorf("end_turn-only stream leaked function_call item: %v", item)
-		}
-	})
-}
-
-// TestRelayReviewFixContinuationDropMapSemantics pins the helper's map
-// contract directly: the stripped index's delta key is deleted when the
-// list empties and surviving entries keep their original element type.
-func TestRelayReviewFixContinuationDropMapSemantics(t *testing.T) {
-	t.Run("sole fragment dropped empties the list", func(t *testing.T) {
-		chunk := map[string]any{
-			"choices": []any{map[string]any{
-				"index": float64(0),
-				"delta": map[string]any{
-					"role": "assistant",
-					"tool_calls": []any{
-						map[string]any{"index": float64(0), "function": map[string]any{"arguments": "{}"}},
-					},
-				},
-			}},
-		}
-		dropped, emptied := dropEndTurnContinuationsInChunk(chunk, map[int]bool{0: true})
-		if !dropped || !emptied {
-			t.Fatalf("(dropped, emptied) = (%t, %t), want (true, true)", dropped, emptied)
-		}
-		choice := chunk["choices"].([]any)[0].(map[string]any)
-		delta := choice["delta"].(map[string]any)
-		if _, ok := delta["tool_calls"]; ok {
-			t.Errorf("emptied tool_calls key must be deleted, got %v", delta["tool_calls"])
-		}
-		if delta["role"] != "assistant" {
-			t.Errorf("sibling delta fields must survive, got %v", delta)
-		}
-		if !reflect.DeepEqual(choice["index"], float64(0)) {
-			t.Errorf("choice fields must survive untouched")
-		}
-	})
-
-	t.Run("non-map entries pass through and keep the list alive", func(t *testing.T) {
-		chunk := map[string]any{
-			"choices": []any{map[string]any{
-				"index": float64(0),
-				"delta": map[string]any{
-					"tool_calls": []any{
-						map[string]any{"index": float64(0), "function": map[string]any{"arguments": "{}"}},
-						"kept-as-is", // non-map entries pass through untouched
-					},
-				},
-			}},
-		}
-		dropped, emptied := dropEndTurnContinuationsInChunk(chunk, map[int]bool{0: true})
-		if !dropped || emptied {
-			t.Fatalf("(dropped, emptied) = (%t, %t), want (true, false)", dropped, emptied)
-		}
-		delta := chunk["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)
-		tcs, _ := delta["tool_calls"].([]any)
-		if len(tcs) != 1 || tcs[0] != "kept-as-is" {
-			t.Errorf("tool_calls = %v, want the untouched non-map entry", tcs)
-		}
-	})
 }
 
 // TestRelayReviewFixRateLimitedLogLevel and

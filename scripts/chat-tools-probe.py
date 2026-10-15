@@ -12,16 +12,16 @@ Setup (keys stay in the environment, never in files or output):
   scripts/chat-tools-probe.py --model deepseek/deepseek-v4-flash
 
 What METHOD means here (proxy-side observable chain):
-  client OpenAI tools[] -> proxy convert (rename for mapped clients;
-  floor-only canonical replacement + arg reshape for OMP/pi-family, see
-  docs/OMP-TRANSLATION.md and docs/decisions/tool-name-translation.md)
-  -> upstream chat/completions tool_calls deltas -> proxy restore (+ reshape)
-  -> client tool_calls (client names, OMP-shaped args).
+  client OpenAI tools[] -> proxy convert (wire-name legalization of
+  names the upstream grammar rejects; client names ride verbatim otherwise)
+  -> upstream chat/completions tool_calls deltas -> proxy restore
+  -> client tool_calls (client names).
   This probe can only see the two ends: the offered tool names it sends and
   the called names the proxy returns (finish_reason tool_calls vs stop,
   choices[0].message.tool_calls[]). A called name equal to the offered name
-  means the convert round-trip restored OK; an official-signature name
-  leaking through instead means a restore bug (cite convert.ToolMapper).
+  means the convert round-trip restored OK; a legalized wire name
+  (mcp__<name>) leaking through instead means a restore bug (cite
+  convert.ToolMapper).
 
 Examples:
   FP_API_KEY=$K scripts/chat-tools-probe.py --model deepseek/deepseek-v4-flash
@@ -415,7 +415,7 @@ def main(argv):
                 print("matrix: %s=>%s RESTORED" % (offered, offered),
                       flush=True)
             elif observed and offered == force:
-                print("matrix: %s=>%s LEAK (official signature name leaked "
+                print("matrix: %s=>%s LEAK (legalized wire name leaked "
                       "-- see convert.ToolMapper)" % (offered, observed),
                       flush=True)
         if force not in observed:

@@ -131,9 +131,9 @@ func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 
 		switch cur {
-		case 1: // upstream answers the tool call: thinking + Bash + end_turn pseudo-tool
+		case 1: // upstream answers the tool call: thinking + Bash
 			_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1, `"choices":[{"index":0,"delta":{"reasoning_content":"I need to inspect the directory first.","role":"assistant"},"finish_reason":null}]`)))
-			_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1, `"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_bash_1","type":"function","function":{"name":"Bash","arguments":"{\"command\":"}},{"index":1,"id":"call_end_turn_999","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"index":0}]`)))
+			_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1, `"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_bash_1","type":"function","function":{"name":"Bash","arguments":"{\"command\":"}}]},"index":0}]`)))
 			_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1, `"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"ls -la\"}"}}]},"index":0}]`)))
 			_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1, `"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":120,"completion_tokens":32,"total_tokens":152,"completion_tokens_details":{"reasoning_tokens":18}}`)))
 			_, _ = io.WriteString(w, "data: [DONE]\n\n")
@@ -190,7 +190,6 @@ func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
 	var thinkingIdx, toolIdx = -1, -1
 	var toolName, toolID string
 	var toolBlocks int
-	var sawEndTurnBlock bool
 	for _, ev := range events1 {
 		switch ev["type"] {
 		case "content_block_start":
@@ -206,9 +205,6 @@ func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
 				toolIdx = replayEventIndex(ev)
 				toolName, _ = cb["name"].(string)
 				toolID, _ = cb["id"].(string)
-				if cb["name"] == "end_turn" {
-					sawEndTurnBlock = true
-				}
 				if input, ok := cb["input"].(map[string]any); !ok || len(input) != 0 {
 					t.Errorf("tool_use content_block_start input = %v, want empty object (deltas carry the input)", cb["input"])
 				}
@@ -231,10 +227,7 @@ func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
 		}
 	}
 	if toolBlocks != 1 {
-		t.Errorf("tool_use content_block_start count = %d, want exactly 1 (end_turn pseudo-tool must be stripped)", toolBlocks)
-	}
-	if sawEndTurnBlock {
-		t.Error("end_turn pseudo-tool leaked as a client-visible tool_use block")
+		t.Errorf("tool_use content_block_start count = %d, want exactly 1", toolBlocks)
 	}
 	if toolName != "Bash" || toolID != "call_bash_1" {
 		t.Errorf("tool_use name/id = %q/%q, want Bash/call_bash_1", toolName, toolID)

@@ -10,15 +10,10 @@
 // COMPRESS_PROMPT / CACHE_CONTROL_INJECTION / REASONING_IN_CONTENT from the
 // environment until callers supply config-derived options (issue #277).
 //
-// The one internal dependency is backend/internal/modelcat (per-model
-// reasoning-effort ladders and model classification). Envelope injection
-// (codebuff_metadata, forced stream, x-freebuff headers) is deliberately out
-// of scope — that lives in backend/internal/upstream.
-//
 // Everything here is a pure function over JSON: request sanitization
 // (parameter whitelist, developer→system role rewrite, tool-schema
-// normalization), SSE frame encoding, per-chunk stream sanitization, and the
-// non-streaming response accumulator.
+// normalization), wire-name legalization + restore, SSE frame encoding,
+// per-chunk stream sanitization, and the non-streaming response accumulator.
 package convert
 
 import (

@@ -51,30 +51,19 @@ func (s *Server) relayAnthropicJSON(ctx context.Context, w http.ResponseWriter, 
 			"failed to decode upstream stream: "+err.Error(), "upstream_error", 0)
 		return
 	}
-	// Issue #164: the message object names the proxy's served model (lease.Model,
-	// fallbacks included), not the raw requested id — fall back to the
-	// requested model only when the relay ran without a lease.
-	servedModel := stats.servedModel
-	if servedModel == "" {
-		servedModel = requestedModel
+	// The message object names the id the client sees (its own requested id
+	// on the lane path), not the raw upstream id; fall back to the
+	// requested model only when the relay ran without a lane.
+	clientModel := stats.displayModel()
+	if clientModel == "" {
+		clientModel = requestedModel
 	}
-	// Unroutable floor emissions (OMP): suppress calls the client cannot
-	// dispatch into assistant text before the reshape/restore passes run.
-	// Every non-streaming leg keys pre-restore on the LEGALIZED wire name
-	// and renders its own envelope from the same restored call — no leg
-	// invents names.
-	convert.StripEndTurnToolCalls(completion)
-	stats.toolMap.ApplyTextFallbacks(completion)
-	// Floor-only (OMP) arg reshape + fan-out BEFORE the name restore below:
-	// CLI-shaped args become OMP shape keyed by wire name, multi-path reads
-	// and multi-replacement edits expanding to one tool_use block each.
-	stats.toolMap.ReshapeCompletionCalls(completion)
-	// Restore client tool names (#140) BEFORE the Anthropic translation
-	// reads them: tool_use blocks must carry the client's dispatch name.
+	// Restore client tool names BEFORE the Anthropic translation reads
+	// them: tool_use blocks must carry the client's dispatch name.
 	stats.toolMap.FromUpstreamChunk(completion)
 	// Strict gate: unusable arguments for a strict:true tool fail the turn
 	// with 400 invalid_tool_arguments; loose tools keep the legacy {} input.
-	msgObj, err := anthropicMessageFromCompletionStrict(completion, servedModel, strictToolsFromRequest(r))
+	msgObj, err := anthropicMessageFromCompletionStrict(completion, clientModel, strictToolsFromRequest(r))
 	if err != nil {
 		stats.aborted = true
 		s.writeAnthropicError(w, r, http.StatusBadRequest, err.Error(), invalidToolArgumentsCode, 0)
@@ -174,12 +163,12 @@ func (s *Server) relayAnthropicJSON(ctx context.Context, w http.ResponseWriter, 
 // the per-tool strict lookup: tool_use input for a tool declared
 // strict:true must parse as a JSON object, else an error is returned for
 // the caller to surface as 400 invalid_tool_arguments.
-func anthropicMessageFromCompletionStrict(completion map[string]any, servedModel string, strictTools map[string]bool) (map[string]any, error) {
+func anthropicMessageFromCompletionStrict(completion map[string]any, clientModel string, strictTools map[string]bool) (map[string]any, error) {
 	id, _ := completion["id"].(string)
 	if id == "" {
 		id = "msg_" + randHexString(10)
 	}
-	model := servedModel
+	model := clientModel
 	if model == "" {
 		model, _ = completion["model"].(string)
 	}
@@ -215,13 +204,6 @@ func anthropicMessageFromCompletionStrict(completion map[string]any, servedModel
 						}
 						fn, _ := tc["function"].(map[string]any)
 						name, _ := fn["name"].(string)
-						// Wire-keyed strip already ran (StripEndTurnToolCalls
-						// pre-restore); this restored-name guard is safety
-						// for end_turn-shaped emissions that survived as
-						// identity (end_turn/decide restore by identity).
-						if name == "end_turn" || name == "decide" {
-							continue // strip proxy-injected pseudo tool
-						}
 						args, _ := fn["arguments"].(string)
 						toolID, _ := tc["id"].(string)
 						// Stable upstream ids through relay; deterministic

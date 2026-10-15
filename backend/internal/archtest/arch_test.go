@@ -11,14 +11,13 @@
 // package or a new edge slip through as "not yet forbidden". An allowlist
 // fails loudly on ANY unknown edge or package, forcing a conscious decision.
 //
-//   - Leaves (attrib, config, lanes, notify, phasetiming, ratelimit,
+//   - Leaves (config, lanes, notify, phasetiming, ratelimit,
 //     reasoningcache, store, tokenestimate, updatecheck, cli/port,
-//     cli/update, cli/service, convert/packs, lanewire/testmock): zero
+//     cli/update, cli/service, lanewire/testmock): zero
 //     internal imports. They own facts; they do not know about the rest of
 //     the system. lanes also owns the model-id resolver (lanes.ResolveModel).
 //     cli/setup reads lanes' built-in table only.
-//   - convert: pure JSON transformation. Only attrib (the shared
-//     commit-attribution strip) and its own packs child layer.
+//   - convert: pure JSON transformation, stdlib only.
 //   - Middle layers (telemetry, logring, testutil, lanewire, dashboard,
 //     admin, cli/doctor): exactly the edges below. Never upward into server.
 //   - server: top of the internal stack, imports everything (including
@@ -49,7 +48,6 @@ const modulePrefix = "freelane/backend/"
 // Keys must match the actual package dirs; unknown dirs fail the test.
 var allowed = map[string][]string{
 	// ---- bottom layer: own facts, know nothing ----
-	"internal/attrib":         {}, // shared commit-attribution strip, stdlib only (both wire layers may import it)
 	"internal/config":         {}, // bottom layer; see config/layer_imports_test.go
 	"internal/notify":         {},
 	"internal/phasetiming":    {},
@@ -65,10 +63,7 @@ var allowed = map[string][]string{
 	"internal/testutil":  {"internal/config"},
 
 	// ---- layer 2: protocol/wire ----
-	"internal/convert": { // pure JSON transforms; see convert/layer_reviewfix_test.go
-		"internal/attrib",        // shared commit-attribution strip (stdlib-only leaf; see attrib/commit.go)
-		"internal/convert/packs", // convert-owned child layer (stdlib-only, no cycle possible)
-	},
+	"internal/convert": {}, // pure JSON transforms, stdlib only; see convert/layer_reviewfix_test.go
 	"internal/lanewire": { // keyless lane transport (ADR keyless-lanes)
 		"internal/lanes", // the lane table it speaks; downward, acyclic
 	},

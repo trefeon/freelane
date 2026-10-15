@@ -42,17 +42,19 @@ func TestConformanceRooStrictSchemaPreserved(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 200))
 	}
 
-	// The upstream sees the canonical CLI definition under the renamed
-	// tool (substitution policy): canonical required/additionalProperties
-	// survive, the client's strict flag is superseded by the canonical
-	// def (which carries no strict marker).
+	// The upstream sees the client's tool verbatim (execute_command
+	// satisfies the wire grammar): the strict flag and the full parameters
+	// shape ride untouched.
 	recorded := mock.LastChatBody()
-	for _, want := range []string{`"additionalProperties":false`, `"required":["command"]`} {
+	for _, want := range []string{
+		`"name":"execute_command"`, `"strict":true`,
+		`"additionalProperties":false`, `"required":["command"]`,
+	} {
 		if !strings.Contains(recorded, want) {
-			t.Errorf("upstream body missing canonical marker %s: %s", want, truncate(recorded, 500))
+			t.Errorf("upstream body missing verbatim marker %s: %s", want, truncate(recorded, 500))
 		}
 	}
-	if !strings.Contains(recorded, `"run_terminal_command"`) {
-		t.Errorf("upstream body missing renamed tool: %s", truncate(recorded, 400))
+	if strings.Contains(recorded, "run_terminal_command") {
+		t.Errorf("upstream body carries a renamed tool: %s", truncate(recorded, 400))
 	}
 }

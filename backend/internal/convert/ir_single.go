@@ -6,58 +6,24 @@ import (
 	"strings"
 )
 
-// ir_single.go — the single owners (Slice 1 owner, IR authoritative).
-//
-// Deferred cutover: the IR decides, annotates, and asserts agreement via
-// CheckWire; the JSON appliers remain the byte-emitting path until cutover,
-// when both the legacy path and the assertion are deleted together. Until
-// then there is exactly ONE of each:
+// ir_single.go — the single owners.
 //
 //   - NormalizeRequestMappedIR is the ONE request normalize. All callers go
 //     through NormalizeRequestMappedOpts; no second normalize may be added.
-//   - ApplyFloorAndSubstitute is the ONE floor+substitute. It runs the Emit
+//   - ApplyWireNameMapping is the ONE wire-name applier. It runs the Emit
 //     appliers in their documented order; no caller may invoke
-//     SubstituteCanonicalDefinitions / floorOnlyOMP / RegisterFloorFallbacks /
-//     RenameMessagesToolCalls / foldResumedHistoryCalls directly.
-//   - RenderTextFallbackSingle is the ONE text-fallback renderer. Response
-//     legs (chat, streaming withhold+flush, Anthropic, Responses) restore
-//     client names/shapes through RenderIRCalls, which funnels every
-//     unroutable call through it; no leg may consult the fallback tables
-//     directly.
-//   - WithholdStreamArgs + FinalizeStreamedCall (tools_reshape.go) is
-//     the ONE withhold/flush owner. Server adapters
-//     (openai_chunk_pipeline.go reshapeBuffer/reshapeFlush/
-//     stripTextFallbackCalls, stream_parity.go noteAnthropicWithhold/finalize)
-//     are thin adapters that delegate to it — see ir_withhold.go seam doc.
-//   - LegalizedCanonicalDefs (ir_legalize.go) is the ONE wire-def
-//     constructor, run once at pack-load (packs: omp, pi, codex, generic,
-//     pi-windows).
+//     RenameMessagesToolCalls / RenameRequestToolChoice directly.
 //
 // Wire bytes are byte-identical by construction: the single owners call the
 // established appliers in their pre-existing order; the IR only annotates and
 // asserts.
 
-// ApplyFloorAndSubstitute runs the floor+substitute Emit appliers in their
-// documented order on payload. Family comes from the already-detected mapper
-// family (mapper.family set by the caller before invocation).
-func ApplyFloorAndSubstitute(payload map[string]any, mapper *ToolMapper) {
-	SubstituteCanonicalDefinitions(payload)
-	if mapper.family == familyOMP {
-		floorOnlyOMP(payload)
-		mapper.RegisterFloorFallbacks()
-		mapper.RenameMessagesToolCalls(payload)
-		foldResumedHistoryCalls(payload)
-	}
+// ApplyWireNameMapping runs the wire-name Emit appliers in their documented
+// order on payload: prior-message tool-call names first, then the request's
+// tool_choice pin.
+func ApplyWireNameMapping(payload map[string]any, mapper *ToolMapper) {
+	mapper.RenameMessagesToolCalls(payload)
 	mapper.RenameRequestToolChoice(payload)
-}
-
-// RenderTextFallbackSingle is the ONE text-fallback renderer: classifies one
-// wire call for the mapper's family and returns the rendered text + kind.
-// Delegates to ToolMapper.TextFallback so the IR path and the legacy relay
-// path (ApplyTextFallbacks, FinalizeStreamedCall, chat-streaming flush) cannot
-// disagree: one classifier, every leg.
-func RenderTextFallbackSingle(m ToolMapper, wireName, args string) (string, TextFallbackKind) {
-	return m.TextFallback(wireName, args)
 }
 
 // SanitizeBeforeConvert is the named sanitize stage: orphan call/result
@@ -82,7 +48,7 @@ func echoWireEnabled() bool {
 }
 
 // debugLogWire pretty-prints the wire body size + head for the echo. Kept
-// small: full bodies can be 77KB+ (OMP system prompt); the echo truncates.
+// small: full bodies can be 77KB+ (large system prompts); the echo truncates.
 func debugLogWire(tag string, wire []byte) {
 	const head = 4096
 	s := string(wire)

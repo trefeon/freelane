@@ -8,14 +8,13 @@ import (
 )
 
 // The universal wire-name guarantee, in one place: whatever a client calls its
-// tools — known mapping, foreign harness name, client MCP name, dotted
-// namespacing, spaces, non-ASCII, or 200 characters of generated name — the
-// request must reach the upstream in a shape its tools endpoint accepts, and
-// every wire name must come back to the client as the name the client sent.
-// A single illegal name used to fail the whole upstream request
-// (reference/agents/Codewhale registers `web.run`,
+// tools — client MCP name, dotted namespacing, spaces, non-ASCII, or 200
+// characters of generated name — the request must reach the upstream in a
+// shape its tools endpoint accepts, and every wire name must come back to the
+// client as the name the client sent. A single illegal name used to fail the
+// whole upstream request (reference/agents/Codewhale registers `web.run`,
 // crates/tui/src/tools/web_run.rs:356), which made the proxy unusable for any
-// client outside the mapping table that emitted one.
+// client that emitted one.
 
 // wireNameGrammar is the upstream's documented function-name rule
 // ("must be a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum
@@ -57,9 +56,6 @@ func TestWireVirtualNameGrammar(t *testing.T) {
 			}
 			if tc.want != "" && got != tc.want {
 				t.Errorf("wireVirtualName(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-			if ForeignHarnessToolNames[got] {
-				t.Errorf("wireVirtualName(%q) = %q, a foreign harness name", tc.in, got)
 			}
 			if prev, dup := seen[got]; dup {
 				t.Errorf("wireVirtualName collision: %q and %q both map to %q", prev, tc.in, got)
@@ -150,22 +146,22 @@ func restoreViaChunk(mapper ToolMapper, shape, wire string) string {
 }
 
 // TestUniversalClientToolNamesRoundTrip is the cross-client guarantee: a
-// toolset mixing official, mapped, foreign-harness, unknown and wire-illegal
-// names must reach the upstream in a legal, unique, non-foreign shape and
-// restore byte-exactly to the client's own names on every response path.
+// toolset mixing legal, unknown and wire-illegal names (including duplicates)
+// must reach the upstream in a legal, unique shape and restore byte-exactly
+// to the client's own names on every response path.
 func TestUniversalClientToolNamesRoundTrip(t *testing.T) {
 	cases := []struct {
 		name  string
 		tools []string
 	}{
 		{
-			name: "opencode v2 dual shell plus illegal names",
+			name: "dual shell plus illegal names",
 			tools: []string{
-				"glob",                  // official, verbatim
-				"bash",                  // mapped -> run_terminal_command
-				"Bash",                  // foreign harness name -> virtualized
+				"glob",                  // legal, verbatim
+				"bash",                  // legal, verbatim
+				"Bash",                  // distinct legal casing, verbatim
 				"daydream",              // unknown but legal -> verbatim
-				"complete_compaction",   // new upstream custom tool -> verbatim
+				"complete_compaction",   // legal -> verbatim
 				"web.run",               // Codewhale dotted name -> legalized
 				"web fetch",             // space -> legalized
 				"a/b",                   // slash -> legalized
@@ -182,11 +178,11 @@ func TestUniversalClientToolNamesRoundTrip(t *testing.T) {
 			tools: []string{"a.b", "a b", "a/b"},
 		},
 		{
-			name:  "illegal name shadowing an official name",
+			name:  "illegal name beside its sanitized spelling",
 			tools: []string{"read files", "read_files"},
 		},
 		{
-			name:  "illegal name shadowing a foreign name",
+			name:  "illegal name beside a similar legal name",
 			tools: []string{"exec command", "exec_command"},
 		},
 	}
@@ -194,8 +190,8 @@ func TestUniversalClientToolNamesRoundTrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			wireTools, mapper := normalizeToolNames(t, tc.tools)
 
-			// One wire entry per client tool; the injected signature tools
-			// are appended, so wire index i belongs to client tool i.
+			// One wire entry per client tool; wire index i belongs to
+			// client tool i.
 			if len(wireTools) < len(tc.tools) {
 				t.Fatalf("wire tools = %d, want at least the %d client tools", len(wireTools), len(tc.tools))
 			}
@@ -205,9 +201,6 @@ func TestUniversalClientToolNamesRoundTrip(t *testing.T) {
 				wire, _ := fn["name"].(string)
 				if !wireNameGrammar.MatchString(wire) {
 					t.Errorf("client tool %q reached the wire as %q, which the upstream tools grammar rejects", client, wire)
-				}
-				if ForeignHarnessToolNames[wire] {
-					t.Errorf("client tool %q reached the wire as foreign harness name %q", client, wire)
 				}
 				if prev, dup := seen[wire]; dup {
 					t.Errorf("wire name %q used by both %q and %q — strict upstreams reject duplicate tool names", wire, tc.tools[prev], client)
@@ -222,25 +215,26 @@ func TestUniversalClientToolNamesRoundTrip(t *testing.T) {
 					}
 				}
 			}
-
-			if v := ClassifyWireTools(wireTools); len(v.Genuine) == 0 {
-				t.Errorf("wire reads with no genuine signature tool (names %v)", v.Names)
-			} else if sig := WireForeignSignal(v); sig != "" {
-				t.Errorf("wire reads %q, want empty (foreign harness %v)", sig, v.ForeignHarness)
-			}
 		})
 	}
 }
 
 // TestIllegalToolNameKeepsItsOwnIdentity: legalizing a name must not change
 // which client tool the model's call belongs to, including when the legalized
-// form spells an official name (read files -> read_files).
+// form is close to a legal name another tool carries (read files vs
+// read_files).
 func TestIllegalToolNameKeepsItsOwnIdentity(t *testing.T) {
 	wireTools, mapper := normalizeToolNames(t, []string{"read files", "read_files"})
 	first, _ := wireTools[0].(map[string]any)["function"].(map[string]any)["name"].(string)
 	second, _ := wireTools[1].(map[string]any)["function"].(map[string]any)["name"].(string)
 	if first == "read_files" {
-		t.Fatalf("the legalized dotted name claimed the official wire name %q — the real read_files tool lost its identity by array order", first)
+		t.Fatalf("the legalized spaced name claimed the wire name %q — the real read_files tool lost its identity by array order", first)
+	}
+	if first != LegalizeWireName("read files") {
+		t.Errorf("wire name for \"read files\" = %q, want %q", first, LegalizeWireName("read files"))
+	}
+	if second != "read_files" {
+		t.Errorf("legal read_files wire name = %q, want verbatim", second)
 	}
 	if got := mapper.RestoreName(first); got != "read files" {
 		t.Errorf("RestoreName(%q) = %q, want \"read files\"", first, got)

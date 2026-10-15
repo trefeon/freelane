@@ -78,9 +78,9 @@ func TestConformanceContinueDualAuthIncludeUsage(t *testing.T) {
 		"x-api-key":     "continue-key",
 		"Authorization": "Bearer continue-key",
 	}
-	// execute_shell is NOT in the proxy's clientToOfficial tool map
-	// (internal/convert/toolmap.go), so it round-trips verbatim — keeping the
-	// recorded-body assertion about the tool shape unambiguous.
+	// execute_shell satisfies the wire-name grammar, so the tool shape
+	// round-trips verbatim — keeping the recorded-body assertion about the
+	// tool shape unambiguous.
 	reqBody := `{
 		"model": "` + modelA + `",
 		"messages": [{"role": "user", "content": "Hi"}],
@@ -109,15 +109,16 @@ func TestConformanceContinueDualAuthIncludeUsage(t *testing.T) {
 	}
 
 	// Upstream record: stream_options survives the whitelist
-	// (internal/convert/convert.go upstreamKeys), and the Continue tool shape
-	// round-trips virtualized (mcp__execute_shell). json.Marshal sorts object
-	// keys, so assert the parameters sub-keys individually rather than a
-	// whole-object substring.
+	// (internal/convert/convert.go upstreamKeys), and the Continue tool
+	// shape crosses verbatim — execute_shell satisfies the wire grammar, so
+	// its name, description and schema ride untouched. json.Marshal sorts
+	// object keys, so assert the parameters sub-keys individually rather
+	// than a whole-object substring.
 	recorded := mock.RecordedChatBodies[0]
 	for _, want := range []string{
 		`"stream_options":{"include_usage":true}`,
 		`"type":"function"`,
-		`"name":"mcp__execute_shell"`,
+		`"name":"execute_shell"`,
 		`"strict":false`,
 		`"type":"object"`,
 	} {

@@ -8,10 +8,10 @@ import (
 )
 
 // ir_sanitize.go — sanitize-before-convert named stage + deterministic
-// per-(turn,index) id synthesis (Slice 1 owner).
+// per-(turn,index) id synthesis.
 //
-// SanitizeRequestPayload runs BEFORE any translation (Decode → Sanitize →
-// Own → Substitute+Floor → Emit). It repairs orphan call/result shapes so a
+// SanitizeRequestPayload runs BEFORE any wire-name mapping (Decode →
+// Sanitize → Own → Emit). It repairs orphan call/result shapes so a
 // resumed or compacted history can never fail the turn:
 //
 //   - assistant tool_calls entries with no usable function name are dropped
@@ -99,11 +99,8 @@ func sanitizeMessagesHistory(payload map[string]any, turn string) int {
 	}
 	// Pass 2 is deliberately ABSENT: orphan role:tool echoes (a result with
 	// no call in the same request, e.g. Responses function_call_output replay
-	// of a previous turn) are legitimate context and must ride through.
-	// Orphan-result repair for floor-only resumed history lives where it
-	// belongs — foldResumedHistoryCalls (tools_floor.go), gated on familyOMP
-	// where undeclared history calls would trip the gate. The generic
-	// sanitize stage never drops a tool echo.
+	// of a previous turn) are legitimate context and must ride through. The
+	// generic sanitize stage never drops a tool echo.
 	return repairs
 }
 
@@ -123,22 +120,6 @@ func SynthesizeCallID(turn string, index int) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s#%d", base, index)))
 	tail := hex.EncodeToString(sum[:])[:6]
 	return fmt.Sprintf("%s-call-%d-%s", base, index, tail)
-}
-
-// EnsureIRCallIDs fills empty IRCall IDs deterministically from (turn,index).
-// Calls that already carry an id keep it; fan-out suffixing
-// (<id>-fanout-<k>) applies downstream on the ensured ids.
-func EnsureIRCallIDs(calls []IRCall, turn string) []IRCall {
-	for i := range calls {
-		if strings.TrimSpace(calls[i].ID) == "" {
-			idx := calls[i].Index
-			if idx == 0 && i != 0 {
-				idx = i
-			}
-			calls[i].ID = SynthesizeCallID(turn, idx)
-		}
-	}
-	return calls
 }
 
 func sanitizeIDBase(s string) string {

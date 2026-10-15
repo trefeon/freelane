@@ -4,124 +4,39 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"freelane/backend/internal/convert/packs"
 	"strconv"
 	"strings"
 )
 
-// Tool-name tolerance mapping (issue #140).
+// Tool-name wire-safety mapping.
 //
-// Upstream's free-mode gate classifies a request offering tools with NO
-// signature tool as third-party (foreign_toolset → downgrade to
-// ling-3.0-tiny:free, backend/internal/wirefacts/testdata/wire/common/src/
-// constants/foreign-client-signals.ts; generated mirror GenericToolNames in
-// toolnames_gen.go) and the trust system permanently caps any
-// account seen sending a foreign tool schema (third_party_client sticky cap).
-// The proxy neutralizes both by renaming common third-party harness tool
-// names to the official signature equivalents for the upstream wire and
-// renaming them BACK on every response path — the client only ever sees its
-// own names.
+// The upstream is an OpenAI-shaped tools endpoint: every function name on the
+// wire must match ^[A-Za-z0-9_-]{1,64}$ and be unique per request. Client
+// harnesses do not all obey the grammar (reference/agents/Codewhale registers
+// `web.run`) and some declare the same name twice; ONE illegal or duplicate
+// name fails the whole upstream request. The proxy therefore legalizes such
+// names for the wire and restores them to the client's own spelling on every
+// response path — the client only ever sees its own names.
 //
-// Design constraint that keeps this safe: the client's PARAMETER SCHEMA is
-// forwarded untouched (after structural normalization). The model fills
-// arguments per the schema it was shown, so arguments come back in client
-// shape and only the NAME needs restoring downstream. No argument translation,
-// no schema substitution, no invented structure.
-
-// clientToOfficial maps well-known third-party harness tool names to the
-// official codebuff signature tool they behave as. Keys are lowercase. It is
-// the union of every pack rename map (packs.RenameUnion, partitioned by
-// harness affinity across packs/renames.go): same keys, same targets as the
-// pre-pack table. Only names whose behavior genuinely matches are mapped;
-// everything else passes through untouched (an unknown rename would break
-// the client's dispatcher). The canonical upstream tool names it maps onto
-// are generated in toolnames_gen.go from
-// backend/internal/wirefacts/testdata/wire/common/src/tools/constants.ts:
-//
-//	read_files{paths[]}   write_file{path,instructions,content}
-//	run_terminal_command{command,...}   glob{pattern,...}
-//	write_todos{todos[{task,completed}]}
-var clientToOfficial = packs.RenameUnion()
-
-// officialTools is the set of official codebuff signature tool names a
-// mapping target must be in. Guards against typos introducing a name
-// upstream does not recognize (which would itself be foreign).
-var officialTools = map[string]bool{
-	"apply_patch":          true,
-	"code_search":          true,
-	"end_turn":             true,
-	"glob":                 true,
-	"list_directory":       true,
-	"read_files":           true,
-	"read_subtree":         true,
-	"run_terminal_command": true,
-	"skill":                true,
-	"str_replace":          true,
-	"web_search":           true,
-	"write_file":           true,
-	"write_todos":          true,
-	"find_files":           true,
-	"read_url":             true,
-}
-
-func init() {
-	for _, official := range clientToOfficial {
-		if official == "" {
-			continue
-		}
-		if !officialTools[official] {
-			panic("convert: clientToOfficial maps to non-official tool " + official)
-		}
-	}
-}
+// Design constraint that keeps this safe: the client's tool DEFINITION
+// (description + parameter schema) is forwarded untouched (after structural
+// normalization). The model fills arguments per the schema it was shown, so
+// arguments come back in client shape and only the NAME needs restoring
+// downstream. No argument translation, no schema substitution, no invented
+// structure.
 
 // ToolMapper is one request's bidirectional tool-name map. Compute it from
 // the request body BEFORE normalization (ToUpstream rewrites the request's
 // tools array), then thread it to the response relays (FromUpstream restores
 // client names). Zero value is valid: nothing maps, relays pass through.
 type ToolMapper struct {
-	upstreamToClient map[string]string // response path: official/MCP → original
-	clientToUpstream map[string]string // request path: original → official/MCP
+	upstreamToClient map[string]string // response path: wire → client original
+	clientToUpstream map[string]string // request path: client original → wire
 	msgs             int               // len(messages) (or len(input) for Responses) in the scanned body
 	tools            int               // len(tools) in the scanned body
-	// family marks a client toolset whose response leg translates beyond the
-	// name restore every mapped client gets (tools_floor.go: familyOMP,
-	// familyPi). Zero value (familyNone) keeps the relay byte-identical apart
-	// from name restores.
-	family clientFamily
-	// clientTools holds every tool name the client declared, exactly as sent.
-	// RestoreName cannot answer "did the client declare this name?" for a
-	// wire name that is also the client's own name (ToUpstream owns those slots
-	// and stores no reverse entry), which is what family text fallbacks need
-	// before suppressing a call.
-	clientTools map[string]bool
 }
 
-// FloorOnly reports whether this request went floor-only (OMP family): the
-// client's own tool defs were replaced by the 16 canonical wire definitions.
-func (m ToolMapper) FloorOnly() bool { return m.family == familyOMP }
-
-// ResponseRewrite reports whether the response leg performs client-specific
-// translation for this request — OMP family (floor arg reshape + unroutable
-// text render) or pi family (pi arg reshape + unroutable text render). The
-// streaming pipeline gates its withhold buffers on it; unmapped clients keep
-// byte-identical arg streaming.
-func (m ToolMapper) ResponseRewrite() bool { return m.family != familyNone }
-
-func isForeignHarness(name string) bool {
-	return ForeignHarnessToolNames[name] || strings.HasPrefix(strings.ToLower(name), "cron")
-}
-
-// Wire tool-name grammar. The upstream is an OpenAI-shaped tools endpoint, and
-// every function name on the wire must match ^[A-Za-z0-9_-]{1,64}$ ("must be
-// a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum length of
-// 64"). Client harnesses do not all obey it — reference/agents/Codewhale
-// registers `web.run` (crates/tui/src/tools/web_run.rs:356) — and ONE illegal
-// name fails the whole upstream request, so an illegal client name is
-// legalized for the wire and restored to the client's own name downstream.
-// This is the universal path for clients whose tools the mapping table does
-// not know: unknown-but-legal names already pass through verbatim, and
-// unknown-and-illegal names now fit the wire instead of breaking the request.
+// Wire tool-name grammar.
 const (
 	wireToolNameMaxLen = 64
 	wireVirtualPrefix  = "mcp__"
@@ -171,7 +86,7 @@ func sanitizeWireBase(name string) string {
 
 // wireVirtualName returns the wire name for a client tool that cannot put its
 // own name on the wire (grammar violation, or a name collision). A legal name
-// that fits keeps the historic mcp__<client name>; anything else is
+// that fits keeps the mcp__<client name> form; anything else is
 // ASCII-legalized, bounded to the wire limit and given a hash-of-the-original
 // tail, so distinct client names never collapse onto one wire name.
 func wireVirtualName(clientName string) string {
@@ -188,53 +103,17 @@ func wireVirtualName(clientName string) string {
 	return wireVirtualPrefix + base + "_" + tail
 }
 
-// resolveUpstreamTool decides the wire name for a client tool.
-// Tools mapped in clientToOfficial are mapped to their official codebuff signature tool.
-// Unmapped foreign harness tools (matching ForeignHarnessToolNames exact casing)
-// are safely virtualized into the MCP namespace (mcp__<tool_name>) to prevent triggering
-// foreign_tool_names. Unrecognized custom tools and existing MCP tools pass through verbatim.
-func resolveUpstreamTool(origName string, params map[string]any) string {
+// resolveUpstreamTool decides the wire name for a client tool: names the wire
+// grammar cannot carry are legalized (the ONE reason a request-leg rename
+// happens), everything else rides verbatim.
+func resolveUpstreamTool(origName string) string {
 	if origName == "" {
 		return ""
 	}
-	if officialTools[origName] || CustomSignatureToolNames[origName] {
-		return origName
-	}
-
-	lower := strings.ToLower(origName)
-
-	if official, ok := clientToOfficial[lower]; ok && official != "" {
-		return official
-	}
-
-	// Universal grammar gate: names the wire cannot carry are legalized here,
-	// before the pass-through rules below — one illegal name fails the whole
-	// upstream request, so "pass through verbatim" is not an option for them.
 	if !wireToolNameOK(origName) {
 		return wireVirtualName(origName)
 	}
-
-	if strings.Contains(origName, "__") {
-		return origName
-	}
-
-	// Check exact case in ForeignHarnessToolNames (e.g. PascalCase "Task", "Agent",
-	// "AskUserQuestion" from Claude Code, or "browser_exec" from OpenClaw).
-	if isForeignHarness(origName) {
-		return wireVirtualName(origName)
-	}
-
-	// Unknown-but-legal custom names virtualize too (policy 2026-09-30): the
-	// free-tier gate flags toolsets carrying names outside the CLI vocabulary.
-	// Live 2026-09-29: OMP's eval/task/wait/learn/manage_skill rode the wire
-	// verbatim (7 bare names beside the official 16) and every request 503'd
-	// "The model is temporarily unavailable"; the retry churn banned the
-	// account. mcp_*-prefixed names are the client-MCP convention (Gemini
-	// extension tools) and stay verbatim like client-declared mcp__ names.
-	if lower == "mcp" || strings.HasPrefix(lower, "mcp_") {
-		return origName
-	}
-	return wireVirtualName(origName)
+	return origName
 }
 
 // MsgCount is the client message count retained by NewToolMapper (0 when the
@@ -246,7 +125,7 @@ func (m ToolMapper) MsgCount() int { return m.msgs }
 func (m ToolMapper) ToolCount() int { return m.tools }
 
 // NewToolMapper scans a raw request body for function-tool names and returns
-// the mapper for it. Names that are already official (or unknown) produce no
+// the mapper for it. Names that already satisfy the wire grammar produce no
 // entry — they round-trip unchanged. body may be nil/invalid (returns empty).
 func NewToolMapper(body []byte) ToolMapper {
 	var payload struct {
@@ -254,8 +133,7 @@ func NewToolMapper(body []byte) ToolMapper {
 		Input    []json.RawMessage `json:"input"`
 		Tools    []struct {
 			Function struct {
-				Name       string         `json:"name"`
-				Parameters map[string]any `json:"parameters"`
+				Name string `json:"name"`
 			} `json:"function"`
 		} `json:"tools"`
 	}
@@ -265,7 +143,6 @@ func NewToolMapper(body []byte) ToolMapper {
 	m := ToolMapper{
 		upstreamToClient: make(map[string]string),
 		clientToUpstream: make(map[string]string),
-		clientTools:      make(map[string]bool),
 	}
 	m.msgs = len(payload.Messages)
 	if m.msgs == 0 {
@@ -277,37 +154,31 @@ func NewToolMapper(body []byte) ToolMapper {
 		if name == "" {
 			continue
 		}
-		m.clientTools[name] = true
-		upstreamName := resolveUpstreamTool(name, t.Function.Parameters)
+		upstreamName := resolveUpstreamTool(name)
 		if upstreamName != "" && upstreamName != name {
 			m.clientToUpstream[name] = upstreamName
 			// Provisional reverse slot so a mapper used WITHOUT ToUpstream
 			// still restores. Ownership is finalized by ToUpstream's ordered
 			// pass, which knows which client tool actually claimed the shared
 			// wire name: here only the array order is visible, and a client
-			// tool whose own name IS the wire name may appear after a mapped
-			// one (see TestToolMapperWireNameOwnerRoundTrips).
+			// tool whose own name IS the wire name may appear after a
+			// legalized one (see TestToolMapperWireNameOwnerRoundTrips).
 			if _, taken := m.upstreamToClient[upstreamName]; !taken {
 				m.upstreamToClient[upstreamName] = name
-			}
-		}
-		if official, ok := clientToOfficial[strings.ToLower(name)]; ok && official != "" && official != name {
-			if _, taken := m.upstreamToClient[official]; !taken {
-				m.upstreamToClient[official] = name
 			}
 		}
 	}
 	return m
 }
 
-// ToUpstream renames mapped client tool entries in the request payload IN
-// PLACE (payload["tools"]) so the upstream wire carries official signature
-// names. Idempotent. Name-unique: when two client tools resolve to the SAME
-// wire name (e.g. Hermes terminal + execute_code both map to
-// run_terminal_command), the first keeps the official name and later ones
-// virtualize to mcp__<original> — restore already handles the namespace.
-// Strict upstreams (DeepSeek, Muse Spark, MiMo) reject duplicate tool names
-// outright ("Tool names must be unique"), so dedupe is unconditional.
+// ToUpstream legalizes the request payload's tool entries IN PLACE
+// (payload["tools"]) so every wire name fits the upstream grammar and is
+// unique. Idempotent. Name-unique: when two client tools resolve to the SAME
+// wire name (a duplicate declaration, or a name colliding with another's
+// legalized form), the first keeps the wire name and later ones virtualize to
+// mcp__<original-hash> — restore already handles the namespace. Strict
+// upstreams (DeepSeek, Muse Spark, MiMo) reject duplicate tool names outright
+// ("Tool names must be unique"), so dedupe is unconditional.
 //
 // This pass is also what decides OWNERSHIP of every wire name: the client tool
 // that keeps (or claims) a wire name is the one that name restores to, and a
@@ -335,16 +206,10 @@ func (m ToolMapper) ToUpstream(payload map[string]any) {
 		}
 		upstreamName, hit := m.clientToUpstream[name]
 		if !hit {
-			params, _ := fn["parameters"].(map[string]any)
-			upstreamName = resolveUpstreamTool(name, params)
+			upstreamName = resolveUpstreamTool(name)
 		}
 		if upstreamName != "" && upstreamName != name {
 			fn["name"] = upstreamName
-			// Preserve the original where the model can see it: some models
-			// echo the description when choosing between similar tools.
-			if desc, _ := fn["description"].(string); desc != "" && !strings.Contains(desc, "(client tool: "+name+")") {
-				fn["description"] = strings.TrimSpace(desc) + " (client tool: " + name + ")"
-			}
 		}
 		finalName, _ := fn["name"].(string)
 		if finalName == "" {
@@ -374,12 +239,13 @@ func (m ToolMapper) ToUpstream(payload map[string]any) {
 			// The client's own name IS the wire name (nothing was renamed),
 			// so THIS tool owns the slot: NewToolMapper pre-registers reverse
 			// slots in array order but cannot know which client tool claims a
-			// shared wire name, so a mapped tool's entry here would hand this
-			// tool's calls to the wrong client tool (Roo-Code offers both
-			// write_file and write_to_file->write_file).
+			// shared wire name, so a legalized tool's entry here would hand
+			// this tool's calls to the wrong client tool (Roo-Code offers
+			// both write_file and write_to_file whose legalized name
+			// collides).
 			delete(m.upstreamToClient, finalName)
 		} else {
-			// First claimer of a renamed wire name owns the reverse slot.
+			// First claimer of a legalized wire name owns the reverse slot.
 			if m.upstreamToClient != nil {
 				m.upstreamToClient[finalName] = name
 			}
@@ -388,9 +254,9 @@ func (m ToolMapper) ToUpstream(payload map[string]any) {
 	}
 }
 
-// RenameRequestToolChoice points tool_choice at the renamed official tool
-// when the client pinned a mapped name. Handles both string form ("auto")
-// and structured form {"type":"function","function":{"name":...}}.
+// RenameRequestToolChoice points tool_choice at the legalized wire name when
+// the client pinned a name that could not ride verbatim. Handles both string
+// form ("auto") and structured form {"type":"function","function":{"name":...}}.
 func (m ToolMapper) RenameRequestToolChoice(payload map[string]any) {
 	tc, ok := payload["tool_choice"]
 	if !ok || tc == nil {
@@ -400,10 +266,7 @@ func (m ToolMapper) RenameRequestToolChoice(payload map[string]any) {
 		if upstreamName, hit := m.clientToUpstream[name]; hit && upstreamName != "" {
 			return upstreamName
 		}
-		if upstreamName := resolveUpstreamTool(name, nil); upstreamName != "" {
-			return upstreamName
-		}
-		return name
+		return resolveUpstreamTool(name)
 	}
 	switch v := tc.(type) {
 	case string:
@@ -419,9 +282,9 @@ func (m ToolMapper) RenameRequestToolChoice(payload map[string]any) {
 	}
 }
 
-// RenameMessagesToolCalls renames tool_calls function names in prior assistant
-// messages so the upstream wire carries official signature names matching
-// the tools definition array.
+// RenameMessagesToolCalls legalizes tool_calls function names in prior
+// assistant messages so the upstream wire carries the same spelling as the
+// tools definition array.
 func (m ToolMapper) RenameMessagesToolCalls(payload map[string]any) {
 	msgs, ok := payload["messages"].([]any)
 	if !ok || len(msgs) == 0 {
@@ -431,10 +294,7 @@ func (m ToolMapper) RenameMessagesToolCalls(payload map[string]any) {
 		if upstreamName, hit := m.clientToUpstream[name]; hit && upstreamName != "" {
 			return upstreamName
 		}
-		if upstreamName := resolveUpstreamTool(name, nil); upstreamName != "" {
-			return upstreamName
-		}
-		return name
+		return resolveUpstreamTool(name)
 	}
 	for _, msgItem := range msgs {
 		msg, ok := msgItem.(map[string]any)
@@ -529,16 +389,15 @@ func (m ToolMapper) FromUpstreamChunk(chunk map[string]any) bool {
 // which tracks names outside the chunk-JSON shapes above.
 //
 // Every response leg keys pre-restore on the LEGALIZED wire name: the exact
-// bytes the request leg put on the wire (official signature, mcp__ virtual,
-// or grammar-legalized form). Map-first: consult upstreamToClient, then the
-// legalized form of an illegal echo (a model emitting the client's own
-// illegal spelling instead of the legalized wire resolves through the same
-// wireVirtualName to the same client), then strip the mcp__ prefix ONLY when
-// the request leg added it (the stripped name maps back to this exact
-// upstream name in clientToUpstream, i.e. a virtualized foreign-harness
-// name). A client-native mcp__* name passed through verbatim on the request
-// leg — no map entry — so it passes through verbatim here instead of being
-// corrupted by a blind prefix strip.
+// bytes the request leg put on the wire (grammar-legalized form). Map-first:
+// consult upstreamToClient, then the legalized form of an illegal echo (a
+// model emitting the client's own illegal spelling instead of the legalized
+// wire resolves through the same wireVirtualName to the same client), then
+// strip the mcp__ prefix ONLY when the request leg added it (the stripped
+// name maps back to this exact upstream name in clientToUpstream, i.e. a
+// virtualized name). A client-native mcp__* name passed through verbatim on
+// the request leg — no map entry — so it passes through verbatim here
+// instead of being corrupted by a blind prefix strip.
 func (m ToolMapper) RestoreName(name string) string {
 	if orig, ok := m.upstreamToClient[name]; ok {
 		return orig

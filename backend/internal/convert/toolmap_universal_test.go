@@ -13,10 +13,10 @@ type universalClientTool struct {
 	params map[string]any
 }
 
-// assertHarnessWireClean runs the full ingress→classify→egress simulation
-// for one harness toolset: client tools[] → NormalizeRequestMapped → the
-// wire must carry zero foreign/hollow signals with at least one genuine
-// signature tool → every wire name restores downstream (single-name and
+// assertHarnessWireClean runs the full ingress→egress simulation for one
+// harness toolset: client tools[] → NormalizeRequestMapped → the wire must
+// carry grammar-legal, unique tool names → every wire name restores
+// downstream (single-name and
 // both SSE chunk shapes agree).
 func assertHarnessWireClean(t *testing.T, name string, tools []universalClientTool) {
 	t.Helper()
@@ -63,20 +63,6 @@ func assertHarnessWireClean(t *testing.T, name string, tools []universalClientTo
 		t.Fatalf("wire tools empty or not an array: %v", parsed["tools"])
 	}
 
-	v := ClassifyWireTools(wireTools)
-	if sig := WireForeignSignal(v); sig != "" {
-		t.Errorf("WireForeignSignal = %q, want empty (wire tools = %v)", sig, v.Names)
-	}
-	if len(v.Foreign) != 0 {
-		t.Errorf("len(v.Foreign) = %d (%v), want 0", len(v.Foreign), v.Foreign)
-	}
-	if len(v.ForeignHarness) != 0 {
-		t.Errorf("len(v.ForeignHarness) = %d (%v), want 0", len(v.ForeignHarness), v.ForeignHarness)
-	}
-	if len(v.Genuine) == 0 {
-		t.Errorf("no genuine signature tools found on wire")
-	}
-
 	// Wire names must be unique: strict upstreams (DeepSeek, Muse Spark,
 	// MiMo) reject duplicates outright ("Tool names must be unique").
 	seen := map[string]bool{}
@@ -86,8 +72,11 @@ func assertHarnessWireClean(t *testing.T, name string, tools []universalClientTo
 			continue
 		}
 		if name, _ := fn["name"].(string); name != "" {
+			if !wireNameGrammar.MatchString(name) {
+				t.Errorf("wire tool name %q violates the upstream grammar", name)
+			}
 			if seen[name] {
-				t.Errorf("duplicate wire tool name %q in %v", name, v.Names)
+				t.Errorf("duplicate wire tool name %q in %v", name, wireNamesOf(t, wireTools))
 			}
 			seen[name] = true
 		}
@@ -100,18 +89,15 @@ func assertHarnessWireClean(t *testing.T, name string, tools []universalClientTo
 			continue
 		}
 		wName := fn["name"].(string)
-		if wName == "end_turn" || wName == "decide" {
-			continue
-		}
 		restored := mapper.RestoreName(wName)
-		if strings.HasPrefix(restored, "mcp__") {
-			t.Errorf("RestoreName(%q) = %q still has mcp__ prefix", wName, restored)
+		if strings.HasPrefix(restored, "mcp__") && !strings.HasPrefix(wName, "mcp__") {
+			t.Errorf("RestoreName(%q) = %q leaked the mcp__ prefix", wName, restored)
 		}
 	}
 
 	// Verify streaming chunk restoration matches the single-name path.
 	for _, ct := range tools {
-		for _, candidate := range []string{ct.name, "mcp__" + ct.name, "run_terminal_command"} {
+		for _, candidate := range []string{ct.name, "mcp__" + ct.name} {
 			streamChunk := map[string]any{
 				"choices": []any{map[string]any{
 					"delta": map[string]any{
@@ -136,13 +122,12 @@ func assertHarnessWireClean(t *testing.T, name string, tools []universalClientTo
 	}
 }
 
-// TestUniversalToolsetsWireClassification extends
-// TestHarnessToolsetsWireClassification to the remaining inventoried
+// TestUniversalToolsetsWireRoundTrip runs the remaining inventoried
 // harnesses/agents (OpenClaw, OpenHands, SWE-agent, Gemini CLI, Crush,
-// Kimi CLI, Aider, Goose, Jcode, plus extended Hermes/Codex/OpenCode rows):
-// the same ingress→classify→egress simulation must clear with zero
-// foreign/hollow signals and byte-exact downstream restoration.
-func TestUniversalToolsetsWireClassification(t *testing.T) {
+// Kimi CLI, Aider, Goose, Jcode, plus extended Hermes/Codex/OpenCode rows)
+// through the same ingress→egress simulation as TestHarnessToolsetsWireRoundTrip:
+// legal, unique wire names and byte-exact downstream restoration.
+func TestUniversalToolsetsWireRoundTrip(t *testing.T) {
 	harnesses := []struct {
 		name  string
 		tools []universalClientTool

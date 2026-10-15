@@ -150,7 +150,7 @@ func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Re
 		"tools", toolMap.ToolCount(),
 	)
 	chatStart := time.Now()
-	stats := &relayStats{servedModel: model.ID, toolMap: toolMap}
+	stats := &relayStats{servedModel: model.ID, requestedModel: requested, toolMap: toolMap}
 	relay(ctx, w, up, stats, chatStart)
 	// Usage log: persist the completion's token split into the dashboard ring
 	// from the stats the relay filled.

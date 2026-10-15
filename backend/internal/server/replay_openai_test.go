@@ -206,9 +206,8 @@ func assertToolArgsComplete(t *testing.T, args string) {
 // stream_options.include_usage is UNCONDITIONAL, reasoning_effort medium,
 // native tools + tool_choice auto, and the stream must deliver the delta
 // sequence, a terminal finish_reason, the final usage chunk (with
-// completion_tokens_details.reasoning_tokens), and [DONE] — plus the #140
-// tool-name round-trip (client "read" ⇄ upstream "read_files") and the
-// end_turn pseudo-tool never leaking.
+// completion_tokens_details.reasoning_tokens), and [DONE] — plus the
+// client's wire-legal tool name crossing verbatim.
 func TestReplayOpencodeChatStream(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
@@ -221,11 +220,9 @@ func TestReplayOpencodeChatStream(t *testing.T) {
 			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
 				`"choices":[{"index":0,"delta":{"content":"Found it."},"finish_reason":null}]`)) +
 			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
-				`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_read_10","type":"function","function":{"name":"read_files","arguments":"{\"paths\":[\""}}]},"finish_reason":null}]`)) +
+				`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_read_10","type":"function","function":{"name":"read","arguments":"{\"paths\":[\""}}]},"finish_reason":null}]`)) +
 			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
 				`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"src/main.go\"]}"}}]},"finish_reason":null}]`)) +
-			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
-				`"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_end_99","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"finish_reason":null}]`)) +
 			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
 				`"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]`)) +
 			testutil.SSEEvent(chunk("chatcmpl-oc1", 100,
@@ -345,24 +342,20 @@ func TestReplayOpencodeChatStream(t *testing.T) {
 	}
 
 	// Native tool call: index/id/name/arguments fragments, complete JSON
-	// arguments, and the client name restored (upstream said read_files).
+	// arguments, and the client's own name ("read" is wire-legal, so it
+	// crosses verbatim).
 	args0 := joinToolArgs(frames, 0)
 	assertToolArgsComplete(t, args0)
 	if !strings.Contains(args0, `"src/main.go"`) {
 		t.Errorf("joined tool arguments = %q, want the src/main.go path", args0)
 	}
 	if name := toolCallName(frames, 0); name != "read" {
-		t.Errorf("client tool call name = %q, want \"read\" (restored from read_files)", name)
-	}
-
-	// The proxy-injected end_turn pseudo-tool must never leak to the client.
-	if strings.Contains(body, "end_turn") || strings.Contains(body, "call_end_99") {
-		t.Errorf("end_turn pseudo-tool leaked to the client: %q", truncate(body, 400))
+		t.Errorf("tool call name = %q, want \"read\"", name)
 	}
 
 	// Request translation, recorded upstream: include_usage unconditional,
 	// reasoning_effort clamped medium→high (mediumless DeepSeek ladder),
-	// tools renamed to official signature names, tool_choice preserved.
+	// the client's tool verbatim, tool_choice preserved.
 	if n := len(mock.RecordedChatBodies); n != 1 {
 		t.Errorf("upstream chat calls = %d, want 1 (no retry storm)", n)
 	}
@@ -370,7 +363,7 @@ func TestReplayOpencodeChatStream(t *testing.T) {
 	for _, want := range []string{
 		`"stream_options":{"include_usage":true}`,
 		`"reasoning_effort":"high"`,
-		`"read_files"`,
+		`"name":"read"`,
 		`"tool_choice":"auto"`,
 	} {
 		if !strings.Contains(recorded, want) {
@@ -509,7 +502,7 @@ func TestReplayQwenChatSse(t *testing.T) {
 	}
 
 	recorded := mock.RecordedChatBodies[0]
-	for _, want := range []string{`"stream_options":{"include_usage":true}`, `"mcp__run_shell"`} {
+	for _, want := range []string{`"stream_options":{"include_usage":true}`, `"name":"run_shell"`} {
 		if !strings.Contains(recorded, want) {
 			t.Errorf("upstream body missing %s: %s", want, recorded)
 		}

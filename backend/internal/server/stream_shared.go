@@ -1,10 +1,10 @@
 package server
 
 // Shared stream-relay plumbing (issues #245/#246/#247/#248/#276): the XML
-// tool-call feed/flush core used by all three relays, the end_turn
-// pipeline, the common prologue/keepalive helpers and the shared
-// non-streaming drain loop. Protocol-specific framing stays in each relay
-// (openai_stream.go / anthropic_stream.go / responses_stream.go).
+// tool-call feed/flush core used by all three relays, the common
+// prologue/keepalive helpers and the shared non-streaming drain loop.
+// Protocol-specific framing stays in each relay (openai_stream.go /
+// anthropic_stream.go / responses_stream.go).
 
 import (
 	"bufio"
@@ -68,10 +68,10 @@ func feedXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, chunk map[stri
 
 // drainXMLToolCalls releases any still-open XML candidate block at stream
 // end. It returns the trailing scrubbed text and the completed calls as
-// native tool_calls fragments (end_turn stripped, sequential synthetic
-// indexes continuing the stream's counter). No-op result (empty text, no
-// fragments) when nothing was buffered. Callers frame the protocol chunk
-// themselves (each relay accumulates through its own path).
+// native tool_calls fragments (sequential synthetic indexes continuing the
+// stream's counter). No-op result (empty text, no fragments) when nothing
+// was buffered. Callers frame the protocol chunk themselves (each relay
+// accumulates through its own path).
 func drainXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, xmlCallIndex *int) (string, []any) {
 	ft, fc := xmlExtractor.Flush()
 	if ft == "" && len(fc) == 0 {
@@ -79,9 +79,6 @@ func drainXMLToolCalls(xmlExtractor *convert.XMLToolCallExtractor, xmlCallIndex 
 	}
 	frags := make([]any, 0, len(fc))
 	for _, call := range fc {
-		if call.Function.Name == "end_turn" || call.Function.Name == "decide" {
-			continue // strip-parity: never relay the proxy-injected pseudo-tool
-		}
 		frags = append(frags, convert.ToolCallDeltaFragment(*xmlCallIndex, call))
 		*xmlCallIndex++
 	}
@@ -130,79 +127,6 @@ func (s *Server) flushAnthropicXMLToolCalls(send func(map[string]any), sendStruc
 	})
 }
 
-// --- end_turn pseudo-tool pipeline (map-level) ---
-
-// trackToolCallIndexesInChunk records per-stream tool-call state on an
-// unmarshalled chunk BEFORE StripEndTurnToolCalls deletes the end_turn
-// entries: end_turn indexes feed the downstream continuation-fragment drop
-// (later argument fragments carry the same index but an empty name), and
-// any real named call flips seenRealToolCalls so the terminal finish_reason
-// rewrite never downgrades a genuine tool-call turn to stop. seenReal may
-// be nil (the Responses relay gates on found instead).
-func trackToolCallIndexesInChunk(chunk map[string]any, endTurnCallIndexes map[int]bool, seenRealToolCalls *bool, foundEndTurn *bool) {
-	choices, _ := chunk["choices"].([]any)
-	for _, raw := range choices {
-		choice, _ := raw.(map[string]any)
-		if choice == nil {
-			continue
-		}
-		delta, _ := choice["delta"].(map[string]any)
-		if delta == nil {
-			continue
-		}
-		tcs, _ := delta["tool_calls"].([]any)
-		for _, tc := range tcs {
-			tcMap, _ := tc.(map[string]any)
-			if tcMap == nil {
-				continue
-			}
-			fn, _ := tcMap["function"].(map[string]any)
-			name, _ := fn["name"].(string)
-			if name == "end_turn" || name == "decide" {
-				if i, ok := tcMap["index"].(float64); ok {
-					endTurnCallIndexes[int(i)] = true
-					if foundEndTurn != nil {
-						*foundEndTurn = true
-					}
-				}
-			} else if name != "" && seenRealToolCalls != nil {
-				*seenRealToolCalls = true
-			}
-		}
-	}
-}
-
-// processEndTurnCalls runs the end_turn pipeline on an unmarshalled chunk:
-// track indexes before stripping, strip the pseudo-tool, drop continuation
-// fragments for the stripped indexes. found reports whether an end_turn
-// call was present; toolCallsRemaining mirrors StripEndTurnToolCalls after
-// the continuation drop; emptied reports whether a choice's tool_calls list
-// was emptied by the drop; mutated reports whether the chunk map was
-// rewritten (strip or drop) so callers know to re-marshal. Both relays
-// orbit this core so end_turn semantics change in one place (issue #246).
-func processEndTurnCalls(chunk map[string]any, endTurnCallIndexes map[int]bool, seenRealToolCalls *bool, stripAlways bool) (found, toolCallsRemaining, emptied, mutated bool) {
-	trackToolCallIndexesInChunk(chunk, endTurnCallIndexes, seenRealToolCalls, &found)
-	// The Responses relay strips on every chunk (historical behavior — its
-	// own foundEndTurn gate controls the extra flips); the OpenAI relay
-	// only strips chunks that actually carried an end_turn (historically
-	// gated on the "end_turn" substring), because StripEndTurnToolCalls
-	// flips a tool_calls terminal to stop and a real-call stream must keep
-	// its finish_reason. Apply the strip conditionally to preserve both.
-	remaining := true
-	if stripAlways || found {
-		remaining, _ = convert.StripEndTurnToolCalls(chunk)
-		mutated = true
-	}
-	dropped, emptied := dropEndTurnContinuationsInChunk(chunk, endTurnCallIndexes)
-	if emptied {
-		remaining = false
-	}
-	if dropped {
-		mutated = true
-	}
-	return found, remaining, emptied, mutated
-}
-
 // --- shared stream-relay prologue (issue #247) ---
 
 // newStreamRelay performs the prologue every streaming relay shares: SSE
@@ -236,8 +160,8 @@ func newStreamRelay(ctx context.Context, w http.ResponseWriter, r io.Reader) (fl
 	// Write+Flush syscall latency: the scanner can keep filling while the
 	// client socket drains, so a slow WAN client never stalls the upstream
 	// producer and upstream burst never stalls on a single Flush. 64 is
-	// enough for a full streaming window without blocking (freebuff bursts
-	// ~70-120 deltas/s).
+	// enough for a full streaming window without blocking (chat streams
+	// burst ~70-120 deltas/s).
 	ch := make(chan lineChunk, 64)
 	go relayReadLoop(ctx, r, ch)
 	now := time.Now()

@@ -143,7 +143,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 // Params that stay whitelisted passthrough (mapped, documented): logit_bias,
 // logprobs, top_logprobs, response_format, seed, store, stream_options,
 // service_tier, modalities, metadata, penalties — every one is an OpenAI
-// chat param the FreeBuff chat endpoint accepts.
+// chat param the upstream chat endpoint accepts.
 func validateChatUnsupportedParams(raw map[string]any) string {
 	if n, ok := raw["n"].(float64); ok && n != 1 {
 		return fmt.Sprintf("unsupported parameter \"n\": only n=1 is supported (got n=%v); the upstream generates exactly one choice", n)

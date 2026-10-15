@@ -135,10 +135,9 @@ func TestConformanceCodexResponsesTurn(t *testing.T) {
 	}
 	mock := testutil.NewLane()
 	defer mock.Close()
-	// The proxy renames client tool "bash" to the official upstream
-	// signature "run_terminal_command" (internal/convert/toolmap.go
-	// clientToOfficial), so the upstream turn carries the official name and
-	// the relay must restore "bash" for codex to dispatch (WIRE-NOTES.md §6).
+	// "bash" satisfies the wire grammar, so the proxy forwards it verbatim;
+	// the mock upstream echoes it back and the relay keeps codex's dispatch
+	// name intact (WIRE-NOTES.md §6).
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
@@ -147,7 +146,7 @@ func TestConformanceCodexResponsesTurn(t *testing.T) {
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-codex1", 1,
 			`"choices":[{"index":0,"delta":{"content":"Running the command"},"finish_reason":null}]`)))
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-codex1", 1,
-			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_2a","type":"function","function":{"name":"run_terminal_command","arguments":"{\"command\":"}}]},"finish_reason":null}]`)))
+			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_2a","type":"function","function":{"name":"bash","arguments":"{\"command\":"}}]},"finish_reason":null}]`)))
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-codex1", 1,
 			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"pwd\"}"}}]},"finish_reason":null}]`)))
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-codex1", 1,
@@ -305,7 +304,7 @@ func TestConformanceCodexResponsesTurn(t *testing.T) {
 		t.Errorf("function_call item call_id = %q, want call_2a", id)
 	}
 	if name, _ := fcDoneItem["name"].(string); name != "bash" {
-		t.Errorf("function_call item name = %q, want bash (client dispatch name restored, toolmap.go clientToOfficial)", name)
+		t.Errorf("function_call item name = %q, want bash (the client's own wire-legal name)", name)
 	}
 	if args, _ := fcDoneItem["arguments"].(string); args != `{"command":"pwd"}` {
 		t.Errorf("function_call item arguments = %q, want {\"command\":\"pwd\"} (JSON string, WIRE-NOTES.md §6)", args)
@@ -414,30 +413,25 @@ func TestConformanceCodexFunctionCallRoundTrip(t *testing.T) {
 		t.Errorf("tool message content = %q, want the output string", content)
 	}
 
-	// The request-side rename (#140, internal/convert/toolmap.go
-	// clientToOfficial["bash"] = "run_terminal_command"): the upstream sees
-	// the official signature name so it executes the call, and the
-	// response relays restore "bash" (asserted in the turn test).
-	// The convert layer tags the description with "(client tool: bash)" for
-	// model selection, but the upstream envelope (topUpCliTools) MUST strip
-	// it: live 2026-09-29 proved the free-tier gate 503-rejects descriptions
-	// carrying foreign client hints.
+	// "bash" satisfies the wire grammar, so the tool crosses verbatim
+	// (name, description, schema untouched) — there is no official-signature
+	// rename and no client-hint annotation on the lane path.
 	var toolsUp []any
 	if tv, ok := up["tools"].([]any); ok {
 		toolsUp = tv
 	}
-	foundOfficial := false
+	foundVerbatim := false
 	for _, toolRaw := range toolsUp {
 		tm, _ := toolRaw.(map[string]any)
 		wrapped, _ := tm["function"].(map[string]any)
-		if name, _ := wrapped["name"].(string); name == "run_terminal_command" {
-			foundOfficial = true
-			if desc, _ := wrapped["description"].(string); strings.Contains(desc, "(client tool:") {
-				t.Errorf("renamed tool description = %q, want the (client tool:) hint stripped for the upstream gate", desc)
+		if name, _ := wrapped["name"].(string); name == "bash" {
+			foundVerbatim = true
+			if desc, _ := wrapped["description"].(string); desc != "Run a command in the shell" {
+				t.Errorf("tool description = %q, want the client's own description verbatim", desc)
 			}
 		}
 	}
-	if !foundOfficial {
-		t.Errorf("upstream tools missing renamed run_terminal_command: %v", toolsUp)
+	if !foundVerbatim {
+		t.Errorf("upstream tools missing the client's bash tool verbatim: %v", toolsUp)
 	}
 }

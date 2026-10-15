@@ -3,7 +3,7 @@
 Where everything lives and how a request flows. Commands live in `AGENTS.md`
 §3 (not repeated here); decisions in `docs/decisions/`; lane operations in
 `docs/LANES.md`. All paths repo-relative, verified against the keyless-only
-tree (removal slices S1–S3 landed).
+tree (removal slices S1–S3 + S2 landed).
 
 ## What this is
 
@@ -37,7 +37,7 @@ an allowlist; an unknown edge fails loudly.
 |---|---|
 | `lanes` | The keyless lane table (ADR `keyless-lanes.md`): `Lane`, `ModelDef`, `Registry`, `LaneOf` with strict alias-first precedence; `builtin.go` registers the shipped lane(s) (`kilo.go` = Kilo Gateway); `resolve.go` owns `ResolveModel` (strips `:`/`()` effort tags and `[1m]`/`[200k]` markers before any lookup). **Leaf, stdlib only** — it owns facts and knows nothing about the wire or the server. |
 | `lanewire` | Per-lane transport: `Client` (header assembly — never an `Authorization`; redirect downgrade refusal), `New` (rejects a static `Authorization` header), `ChatCompletions` (request build + model rewrite to the lane's own upstream id), `Classify` + typed `*lanewire.Error` (the refusal taxonomy), the SSE first-frame guard, `testmock` (mock lane server). |
-| `convert` | Pure client-body normalization: `convert.go`/`convert_request.go` (request sanitize), the IR pipeline (`ir_*.go`, `ir_render.go`, `ir_sanitize.go`), SSE chunk handling (`sse.go`, `sse_typed.go` — `SanitizeChunkMapped` returns bytes + the decoded map so each relay decodes once), effort ladders (`effort.go`), tool-name/schema handling (`tools_*.go`, `toolmap_*.go`, `toolnames_gen.go`, `packs/`), accumulator, response-side helpers. Every surface reuses this IR end to end. |
+| `convert` | Pure client-body normalization: `convert.go`/`convert_request.go` (request sanitize), the request IR (`ir_*.go` — Decode → Own → Emit with legalization diagnostics), SSE chunk handling (`sse.go`, `sse_typed.go` — `SanitizeChunkMapped` returns bytes + the decoded map so each relay decodes once), effort ladders (`effort.go`), wire-name legalization/restore (`toolmap_request.go`, `ir_legalize.go`), schema normalization (`schemacache_store.go`), XML tool-call extraction (`accumulator.go`, `sse_typed.go`), accumulator, response-side helpers. Every surface reuses this layer end to end; stdlib-only since the Freebuff-removal S2 slice. |
 | `server` | The HTTP surface. `server_routes.go` (`Handler`: route table, request-id mint + access log, outermost per-IP rate limit, CORS, gzip); `server_init.go` (`New`, `WithLanes`/`WithHistory`/`WithVersion`); `openai.go` + `openai_stream.go` + `openai_chunk_pipeline.go` (chat completions, JSON + SSE relay, embeddings refusal); `responses.go` + `responses_stream.go`; `anthropic.go` + `anthropic_count.go`/`anthropic_json.go`/`anthropic_stream.go`/`anthropic_errors.go`; `models.go` (`/v1/models` list + retrieve, `MODELS_ALLOW` gate, Codex strict envelope for `client_version` probes, `defaultModel`); `lane.go` (lane dispatch: `forceStreaming`, refusal → client status mapping, `X-Freelane-Served-Model`); `engine.go`/`engine_sse.go` (the shared normalize→lane→relay core `chatCore` + keepalive); `middleware_auth.go` (`requireAuth`, Bearer/`x-api-key`), `middleware_cors.go`, `middleware_logs.go`; `health.go` (`/healthz`, `/metrics`); `strict_tools.go`, `surface.go`, `error_taxonomy.go`, `usage_record.go`. |
 | `admin` | The `/admin` surface moved out of `server`: `RegisterAdminRoutes` mounts every `dashboard.AdminRoutes` row with its auth level (`none`/`dashboard`/`sensitive`/`adminToken`) and the CSRF gate on mutating rows; `admin_env.go` (raw `.env` view), `admin_settings.go`/`admin_dualwrite.go` (settings overlay writes), `admin_pages.go`, `admin_auth.go`, `restart.go`. |
 | `dashboard` | View models + the admin contract: `admin_manifest.json` (the single enumeration of admin routes, embedded; SPA map parity-checked), `data/openapi.json` (emitted by `cmd/openapi-emit`; regen via `go generate ./backend/internal/dashboard/`), `admin_wire.go` (`AdminAPIPaths`), logs/traces/usage/rollup renderers, SSE events, committed `dist/` bundle. |
@@ -117,9 +117,6 @@ before merge (second build produces zero diff).
 - **Dashboard rework** — the committed `dist` bundle still renders
   pooled-era cards; the lane views / last-probe surface arrive with the
   dashboard slice (openapi + `dist` rebuild).
-- **convert classification** — the wire-grammar tool layer in `convert`
-  (floor replacement, official-signature renaming) is scheduled for its
-  per-file deletion pass; the IR stays.
 - **Identity sweep** — remaining stale strings, the orphaned `notify`
   package, the installer token step, and the DB-disposition decision.
 

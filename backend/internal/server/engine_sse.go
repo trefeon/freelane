@@ -30,12 +30,18 @@ type relayStats struct {
 	usageOutput    int64
 	usageCached    int64
 	usageReasoning int64
-	// servedModel is the model this lease's session/run is actually bound to
-	// (lease.Model, resolved fallbacks included). Set by chatCore before the
-	// relay runs so wire relays can stamp it onto the response body's model
-	// field and message_start events (issue #164). Empty when a relay is
-	// driven directly by a test with no lease.
+	// servedModel is the model this request's lane is actually bound to
+	// (ModelDef.ID — the upstream id; fallbacks included). Set by laneChat
+	// before the relay runs. It is the TRUTH channel: X-Freelane-Served-Model,
+	// the usage records and the log lines carry it. Empty when a relay is
+	// driven directly by a test with no lane.
 	servedModel string
+	// requestedModel is the model id the CLIENT asked for (resolved:
+	// lanes.ResolveModel strips effort tags / context markers before lookup).
+	// The response body's model field echoes THIS id — a client that asked
+	// for `kilo/...` or a short alias sees its own id back, not the lane's
+	// upstream spelling. Empty falls back to servedModel.
+	requestedModel string
 	// aborted marks a relay that never reached its clean-EOF terminal frame:
 	// the upstream stream died mid-relay (write error / scan error), the
 	// client went away (ctx done), or a non-streaming drain failed before
@@ -44,16 +50,28 @@ type relayStats struct {
 	// on the "chat done" line (omitted when clean). Log-only: it never feeds
 	// release/abandon decisions.
 	aborted bool
-	// toolMap restores client tool names on the response paths (issue #140):
-	// chatCore renames mapped client tools to official signature names
-	// on the request, so every relay must rename them BACK before writing.
-	// Zero value = identity.
+	// toolMap restores the client's own tool names on the response paths:
+	// chatCore legalizes wire-illegal/duplicate names on the request
+	// (ToolMapper.ToUpstream), so every relay must map them BACK before
+	// writing. Zero value = identity.
 	toolMap convert.ToolMapper
 	// responsesEcho carries the client's Responses request parameters to
 	// echo on the response object skeleton (store/tools/tool_choice/...),
 	// matching OpenAI's echo semantics. Set by handleResponses; nil =
 	// OpenAI defaults (tests drive relays with &relayStats{}).
 	responsesEcho map[string]any
+}
+
+// displayModel is the model id the client sees in response bodies (chat
+// chunks + completion object, Anthropic message_start/message, Responses
+// object): the client-requested id when known, else the served (upstream)
+// id. The upstream truth stays on X-Freelane-Served-Model, the usage
+// records and the log lines.
+func (rs *relayStats) displayModel() string {
+	if rs.requestedModel != "" {
+		return rs.requestedModel
+	}
+	return rs.servedModel
 }
 
 // usageTotalTokens extracts the token total from a chat usage object

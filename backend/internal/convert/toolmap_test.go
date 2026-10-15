@@ -2,21 +2,20 @@ package convert
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
-// TestToolMapperRequestRename pins the request-side rename (#140) plus the
-// canonical substitution: mapped client names become official signature
-// names carrying the canonical CLI definitions; unmapped and
-// already-official names are unchanged.
+// TestToolMapperRequestRename pins the request-side wire-name legalization:
+// grammar-illegal client names (dots, spaces) are legalized onto mcp__*
+// forms, legal names — unknown custom ones included — ride verbatim, and
+// tool_choice follows the rename.
 func TestToolMapperRequestRename(t *testing.T) {
 	body := []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[
-		{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
+		{"type":"function","function":{"name":"web.run","description":"Dotted name","parameters":{"type":"object","properties":{"url":{"type":"string"}}}}},
 		{"type":"function","function":{"name":"bash","description":"Run a command","parameters":{"type":"object","properties":{"command":{"type":"string"}}}}},
 		{"type":"function","function":{"name":"my_custom_tool","parameters":{"type":"object","properties":{}}}},
-		{"type":"function","function":{"name":"write_file","description":"Official already","parameters":{"type":"object","properties":{}}}}
-	],"tool_choice":{"type":"function","function":{"name":"read_file"}}}`)
+		{"type":"function","function":{"name":"read files","description":"Space in name","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}
+	],"tool_choice":{"type":"function","function":{"name":"web.run"}}}`)
 
 	out, mapper, err := NormalizeRequestMapped(body, "")
 	if err != nil {
@@ -34,56 +33,63 @@ func TestToolMapperRequestRename(t *testing.T) {
 		names[fn["name"].(string)] = fn
 	}
 
-	if _, ok := names["read_files"]; !ok {
-		t.Errorf("read_file not renamed to read_files: tools = %v", payload["tools"])
+	wireWebRun := LegalizeWireName("web.run")
+	wireReadFiles := LegalizeWireName("read files")
+	if _, ok := names[wireWebRun]; !ok {
+		t.Errorf("web.run not legalized to %s: tools = %v", wireWebRun, payload["tools"])
 	}
-	if _, ok := names["run_terminal_command"]; !ok {
-		t.Errorf("bash not renamed to run_terminal_command")
+	if _, ok := names[wireReadFiles]; !ok {
+		t.Errorf("read files not legalized to %s: tools = %v", wireReadFiles, payload["tools"])
 	}
-	if _, ok := names["mcp__my_custom_tool"]; !ok {
-		t.Errorf("unmapped custom tool not virtualized: tools = %v", payload["tools"])
+	// Legal names ride verbatim — including unknown custom ones.
+	if _, ok := names["bash"]; !ok {
+		t.Errorf("bash did not ride the wire verbatim: tools = %v", payload["tools"])
 	}
-	if _, ok := names["my_custom_tool"]; ok {
-		t.Error("custom tool name rode the wire verbatim (policy: mcp__ virtuals only)")
+	if _, ok := names["my_custom_tool"]; !ok {
+		t.Errorf("legal custom tool name was not passed through verbatim: tools = %v", payload["tools"])
 	}
-	if _, ok := names["read_file"]; ok {
-		t.Error("original client name still present after rename")
-	}
-
-	// Substituted entries carry the canonical CLI definition: the model
-	// fills args per the CLI shape, and only the name restores downstream.
-	rf := names["read_files"]
-	params := rf["parameters"].(map[string]any)
-	reqd := params["required"].([]any)
-	if len(reqd) != 1 || reqd[0] != "paths" {
-		t.Errorf("schema not canonical: required = %v", reqd)
+	if _, ok := names["web.run"]; ok {
+		t.Error("illegal client name still present after legalization")
 	}
 
-	// tool_choice follows the rename.
+	// The client's declared description and schema ride untouched: only the
+	// name is rewritten, the model fills args in client shape.
+	wr := names[wireWebRun]
+	if got := wr["description"]; got != "Dotted name" {
+		t.Errorf("description = %v, want the client's definition untouched", got)
+	}
+	params := wr["parameters"].(map[string]any)
+	if _, ok := params["properties"].(map[string]any)["url"]; !ok {
+		t.Errorf("client schema not forwarded under the legalized name: %v", params)
+	}
+
+	// tool_choice follows the legalization.
 	tc := payload["tool_choice"].(map[string]any)
 	tcfn := tc["function"].(map[string]any)
-	if tcfn["name"] != "read_files" {
-		t.Errorf("tool_choice name = %v, want read_files", tcfn["name"])
+	if tcfn["name"] != wireWebRun {
+		t.Errorf("tool_choice name = %v, want %s", tcfn["name"], wireWebRun)
 	}
 
 	// The mapper restores both directions.
-	if got := mapper.RestoreName("read_files"); got != "read_file" {
-		t.Errorf("RestoreName(read_files) = %q, want read_file", got)
+	if got := mapper.RestoreName(wireWebRun); got != "web.run" {
+		t.Errorf("RestoreName(%s) = %q, want web.run", wireWebRun, got)
 	}
-	if got := mapper.RestoreName("run_terminal_command"); got != "bash" {
-		t.Errorf("RestoreName(run_terminal_command) = %q, want bash", got)
+	if got := mapper.RestoreName(wireReadFiles); got != "read files" {
+		t.Errorf("RestoreName(%s) = %q, want read files", wireReadFiles, got)
 	}
-	if got := mapper.RestoreName("end_turn"); got != "end_turn" {
-		t.Errorf("RestoreName(end_turn) = %q, want identity", got)
+	if got := mapper.RestoreName("bash"); got != "bash" {
+		t.Errorf("RestoreName(bash) = %q, want identity", got)
 	}
 }
 
 // TestToolMapperResponseRestore pins the response-side restore on both chunk
 // shapes: streaming delta.tool_calls and non-streaming message.tool_calls.
 func TestToolMapperResponseRestore(t *testing.T) {
+	wireWebRun := LegalizeWireName("web.run")
+	wireReadFiles := LegalizeWireName("read files")
 	mapper := NewToolMapper([]byte(`{"tools":[
-		{"type":"function","function":{"name":"bash","parameters":{"type":"object","properties":{"command":{"type":"string"}}}}},
-		{"type":"function","function":{"name":"write_to_file","parameters":{"type":"object","properties":{"path":{"type":"string"},"instructions":{"type":"string"},"content":{"type":"string"}}}}}
+		{"type":"function","function":{"name":"web.run","parameters":{"type":"object","properties":{"url":{"type":"string"}}}}},
+		{"type":"function","function":{"name":"read files","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}
 	]}`))
 	if mapper.Len() != 2 {
 		t.Fatalf("mapper entries = %d, want 2", mapper.Len())
@@ -93,7 +99,7 @@ func TestToolMapperResponseRestore(t *testing.T) {
 		"choices": []any{map[string]any{
 			"delta": map[string]any{
 				"tool_calls": []any{
-					map[string]any{"index": float64(0), "function": map[string]any{"name": "run_terminal_command", "arguments": "{}"}},
+					map[string]any{"index": float64(0), "function": map[string]any{"name": wireWebRun, "arguments": "{}"}},
 				},
 			},
 		}},
@@ -103,15 +109,15 @@ func TestToolMapperResponseRestore(t *testing.T) {
 	}
 	delta := streamChunk["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)
 	fn := delta["tool_calls"].([]any)[0].(map[string]any)["function"].(map[string]any)
-	if fn["name"] != "bash" {
-		t.Errorf("stream restored name = %v, want bash", fn["name"])
+	if fn["name"] != "web.run" {
+		t.Errorf("stream restored name = %v, want web.run", fn["name"])
 	}
 
 	jsonChunk := map[string]any{
 		"choices": []any{map[string]any{
 			"message": map[string]any{
 				"tool_calls": []any{
-					map[string]any{"id": "c1", "function": map[string]any{"name": "write_file"}},
+					map[string]any{"id": "c1", "function": map[string]any{"name": wireReadFiles}},
 				},
 			},
 		}},
@@ -121,8 +127,8 @@ func TestToolMapperResponseRestore(t *testing.T) {
 	}
 	msg := jsonChunk["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
 	jfn := msg["tool_calls"].([]any)[0].(map[string]any)["function"].(map[string]any)
-	if jfn["name"] != "write_to_file" {
-		t.Errorf("json restored name = %v, want write_to_file", jfn["name"])
+	if jfn["name"] != "read files" {
+		t.Errorf("json restored name = %v, want read files", jfn["name"])
 	}
 
 	// Identity mapper never reports change.
@@ -133,35 +139,36 @@ func TestToolMapperResponseRestore(t *testing.T) {
 }
 
 // TestToolMapperMcpVirtualizedRestore pins the collision-free MCP restore for
-// a virtualized harness name: Claude-Code "Task" becomes "mcp__Task" on the
-// request leg and must restore to the exact client name downstream, on both
-// chunk shapes and the single-name path.
+// a legalized name: an illegal client name becomes its mcp__* wire form on
+// the request leg and must restore to the exact client name downstream, on
+// both chunk shapes and the single-name path.
 func TestToolMapperMcpVirtualizedRestore(t *testing.T) {
+	wire := LegalizeWireName("Task.run")
 	mapper := NewToolMapper([]byte(`{"tools":[
-		{"type":"function","function":{"name":"Task","parameters":{"type":"object"}}}
+		{"type":"function","function":{"name":"Task.run","parameters":{"type":"object"}}}
 	]}`))
 	if mapper.Len() != 1 {
-		t.Fatalf("mapper entries = %d, want 1 (Task virtualized)", mapper.Len())
+		t.Fatalf("mapper entries = %d, want 1 (Task.run legalized)", mapper.Len())
 	}
-	if got := mapper.RestoreName("mcp__Task"); got != "Task" {
-		t.Errorf("RestoreName(mcp__Task) = %q, want Task", got)
+	if got := mapper.RestoreName(wire); got != "Task.run" {
+		t.Errorf("RestoreName(%s) = %q, want Task.run", wire, got)
 	}
 	chunk := map[string]any{"choices": []any{
 		map[string]any{"delta": map[string]any{"tool_calls": []any{
-			map[string]any{"function": map[string]any{"name": "mcp__Task"}},
+			map[string]any{"function": map[string]any{"name": wire}},
 		}}},
 		map[string]any{"message": map[string]any{"tool_calls": []any{
-			map[string]any{"function": map[string]any{"name": "mcp__Task"}},
+			map[string]any{"function": map[string]any{"name": wire}},
 		}}},
 	}}
 	if !mapper.FromUpstreamChunk(chunk) {
-		t.Fatal("chunk with virtualized name unchanged by restore")
+		t.Fatal("chunk with legalized name unchanged by restore")
 	}
 	for i, sel := range []string{"delta", "message"} {
 		section := chunk["choices"].([]any)[i].(map[string]any)[sel].(map[string]any)
 		fn := section["tool_calls"].([]any)[0].(map[string]any)["function"].(map[string]any)
-		if fn["name"] != "Task" {
-			t.Errorf("%s restored name = %v, want Task", sel, fn["name"])
+		if fn["name"] != "Task.run" {
+			t.Errorf("%s restored name = %v, want Task.run", sel, fn["name"])
 		}
 	}
 }
@@ -194,23 +201,6 @@ func TestToolMapperMcpNativePassthrough(t *testing.T) {
 	}
 }
 
-// TestToolMapperSignatureCoverage guards the layer's whole point: every
-// mapping target must be a signature tool upstream recognizes, so renamed
-// requests classify first-party under detectForeignFreebuffClient.
-func TestToolMapperSignatureCoverage(t *testing.T) {
-	for client, official := range clientToOfficial {
-		if official == "" {
-			continue
-		}
-		if !officialTools[official] {
-			t.Errorf("%q maps to %q which is not in officialTools", client, official)
-		}
-		if strings.ToLower(client) != client {
-			t.Errorf("mapping key %q is not lowercase; lookups always lowercase", client)
-		}
-	}
-}
-
 // TestToolMapperCounts pins the console MSG/TOOL segments: NewToolMapper
 // retains the client message and tool counts from its single body parse
 // (Responses input[] counts as messages). Zero value and garbage bodies
@@ -240,178 +230,14 @@ func TestToolMapperCounts(t *testing.T) {
 	}
 }
 
-// TestAllHarnessToolsBidirectionalMapping verifies that every tool from the
-// client harnesses in reference/harnesses renames to an official signature tool for upstream
-// and restores cleanly back to the client's original casing/name downstream.
-func TestAllHarnessToolsBidirectionalMapping(t *testing.T) {
-	testCases := []struct {
-		harness      string
-		clientTool   string
-		wantOfficial string
-	}{
-		// Qwen-Code
-		{"Qwen-Code", "run_shell_command", "run_terminal_command"},
-		{"Qwen-Code", "grep_search", "code_search"},
-		{"Qwen-Code", "todo_write", "write_todos"},
-		{"Qwen-Code", "web_fetch", "read_url"},
-		// Goose
-		{"Goose", "developer__shell", "run_terminal_command"},
-		{"Goose", "developer__bash", "run_terminal_command"},
-		{"Goose", "developer__text_editor", "str_replace"},
-		{"Goose", "developer__read", "read_files"},
-		{"Goose", "developer__write", "write_file"},
-		{"Goose", "developer__edit", "str_replace"},
-		{"Goose", "computer__execute", "run_terminal_command"},
-		// Continue (camelCase client tools)
-		{"Continue", "readFile", "read_files"},
-		{"Continue", "editFile", "str_replace"},
-		{"Continue", "createNewFile", "write_file"},
-		{"Continue", "runTerminalCommand", "run_terminal_command"},
-		{"Continue", "grepSearch", "code_search"},
-		{"Continue", "globSearch", "glob"},
-		{"Continue", "fetchUrlContent", "read_url"},
-		{"Continue", "searchWeb", "web_search"},
-		{"Continue", "viewSubdirectory", "list_directory"},
-		{"Continue", "singleFindAndReplace", "str_replace"},
-		// Roo-Code / Cline
-		{"Roo-Code", "apply_diff", "apply_patch"},
-		{"Roo-Code", "edit_file", "str_replace"},
-		{"Roo-Code", "search_replace", "str_replace"},
-		{"Roo-Code", "search_and_replace", "str_replace"},
-		{"Roo-Code", "codebase_search", "code_search"},
-		{"Roo-Code", "update_todo_list", "write_todos"},
-		{"Roo-Code", "read_command_output", "run_terminal_command"},
-		{"Cline", "editor", "str_replace"},
-		{"Cline", "fetch_web", "read_url"},
-		{"Cline", "search", "code_search"},
-		// Aider
-		{"Aider", "replace_lines", "str_replace"},
-		// Codex
-		{"Codex", "exec_command", "run_terminal_command"},
-		{"Codex", "exec", "run_terminal_command"},
-		// Pi / OMP
-		{"Pi", "powershell", "run_terminal_command"},
-		{"Pi", "find", "glob"},
-		{"Pi", "edit-diff", "apply_patch"},
-		// Kilocode / OpenCode
-		{"Kilocode", "execute_bash", "run_terminal_command"},
-		{"Kilocode", "fuzzy_search", "code_search"},
-		{"Kilocode", "list_dir", "list_directory"},
-		{"Kilocode", "websearch", "web_search"},
-		{"Kilocode", "webfetch", "read_url"},
-		// Gemini-CLI
-		{"Gemini-CLI", "read_many_files", "read_files"},
-		{"Gemini-CLI", "replace", "str_replace"},
-		{"Gemini-CLI", "google_web_search", "web_search"},
-		{"Gemini-CLI", "activate_skill", "skill"},
-		{"Gemini-CLI", "search_file_content", "code_search"},
-		// Hermes
-		{"Hermes", "terminal", "run_terminal_command"},
-		{"Hermes", "web_extract", "read_url"},
-		{"Hermes", "patch", "str_replace"},
-		{"Hermes", "todo_list", "write_todos"},
-		{"Hermes", "skills_list", "skill"},
-		{"Hermes", "skill_view", "skill"},
-		{"Hermes", "skill_manage", "skill"},
-		// OpenHands agent-server
-		{"OpenHands", "terminal", "run_terminal_command"},
-		{"OpenHands", "invoke_skill", "skill"},
-		// Crush-additions
-		{"Crush", "fetch", "read_url"},
-		{"Crush", "multiedit", "str_replace"},
-		{"Crush", "sourcegraph", "code_search"},
-		// Kimi-additions
-		{"Kimi-CLI", "StrReplaceFile", "str_replace"},
-		// Codewhale
-		{"Codewhale", "exec_shell", "run_terminal_command"},
-		{"Codewhale", "fetch_url", "read_url"},
-		{"Codewhale", "web.fetch", "read_url"},
-		{"Codewhale", "grep_files", "code_search"},
-		{"Codewhale", "file_search", "glob"},
-		// jcode
-		{"Jcode", "shell_exec", "run_terminal_command"},
-		{"Jcode", "agentgrep", "code_search"},
-		{"Jcode", "file_grep", "code_search"},
-		{"Jcode", "multiedit", "str_replace"},
-		{"Jcode", "patch", "str_replace"},
-		{"Jcode", "todoread", "write_todos"},
-		{"Jcode", "todo_read", "write_todos"},
-		// Reasonix
-		{"Reasonix", "multi_edit", "str_replace"},
-		{"Reasonix", "complete_step", "write_todos"},
-		// Claude Code (PascalCase names; mapping is case-insensitive and
-		// restore must return the EXACT client casing)
-		{"Claude-Code", "Bash", "run_terminal_command"},
-		{"Claude-Code", "Read", "read_files"},
-		{"Claude-Code", "Edit", "str_replace"},
-		{"Claude-Code", "Write", "write_file"},
-		{"Claude-Code", "Grep", "code_search"},
-		{"Claude-Code", "LS", "list_directory"},
-		{"Claude-Code", "TodoWrite", "write_todos"},
-		{"Claude-Code", "WebFetch", "read_url"},
-		{"Claude-Code", "WebSearch", "web_search"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.harness+"/"+tc.clientTool, func(t *testing.T) {
-			props := map[string]any{}
-			if canonicalKeys, ok := canonicalToolParameterKeys[tc.wantOfficial]; ok {
-				for k := range canonicalKeys {
-					props[k] = map[string]any{"type": "string"}
-				}
-			}
-			body, _ := json.Marshal(map[string]any{
-				"model":    "m",
-				"messages": []any{map[string]any{"role": "user", "content": "hi"}},
-				"tools": []any{
-					map[string]any{
-						"type": "function",
-						"function": map[string]any{
-							"name":       tc.clientTool,
-							"parameters": map[string]any{"type": "object", "properties": props},
-						},
-					},
-				},
-			})
-
-			norm, mapper, err := NormalizeRequestMapped(body, "")
-			if err != nil {
-				t.Fatalf("NormalizeRequestMapped failed: %v", err)
-			}
-
-			var parsed map[string]any
-			if err := json.Unmarshal(norm, &parsed); err != nil {
-				t.Fatalf("unmarshal normalized failed: %v", err)
-			}
-
-			tools := parsed["tools"].([]any)
-			fn := tools[0].(map[string]any)["function"].(map[string]any)
-			gotOfficial := fn["name"].(string)
-			if gotOfficial != tc.wantOfficial {
-				t.Errorf("normalized tool name = %q, want %q", gotOfficial, tc.wantOfficial)
-			}
-
-			// Downstream restoration must restore the client's exact name
-			restored := mapper.RestoreName(gotOfficial)
-			if restored != tc.clientTool {
-				t.Errorf("RestoreName(%q) = %q, want %q", gotOfficial, restored, tc.clientTool)
-			}
-		})
-	}
-}
-
-// TestHarnessToolsetsWireClassification verifies that the real-world toolsets
-// of the major AI coding agents (Claude Code, Hermes, OMP, OpenCode, Pi, Codex,
-// and Cursor) produce wire tools that classify cleanly under upstream detection:
-//
-//   - WireForeignSignal(v) == "" (no foreign signals)
-//   - len(v.Foreign) == 0 (zero foreign harness names on the wire)
-//   - len(v.Hollow) == 0 (zero hollow signature tools on the wire)
-//   - Downstream restoration restores every client tool name byte-for-byte.
-func TestHarnessToolsetsWireClassification(t *testing.T) {
+// TestHarnessToolsetsWireRoundTrip verifies that the real-world toolsets of
+// the major AI coding agents (Claude Code, Hermes, OMP, OpenCode, Pi, Codex,
+// and Cursor) reach the wire with grammar-legal, unique tool names and
+// restore every client tool name byte-for-byte downstream.
+func TestHarnessToolsetsWireRoundTrip(t *testing.T) {
 	// clientToolDef is the harness-row shape; aliased to the shared
-	// universalClientTool so TestHarnessToolsetsWireClassification runs the
-	// same ingress→classify→egress simulation as the universal matrix.
+	// universalClientTool so this test runs the same ingress→egress
+	// simulation as the universal matrix.
 	type clientToolDef = universalClientTool
 	harnesses := []struct {
 		name  string

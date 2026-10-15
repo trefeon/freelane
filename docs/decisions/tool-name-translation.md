@@ -1,6 +1,15 @@
 # Tool-name translation — one mapper per request, ownership by the ordered pass, universal wire-name legalization
 
-Status: accepted (shipped in #686, #687, #689; corpus coverage in #688).
+Status: accepted (shipped in #686, #687, #689; corpus coverage in #688);
+partially superseded 2026-10-16 by `docs/decisions/freebuff-removal.md`
+(slice S2). S2 deleted the vendor-gate halves this record also chartered —
+official-signature renaming (`clientToOfficial`), canonical-def substitution,
+the 16-tool OMP floor, the `packs/` family layer, claims/signals mirrors and
+the end_turn/decide injection. What survives and stays the charter for:
+one mapper per request (ownership by the ordered pass), universal wire-name
+legalization (`^[A-Za-z0-9_-]{1,64}$` → `mcp__<legalized>`), uniqueness
+virtualization, lockstep tool_choice/history-call naming and the response-leg
+restore. Sections below that describe the deleted halves are historical.
 Scope: `backend/internal/convert` (request rewrite + response restore) and the
 three entry handlers in `backend/internal/server`. Goal: any client can point
 at the proxy and see its own tool names, whatever they look like, without the
@@ -14,6 +23,11 @@ offer (`foreign_toolset`, `foreign_tool_names`, and the sticky
 constants/foreign-client-signals.ts`). Clients dispatch on the name the model
 returns, so the proxy must both (a) send names upstream that look first-party
 and (b) hand every call back under the exact name the client offered.
+
+> Note (S2): the gate this section mirrors is dead with the vendor. The wire
+> contract that survives is the OpenAI tools grammar: one illegal or
+> duplicate name fails the whole upstream request, which is what
+> legalization/uniqueness still protect against.
 
 ## Non-goals (deliberate non-changes)
 

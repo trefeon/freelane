@@ -269,17 +269,18 @@ func TestConformanceOpencodeResponsesStream(t *testing.T) {
 		t.Errorf("completed output[1] = %v, want the message item", out[1])
 	}
 
-	// The translated upstream chat body: instructions → system, wrapped tool,
-	// tool_choice auto, store passthrough, max_output_tokens →
-	// max_completion_tokens, and the reasoning effort — opencode requests
-	// "medium"; deepseek-v4-flash's effort ladder is {'high'}, so the proxy
-	// clamps medium → high on the wire (resolveFreebuffReasoningEffort
-	// semantics, #112 — same rule TestReplayCodexResponsesSse pins).
+	// The translated upstream chat body: instructions → system, the tool
+	// forwarded verbatim (read_file satisfies the wire grammar), tool_choice
+	// auto, store passthrough, max_output_tokens → max_completion_tokens,
+	// and the reasoning effort — opencode requests "medium";
+	// deepseek-v4-flash's effort ladder is {'high'}, so the proxy clamps
+	// medium → high on the wire (resolveFreebuffReasoningEffort semantics,
+	// #112 — same rule TestReplayCodexResponsesSse pins).
 	if !mock.BodyContains(`"role":"system"`) || !mock.BodyContains("You are opencode, a coding agent.") {
 		t.Error("upstream body missing instructions → system message")
 	}
-	if !mock.BodyContains(`"read_files"`) || !mock.BodyContains(`"tool_choice":"auto"`) {
-		t.Error("upstream body missing wrapped tool / tool_choice auto")
+	if !mock.BodyContains(`"name":"read_file"`) || !mock.BodyContains(`"tool_choice":"auto"`) {
+		t.Error("upstream body missing the client's read_file tool verbatim / tool_choice auto")
 	}
 	if !mock.BodyContains(`"store":false`) {
 		t.Error("upstream body missing store:false passthrough")

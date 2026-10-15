@@ -31,23 +31,16 @@ type responsesItem struct {
 	args        strings.Builder
 	contentIdx  int
 	started     bool
-	// wire is the pre-restore upstream tool name, recorded on first sight.
-	wire string
-	// withhold buffers fragments for terminal reshape/fallback instead of
-	// relaying live (stream_parity.go); decided once from the wire name.
-	withhold bool
-	// flushed marks a withheld call already emitted at finalize.
-	flushed bool
 	// announced marks the live output_item.added already sent.
 	announced bool
-	// dropped marks an absorbed withheld call: excluded from the terminal
-	// done-event walk + completed output (stream_parity.go sets it).
+	// dropped marks a call that never resolved a dispatchable identity
+	// (no name): excluded from the terminal done-event walk + completed
+	// output.
 	dropped bool
 }
 
 // announceResponsesItem sends the live output_item.added for a
-// non-withheld function_call item once. Withheld items announce at
-// finalize with their resolved identity instead.
+// function_call item once.
 func announceResponsesItem(send func(string, any), item *responsesItem) {
 	if item.announced {
 		return
@@ -67,9 +60,9 @@ type responsesStreamState struct {
 	// accumulateResponsesChunk); the terminal response status keys on it
 	// ("length" → incomplete/max_output_tokens, everything else completed).
 	finishReason string
-	// toolMap restores client tool names (issue #140): the request renamed
-	// mapped tools to official signature names upstream, so function_call
-	// items must carry the CLIENT's dispatch name.
+	// toolMap restores the client's own tool names: the request legalized
+	// names the upstream grammar cannot carry, so function_call items must
+	// carry the CLIENT's dispatch name.
 	toolMap convert.ToolMapper
 	// echo carries the client's request parameters for the response
 	// skeleton (set from stats.responsesEcho at relay start).
@@ -90,10 +83,10 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 	defer keepalive.Stop()
 
 	createdAt := time.Now().Unix()
-	// Issue #164 parity: the response object names the proxy's served model
-	// (lease.Model, fallbacks included); only a lease-less direct relay
-	// falls back to the requested model / upstream echo.
-	servedModel := stats.servedModel
+	// The response object names the id the client sees (its own requested
+	// id on the lane path); only a lane-less direct relay falls back to the
+	// upstream echo.
+	servedModel := stats.displayModel()
 	if servedModel == "" {
 		servedModel = model
 	}
@@ -115,7 +108,6 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 	flusher.Flush()
 
 	first := true
-	endTurnCallIndexes := make(map[int]bool)
 	// XML tool-call extractor: models such as MiMo/Hermes/Qwen emit tool
 	// calls as XML/JSON text blocks inline in delta.content instead of
 	// native delta.tool_calls. One instance per stream; Feed every content
@@ -172,14 +164,6 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 				if ctx.Err() == nil {
 					s.logger.Warn("responses upstream stream error", streamErrorAttrs(ctx, chatStart, stats, lc.err)...)
 					flushXMLCalls()
-					// Withheld family calls that never resolved were never
-					// announced: drop them so the failed output never claims
-					// undelivered items with empty names and partial args.
-					for _, item := range st.items {
-						if item != nil && item.withhold && !item.flushed {
-							item.dropped = true
-						}
-					}
 					s.endResponsesStream(w, send, st, model, respID, createdAt, true, map[string]any{
 						"type":    "upstream_stream_error",
 						"message": "upstream stream error: " + lc.err.Error(),
@@ -190,9 +174,6 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 			}
 			if lc.done {
 				flushXMLCalls()
-				// Terminal: flush buffered family calls (reshape/fallback)
-				// before the done-event walk + response.completed.
-				s.finalizeResponsesWithheld(st, send)
 				s.endResponsesStream(w, send, st, model, respID, createdAt, false, nil)
 				flusher.Flush()
 				return
@@ -209,57 +190,9 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 			// Feed each content delta through the stream extractor: safe text
 			// is relayed as-is, extracted calls become native tool_calls
 			// fragments with sequential synthetic indexes (existing native
-			// indexes stay untouched). The rest of the pipeline
-			// (processEndTurnCalls + accumulateResponsesChunk) translates
+			// indexes stay untouched). accumulateResponsesChunk translates
 			// the mutated chunk as usual (shared core, issue #245).
 			feedXMLToolCalls(xmlExtractor, chunk, &xmlCallIndex)
-			// --- end_turn pseudo-tool-call filtering ---
-			// Shared pipeline core (issue #246): record end_turn indexes
-			// before stripping, strip, drop continuation fragments — the
-			// same semantics the OpenAI relay orbits.
-			foundEndTurn, toolCallsRemaining, _, _ := processEndTurnCalls(chunk, endTurnCallIndexes, nil, true)
-			// Flip finish_reason only when end_turn calls were actually found
-			// in this chunk and no real tool calls remain. Without the
-			// foundEndTurn gate, the terminal chunk (finish_reason: "tool_calls",
-			// empty delta) would be incorrectly rewritten to "stop" for
-			// non-end_turn tool calls.
-			if foundEndTurn && !toolCallsRemaining {
-				if rawChoices, ok := chunk["choices"].([]any); ok {
-					for _, c := range rawChoices {
-						choice, _ := c.(map[string]any)
-						if choice == nil {
-							continue
-						}
-						if fr, ok := choice["finish_reason"].(string); ok && fr == "tool_calls" {
-							choice["finish_reason"] = "stop"
-						}
-					}
-				}
-			}
-			// Skip chunk if it was emptied by end_turn stripping (delta now
-			// empty AND finish_reason is null/absent — a real terminal chunk
-			// with finish_reason must never be dropped).
-			if foundEndTurn && !toolCallsRemaining {
-				if rawChoices, ok := chunk["choices"].([]any); ok {
-					for _, c := range rawChoices {
-						choice, _ := c.(map[string]any)
-						if choice == nil {
-							continue
-						}
-						if delta, ok := choice["delta"].(map[string]any); ok && len(delta) == 0 {
-							if fr, ok := choice["finish_reason"]; !ok || fr == nil {
-								drop = true
-							}
-						}
-					}
-				}
-			}
-			if drop {
-				// Chunk emptied by end_turn stripping: nothing was written
-				// to the client, so the keepalive timer must not advance.
-				recycleLineChunk(lc)
-				continue
-			}
 			if first {
 				first = false
 				phasetiming.FromContext(ctx).Since(phasetiming.UpstreamTTFBMS, chatStart)
@@ -287,9 +220,9 @@ func (s *Server) relayResponsesStream(ctx context.Context, w http.ResponseWriter
 			}
 			stats.chunks++
 			stats.bytes += len(clean)
-			if stats.servedModel == "" {
-				// Lease-less relay: trust the upstream echo (it is the only
-				// identity available). With a lease, the served model is
+			if stats.displayModel() == "" {
+				// Lane-less relay: trust the upstream echo (it is the only
+				// identity available). With a lane, the client-visible id is
 				// authoritative — the upstream echo must not override it.
 				if m, _ := chunk["model"].(string); m != "" {
 					st.model = m
@@ -338,13 +271,10 @@ func (s *Server) endResponsesStream(w http.ResponseWriter, send func(string, any
 				send("response.reasoning_text.done", map[string]any{"type": "response.reasoning_text.done", "item_id": item.id, "output_index": item.outputIndex, "content_index": item.contentIdx, "text": item.text})
 				send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": item.outputIndex, "item": map[string]any{"id": item.id, "type": "reasoning", "status": "completed", "summary": []any{}, "content": []any{map[string]any{"type": "reasoning_text", "text": item.text}}}})
 			case "function_call":
-				// Nameless live fragments never opened a block (parity with
-				// the Anthropic finalize skip): drop them rather than
-				// emitting an empty-name call no leg could have dispatched.
-				// Fan-out extras synthesized at finalize carry a resolved
-				// name but no wire (they were never an upstream fragment) —
-				// they must survive.
-				if item.wire == "" && item.name == "" {
+				// Nameless fragments never opened a block: drop them
+				// rather than emitting an empty-name call no leg could have
+				// dispatched.
+				if item.name == "" {
 					item.dropped = true
 					continue
 				}
@@ -475,41 +405,22 @@ func (s *Server) accumulateResponsesChunk(st *responsesStreamState, chunk map[st
 				item.callID = id
 			}
 			if fn, ok := tc["function"].(map[string]any); ok {
-				if name, ok := fn["name"].(string); ok && name != "" && item.wire == "" {
-					// Wire-keyed pseudo-tool strip (parity with chat +
-					// Anthropic legs): end_turn/decide never become
-					// function_call items, on the wire name not the
-					// restored client name.
-					if name == "end_turn" || name == "decide" {
-						item.dropped = true
-						continue
-					}
-					item.wire = name
-					item.withhold = st.toolMap.WithholdStreamArgs(name)
-					if !item.withhold {
-						item.name = st.toolMap.RestoreName(name)
-						announceResponsesItem(send, item)
-						// Flush args buffered before the wire name arrived:
-						// they were held (never relayed live with an empty
-						// name) so the client assembles them in order.
-						if buffered := item.args.String(); buffered != "" {
-							send("response.function_call_arguments.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.function_call_arguments.delta"})
-							send("response.custom_tool_call_input.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.custom_tool_call_input.delta"})
-						}
+				if name, ok := fn["name"].(string); ok && name != "" && item.name == "" {
+					item.name = st.toolMap.RestoreName(name)
+					announceResponsesItem(send, item)
+					// Flush args buffered before the name arrived: they
+					// were held (never relayed live with an empty name) so
+					// the client assembles them in order.
+					if buffered := item.args.String(); buffered != "" {
+						send("response.function_call_arguments.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.function_call_arguments.delta"})
+						send("response.custom_tool_call_input.delta", responsesArgsDeltaEvent{Delta: buffered, ItemID: item.id, OutputIndex: item.outputIndex, Type: "response.custom_tool_call_input.delta"})
 					}
 				}
 				if args, ok := fn["arguments"].(string); ok && args != "" {
-					if item.wire == "" {
-						// Wire not yet known: buffer, never relay live with
+					if item.name == "" {
+						// Name not yet known: buffer, never relay live with
 						// an empty name (no leg invents names). The flush
-						// above replays this prefix once the wire resolves.
-						item.args.WriteString(args)
-						continue
-					}
-					if item.withhold {
-						if item.flushed {
-							continue
-						}
+						// above replays this prefix once the name resolves.
 						item.args.WriteString(args)
 						continue
 					}
@@ -597,22 +508,14 @@ func (s *Server) relayResponsesJSON(ctx context.Context, w http.ResponseWriter, 
 			"failed to decode upstream stream: "+err.Error(), "server_error", "upstream_unavailable", 0)
 		return
 	}
-	convert.StripEndTurnToolCalls(completion)
-	// Unroutable floor emissions (OMP): suppress calls the client cannot
-	// dispatch into assistant text before the reshape/restore passes run.
-	stats.toolMap.ApplyTextFallbacks(completion)
-	// Floor-only (OMP) arg reshape + fan-out BEFORE the name restore below:
-	// CLI-shaped args become OMP shape keyed by wire name, multi-path reads
-	// and multi-replacement edits expanding to one function_call item each.
-	stats.toolMap.ReshapeCompletionCalls(completion)
-	// Restore client tool names (issue #140): the completion's tool_calls
-	// carry official signature names; the client dispatches on its own.
+	// Restore client tool names: the completion's tool_calls carry
+	// legalized wire names; the client dispatches on its own.
 	stats.toolMap.FromUpstreamChunk(completion)
 	resp := responsesBase(model, respID, time.Now().Unix(), "completed", stats.responsesEcho)
-	if stats.servedModel != "" {
-		// Issue #164: the response names the model the lease actually
-		// served (fallbacks included), never the upstream echo.
-		resp["model"] = stats.servedModel
+	if want := stats.displayModel(); want != "" {
+		// The response names the id the client sees (its own requested id
+		// on the lane path), never the raw upstream echo.
+		resp["model"] = want
 	} else if m, _ := completion["model"].(string); m != "" {
 		resp["model"] = m
 	}

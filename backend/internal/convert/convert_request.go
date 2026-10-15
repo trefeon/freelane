@@ -149,13 +149,12 @@ func NormalizeRequestOpts(body []byte, modelOverride string, opts Options) ([]by
 	return json.Marshal(out)
 }
 
-// NormalizeRequestMapped is NormalizeRequest plus the issue #140
-// tool-name tolerance layer: client tool names with official equivalents are
-// renamed to the signature names on the wire (so upstream's foreign_toolset
-// check and the third_party_client trust cap never see them) and the
-// returned ToolMapper restores the client's names on every response path.
-// The parameter schemas are forwarded untouched — the model fills arguments
-// per the schema it was shown, so only names need restoring.
+// NormalizeRequestMapped is NormalizeRequest plus the tool-name wire-safety
+// layer: client tool names the upstream grammar cannot carry (or duplicate
+// declarations) are legalized on the wire and the returned ToolMapper
+// restores the client's own names on every response path. The parameter
+// schemas are forwarded untouched — the model fills arguments per the schema
+// it was shown, so only names need restoring.
 func NormalizeRequestMapped(body []byte, modelOverride string) ([]byte, ToolMapper, error) {
 	return NormalizeRequestMappedOpts(body, modelOverride, DefaultOptions())
 }
@@ -163,12 +162,12 @@ func NormalizeRequestMapped(body []byte, modelOverride string) ([]byte, ToolMapp
 // NormalizeRequestMappedOpts is NormalizeRequestMapped with an explicit
 // Options (issue #277). See NormalizeRequestOpts.
 //
-// The pipeline is IR-structured (ir_pipeline.go: Decode → Own →
-// Substitute+Floor → Emit): NormalizeRequestMappedIR builds the IR, owns
-// the wire names on it, emits bytes through the established appliers in
-// their documented order, and asserts IR/payload agreement. This wrapper
-// keeps the established signature; callers that want the diagnostics use
-// NormalizeRequestMappedIR directly.
+// The pipeline is IR-structured (ir_pipeline.go: Decode → Own → Emit):
+// NormalizeRequestMappedIR builds the IR, owns the wire names on it, emits
+// bytes through the established appliers in their documented order, and
+// asserts IR/payload agreement. This wrapper keeps the established
+// signature; callers that want the diagnostics use NormalizeRequestMappedIR
+// directly.
 func NormalizeRequestMappedOpts(body []byte, modelOverride string, opts Options) ([]byte, ToolMapper, error) {
 	out, mapper, _, err := NormalizeRequestMappedIR(body, modelOverride, opts)
 	return out, mapper, err

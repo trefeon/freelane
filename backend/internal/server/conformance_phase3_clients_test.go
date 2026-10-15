@@ -5,16 +5,16 @@ import (
 	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// Phase 3 client surfaces, second half: the OMP floor-only wire holds on
-// every surface (§3.1), Codex apply_patch strictness (§3.3), OpenClaw
-// transport fit (§3.5), Hermes + Claude Code baselines (§3.6). Streaming
-// reshape/fan-out/fallback parity lives in
-// conformance_phase3_streaming_test.go +
-// conformance_phase3_responses_test.go.
+// Phase 3 client surfaces: Codex apply_patch strictness (§3.3), OpenClaw
+// transport fit (§3.5), Hermes chat baseline (§3.6). The floor-only wire
+// convergences and Claude Code's official-name mapping died with the pooled
+// transport (freebuff-removal S2): every wire-legal client name now rides
+// verbatim and restores by identity.
 
 // phase3ContentTurn serves one upstream text turn for non-streaming relays.
 func phase3ContentTurn(w http.ResponseWriter, id string) {
@@ -27,51 +27,64 @@ func phase3ContentTurn(w http.ResponseWriter, id string) {
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
-// TestPhase3FloorOnlyWireAllSurfaces pins §3.1 on the lane path: an
-// OMP-family turn goes floor-only on chat, Anthropic, AND Responses — the
-// client's rider defs are replaced by the canonical floor schemas with no
-// virtualized names on the wire.
-func TestPhase3FloorOnlyWireAllSurfaces(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short mode")
+// phase3ToolChunk renders one upstream chat chunk carrying delta tool_calls
+// entries (already-braced call JSON).
+func phase3ToolChunk(id string, calls string) string {
+	return testutil.SSEEvent(chunk(id, 1,
+		`"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[`+calls+`]},"finish_reason":null}]`))
+}
+
+// phase3Call renders one delta tool_calls entry: a complete call (id + wire
+// name + full args) or a nameless arguments fragment.
+func phase3Call(index int, id, wire, argsOrFrag string, complete bool) string {
+	if complete {
+		return `{"index":` + strconv.Itoa(index) + `,"id":` + strconv.Quote(id) +
+			`,"type":"function","function":{"name":` + strconv.Quote(wire) +
+			`,"arguments":` + strconv.Quote(argsOrFrag) + `}}`
 	}
-	t.Run("chat", func(t *testing.T) {
-		mock := testutil.NewLane()
-		defer mock.Close()
-		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r1") }
-		ts, _ := newTestServer(t, nil, mock)
-		body := `{"model":"` + modelA + `","messages":[{"role":"user","content":"go"}],"stream":false,"tools":` + ompFloorTools() + `}`
-		resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", []byte(body), nil)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
+	return `{"index":` + strconv.Itoa(index) + `,"function":{"arguments":` + strconv.Quote(argsOrFrag) + `}}`
+}
+
+// phase3ResponsesDoneItems returns the function_call items of every
+// response.output_item.done event, in order.
+func phase3ResponsesDoneItems(events []map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, ev := range events {
+		if ev["type"] != "response.output_item.done" {
+			continue
 		}
-		assertFloorOnlyWire(t, mock)
-	})
-	t.Run("anthropic", func(t *testing.T) {
-		mock := testutil.NewLane()
-		defer mock.Close()
-		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r2") }
-		ts, _ := newTestServer(t, nil, mock)
-		body := `{"model":"` + modelA + `","max_tokens":256,"messages":[{"role":"user","content":"go"}],"tools":` + anthropicFloorTools() + `,"stream":false}`
-		resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/messages", []byte(body),
-			map[string]string{"Content-Type": "application/json", "anthropic-version": "2023-06-01"})
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
+		item, _ := ev["item"].(map[string]any)
+		if item["type"] != "function_call" {
+			continue
 		}
-		assertFloorOnlyWire(t, mock)
-	})
-	t.Run("responses", func(t *testing.T) {
-		mock := testutil.NewLane()
-		defer mock.Close()
-		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r3") }
-		ts, _ := newTestServer(t, nil, mock)
-		body := `{"model":"` + modelA + `","input":[{"role":"user","content":[{"type":"input_text","text":"go"}]}],"stream":false,"tools":` + responsesFloorTools() + `}`
-		resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/responses", []byte(body), nil)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
+		out = append(out, item)
+	}
+	return out
+}
+
+// tool renders one OpenAI function tool entry for a request body.
+func tool(name, params string) string {
+	return `{"type":"function","function":{"name":"` + name + `","description":"` + name + ` tool","parameters":` + params + `}}`
+}
+
+// frameSetHasToolCall reports whether any collected SSE frame carries a
+// tool_calls segment whose function name equals want.
+func frameSetHasToolCall(frames []map[string]any, want string) bool {
+	for _, f := range frames {
+		choices, _ := f["choices"].([]any)
+		if len(choices) == 0 {
+			continue
 		}
-		assertFloorOnlyWire(t, mock)
-	})
+		delta, _ := choices[0].(map[string]any)["delta"].(map[string]any)
+		tcs, _ := delta["tool_calls"].([]any)
+		for _, tc := range tcs {
+			fn, _ := tc.(map[string]any)["function"].(map[string]any)
+			if n, _ := fn["name"].(string); n == want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestPhase3CodexApplyPatchStrictness pins §3.3 Responses-only strictness
@@ -320,55 +333,4 @@ func TestPhase3HermesChatBaseline(t *testing.T) {
 			t.Errorf("args = %q, want verbatim", args)
 		}
 	})
-}
-
-// TestPhase3ClaudeCodeMappedBaseline pins §3.6 (P4, opportunistic): Claude
-// Code's PascalCase set maps case-insensitively onto the official wire
-// names (toolmap coverage: Claude-Code Bash→run_terminal_command), so the
-// defs never ride as foreign riders — and restore to the client's exact
-// casing, with every streamed tool_use carrying an id.
-func TestPhase3ClaudeCodeMappedBaseline(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short mode")
-	}
-	mock := testutil.NewLane()
-	defer mock.Close()
-	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, phase3ToolChunk("cmpl-cc1",
-			phase3Call(0, "call_cc1", "run_terminal_command", `{"command":"ls"}`, true)))
-		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("cmpl-cc1", 1,
-			`"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":15,"completion_tokens":8,"total_tokens":23}`)))
-		_, _ = io.WriteString(w, "data: [DONE]\n\n")
-	}
-	ts, _ := newTestServer(t, []string{"cc-key"}, mock)
-	h := map[string]string{"Content-Type": "application/json", "x-api-key": "cc-key", "anthropic-version": "2023-06-01"}
-	body := `{"model":"` + modelA + `","max_tokens":256,"system":"You are Claude Code.",` +
-		`"messages":[{"role":"user","content":"list"}],` +
-		`"tools":[{"name":"Bash","description":"run a shell command","input_schema":{"type":"object","properties":{"command":{"type":"string"}}}},` +
-		`{"name":"Read","description":"read a file","input_schema":{"type":"object","properties":{"file_path":{"type":"string"}}}}],` +
-		`"stream":true}`
-	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/messages", []byte(body), h)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
-	}
-	// Renamed on the wire (no foreign rider), never the bare client name.
-	if recorded := mock.LastChatBody(); !strings.Contains(recorded, `"name":"run_terminal_command"`) {
-		t.Errorf("upstream body missing renamed run_terminal_command: %s", truncate(recorded, 300))
-	}
-	if recorded := mock.LastChatBody(); strings.Contains(recorded, `"function":{"name":"Bash"`) {
-		t.Errorf("upstream body carries the bare client name: %s", truncate(recorded, 300))
-	}
-	events := collectAnthropicEvents(t, string(data))
-	starts := phase3ToolBlockStarts(events)
-	if len(starts) != 1 {
-		t.Fatalf("tool_use blocks = %d, want 1: %v", len(starts), starts)
-	}
-	if starts[0][1] != "Bash" {
-		t.Errorf("block name = %q, want Bash (client dispatch name restored)", starts[0][1])
-	}
-	if starts[0][2] == "" {
-		t.Error("streamed tool_use missing id (P4 hard requirement)")
-	}
 }

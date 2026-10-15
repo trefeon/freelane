@@ -208,8 +208,9 @@ func TestConformanceKilocodeAnthropicWire(t *testing.T) {
 	// The translated upstream chat body: system text forwarded, max_tokens
 	// forwarded (hard-required by kilocode), reasoning_effort derived from
 	// the thinking budget (4096 → medium, clamped to high for
-	// deepseek-v4-flash — #112 ladder rule), wrapped tool, and cache_control
-	// never leaked (no prompt-cache marker upstream — parity with
+	// deepseek-v4-flash — #112 ladder rule), the tool forwarded verbatim
+	// (kilo_shell satisfies the wire grammar), and cache_control never
+	// leaked (no prompt-cache marker upstream — parity with
 	// TestReplayGooseAnthropicCacheControl).
 	if !mock.BodyContains("You are Kilo, a coding agent.") {
 		t.Error("upstream body missing the system text")
@@ -220,8 +221,8 @@ func TestConformanceKilocodeAnthropicWire(t *testing.T) {
 	if !mock.BodyContains(`"reasoning_effort":"high"`) {
 		t.Error("upstream body missing reasoning_effort (want clamped high)")
 	}
-	if !mock.BodyContains(`"mcp__kilo_shell"`) {
-		t.Error("upstream body missing the wrapped tool (virtualized mcp__kilo_shell)")
+	if !mock.BodyContains(`"name":"kilo_shell"`) {
+		t.Error("upstream body missing the client's kilo_shell tool verbatim")
 	}
 	if mock.BodyContains("cache_control") {
 		t.Error("cache_control leaked into the upstream chat body (no prompt-cache marker upstream)")

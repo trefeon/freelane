@@ -56,15 +56,13 @@ type relayFunc func(ctx context.Context, w http.ResponseWriter, up io.Reader, st
 // race where a reload removed a lane between the handler's gate and this
 // dispatch.
 func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, stream bool, normalized []byte, toolMap convert.ToolMapper, reasoningEffort, kind string, relay relayFunc) {
-	// Issue #140: the tool-name tolerance map. toolMap is the SAME mapper the
-	// handler normalized with (NormalizeRequestMapped) — never a rebuild from
-	// the client body, because the request leg's name-uniqueness dedupe only
-	// exists on that instance: a later client tool whose resolved wire name is
-	// already taken virtualizes to mcp__<client name> inside ToUpstream
-	// (issue #685: opencode v2 offers bash + execute — CodeMode's model-facing
-	// tool, packages/codemode/docs/codemode.md — both mapping to
-	// run_terminal_command, so the model called the virtualized mcp__execute
-	// and a rebuilt mapper leaked that name to a client that never offered it).
+	// The tool-name wire-safety map. toolMap is the SAME mapper the handler
+	// normalized with (NormalizeRequestMapped) — never a rebuild from the
+	// client body, because the request leg's name-uniqueness dedupe only
+	// exists on that instance: a later client tool whose resolved wire name
+	// is already taken virtualizes to mcp__<client name-hash> inside
+	// ToUpstream (a client offering two names that legalize to the same wire
+	// name would otherwise leak the virtualized name back to the client).
 	// D1: the access wrapper minted the request's correlation id; direct
 	// handler calls (tests) mint here so it is never empty. The value is
 	// threaded into the request context AND into the lane request so the
@@ -74,9 +72,9 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 		reqID = newReqID()
 	}
 	st := &chatTraceState{reqID: reqID, clientRequestID: clientRequestID(r)}
-	// Wire shape for the trace line (gate debuggability): the mapper
-	// already scanned the client body, so the counts ride free.
-	st.toolCount, st.floorOnly = toolMap.ToolCount(), toolMap.FloorOnly()
+	// Wire shape for the trace line: the mapper already scanned the client
+	// body, so the counts ride free.
+	st.toolCount = toolMap.ToolCount()
 	ctx, phases := phasetiming.WithContext(context.WithValue(r.Context(), reqIDKey{}, reqID))
 	start := time.Now()
 

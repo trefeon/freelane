@@ -40,14 +40,6 @@ type anthropicToolState struct {
 	// the client (the client assembles input per block INDEX, so the new
 	// incarnation is missing the fragments delivered to the first one).
 	args strings.Builder
-	// wire is the pre-restore upstream tool name, recorded on first sight.
-	wire string
-	// withhold buffers fragments for terminal reshape/fallback instead of
-	// relaying live (stream_parity.go); decided once from the wire name.
-	withhold        bool
-	withholdChecked bool
-	// flushed marks a withheld call already emitted at finalize.
-	flushed bool
 }
 
 type anthropicStreamState struct {
@@ -61,16 +53,13 @@ type anthropicStreamState struct {
 	textIndex       int
 	textClosed      bool
 	nextBlockIdx    int
-	// nextFanout sequences fan-out extra block keys (fanoutKeyBase space).
-	nextFanout         int
-	toolCalls          map[int]*anthropicToolState
-	endTurnCallIndexes map[int]bool
-	finishReason       string
-	sawToolCall        bool
-	usage              map[string]any
-	// toolMap restores client tool names (#140): the request renamed
-	// mapped tools to official signature names upstream, so tool_use blocks
-	// must open with the CLIENT's dispatch name.
+	toolCalls       map[int]*anthropicToolState
+	finishReason    string
+	sawToolCall     bool
+	usage           map[string]any
+	// toolMap restores client tool names: the request legalized wire names
+	// the upstream grammar cannot carry, so tool_use blocks must open with
+	// the CLIENT's dispatch name.
 	toolMap convert.ToolMapper
 
 	thinkingParts []string
@@ -92,22 +81,17 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 	}
 	defer keepalive.Stop()
 
-	// Issue #164: the message_start event names the proxy's served model
-	// (lease.Model, fallbacks included), not the raw requested id — clients
-	// must see what actually served the request. Falls back to the requested
-	// model when the relay is driven without a lease (direct unit tests).
-	servedModel := stats.servedModel
-	if servedModel == "" {
-		servedModel = requestedModel
+	clientModel := stats.displayModel()
+	if clientModel == "" {
+		clientModel = requestedModel
 	}
 	st := &anthropicStreamState{
-		messageID:          "msg_" + randHexString(10),
-		model:              servedModel,
-		inputTokens:        inputTokens,
-		toolCalls:          make(map[int]*anthropicToolState),
-		endTurnCallIndexes: make(map[int]bool),
-		finishReason:       "end_turn",
-		toolMap:            stats.toolMap,
+		messageID:    "msg_" + randHexString(10),
+		model:        clientModel,
+		inputTokens:  inputTokens,
+		toolCalls:    make(map[int]*anthropicToolState),
+		finishReason: "end_turn",
+		toolMap:      stats.toolMap,
 	}
 	// Streaming XML tool-call extraction: MiMo/Hermes/Qwen/CodeBuff models
 	// emit <tool_call>/<codebuff_tool_call>/<function_call> blocks inline in
@@ -164,9 +148,6 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 			}
 			if lc.done {
 				s.flushAnthropicXMLToolCalls(send, sendStruct, st, xmlExtractor, &xmlCallIndex)
-				// EOF without finish_reason (or after it): flush buffered
-				// family calls before the terminal message_delta/stop.
-				s.finalizeAnthropicWithheld(send, st)
 				s.finalizeAnthropicStream(send, st)
 				flusher.Flush()
 				return
@@ -223,9 +204,9 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 			*lastWrite = time.Now()
 			stats.chunks++
 			stats.bytes += len(clean)
-			if stats.servedModel == "" {
-				// Lease-less relay: trust the upstream echo (it is the only
-				// identity available). With a lease, the served model is
+			if stats.displayModel() == "" {
+				// Lane-less relay: trust the upstream echo (it is the only
+				// identity available). With a lane, the client-visible id is
 				// authoritative — the upstream echo must not override it.
 				if m, _ := chunk["model"].(string); m != "" {
 					st.model = m
@@ -370,24 +351,12 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), sendStruct 
 			if fn != nil {
 				wire, _ = fn["name"].(string)
 			}
-			// Restore client tool names (#140): the request renamed
-			// mapped client tools to official signature names upstream; a
-			// tool_use block must open with the CLIENT's dispatch name.
-			// Rules below key on the pre-restore LEGALIZED wire name.
+			// Restore client tool names: the request legalized wire names
+			// the upstream grammar cannot carry; a tool_use block must open
+			// with the CLIENT's dispatch name.
 			name := wire
 			if name != "" {
 				name = st.toolMap.RestoreName(name)
-			}
-			// Join + strip discipline keys on the wire name, never the
-			// restored client name: a client declaring its own end_turn
-			// must not have its dispatch stripped as the proxy-injected
-			// pseudo-tool.
-			if wire == "end_turn" || wire == "decide" {
-				st.endTurnCallIndexes[upIdx] = true
-				continue
-			}
-			if st.endTurnCallIndexes[upIdx] {
-				continue
 			}
 			ts := st.toolState(upIdx)
 			// Stable upstream ids through the relay: the first id wins.
@@ -396,51 +365,21 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), sendStruct 
 			// echoes back as tool_use_id.
 			if id, ok := tc["id"].(string); ok && id != "" && ts.id == "" {
 				ts.id = id
-				if !st.toolIDsSeen[id] {
-					if st.toolIDsSeen == nil {
-						st.toolIDsSeen = make(map[string]bool)
-					}
-					st.toolIDsSeen[id] = true
-					st.toolIDs = append(st.toolIDs, id)
-					if sID := sanitizeToolID(id); sID != id && !st.toolIDsSeen[sID] {
-						st.toolIDsSeen[sID] = true
-						st.toolIDs = append(st.toolIDs, sID)
-					}
-				}
+				st.registerToolID(ts.id)
 			}
-			// wires buffer fragments for terminal reshape/fallback instead
-			// of opening a live block. Unruled calls fall through to the
-			// live path byte-identically (unmapped families always do:
-			// WithholdStreamArgs is false for familyNone).
-			withheld := noteAnthropicWithhold(st, ts, wire)
-			if !withheld {
-				st.sawToolCall = true
-				// Sequential block lifecycle: at most one tool_use block
-				// may be open at a time. A fragment for a different
-				// upstream index than the currently open block closes that
-				// block first, so the new block's start cannot straddle it
-				// (stops deferred to finalize would leave two open blocks
-				// on multi-tool turns).
-				st.closeOtherOpenToolCalls(upIdx, send)
-			}
+			st.sawToolCall = true
+			// Sequential block lifecycle: at most one tool_use block
+			// may be open at a time. A fragment for a different
+			// upstream index than the currently open block closes that
+			// block first, so the new block's start cannot straddle it
+			// (stops deferred to finalize would leave two open blocks
+			// on multi-tool turns).
+			st.closeOtherOpenToolCalls(upIdx, send)
 			if name != "" && ts.name == "" {
 				ts.name = name
-				if !withheld {
-					st.ensureStarted(ts, send)
-				}
+				st.ensureStarted(ts, send)
 			}
 			if args, ok := fn["arguments"].(string); ok && args != "" {
-				if withheld {
-					if ts.flushed {
-						// Straggler fragment for a finalized call (terminal
-						// semantics say none should arrive): the complete
-						// call was already delivered, so extra bytes are
-						// duplicates, not content.
-						continue
-					}
-					ts.args.WriteString(args)
-					continue
-				}
 				if ts.name != "" {
 					// ensureStarted replays the accumulated prefix when the
 					// block (re)opens; the new fragment is emitted after it.
@@ -458,12 +397,6 @@ func (s *Server) accumulateAnthropicChunk(send func(map[string]any), sendStruct 
 				}
 			}
 		}
-	}
-	// Terminal chunk: flush buffered family calls now that every
-	// fragment of the turn is in (idempotent; EOF path below covers a
-	// stream that ends without finish_reason).
-	if fr, ok := choice["finish_reason"].(string); ok && fr != "" {
-		s.finalizeAnthropicWithheld(send, st)
 	}
 }
 
@@ -497,9 +430,9 @@ func (s *Server) finalizeAnthropicStream(send func(map[string]any), st *anthropi
 	if stopReason == "end_turn" && st.sawToolCall {
 		stopReason = "tool_use"
 	} else if !st.sawToolCall && stopReason == "tool_use" {
-		// finish_reason "tool_calls" whose fragments were ALL stripped
-		// (end_turn-only turn) must not emit a tool_use stop_reason with zero
-		// tool_use blocks (mirror of anthropicMessageFromCompletion).
+		// finish_reason "tool_calls" with zero relayed tool fragments must
+		// not emit a tool_use stop_reason with zero tool_use blocks (mirror
+		// of anthropicMessageFromCompletion).
 		stopReason = "end_turn"
 	}
 	usagePayload := map[string]any{"input_tokens": st.inputTokens, "output_tokens": 0}
@@ -645,6 +578,26 @@ func (st *anthropicStreamState) toolState(upIdx int) *anthropicToolState {
 	return ts
 }
 
+// registerToolID records an emitted tool id for the stop accounting and
+// the reasoning-cache identity (the sanitized form too: it is the identity
+// the client saw on the wire and the only one it can echo back).
+func (st *anthropicStreamState) registerToolID(id string) {
+	if id == "" {
+		return
+	}
+	if st.toolIDsSeen == nil {
+		st.toolIDsSeen = make(map[string]bool)
+	}
+	if !st.toolIDsSeen[id] {
+		st.toolIDsSeen[id] = true
+		st.toolIDs = append(st.toolIDs, id)
+		if sID := sanitizeToolID(id); sID != id && !st.toolIDsSeen[sID] {
+			st.toolIDsSeen[sID] = true
+			st.toolIDs = append(st.toolIDs, sID)
+		}
+	}
+}
+
 // ensureStarted emits the tool_use content_block_start once the name is
 // known. A block closed by an interleaved text/thinking block (or finalize)
 // REOPENS on a later fragment for the same upstream index: the block is
@@ -701,8 +654,8 @@ func (st *anthropicStreamState) setStopReason(reason string) {
 	case "tool_calls", "function_call":
 		// sawToolCall is deliberately NOT set here: it must reflect actual
 		// relayed tool fragments (accumulateAnthropicChunk), not the terminal
-		// chunk's claim — an end_turn-only stream whose finish_reason is
-		// "tool_calls" must still finalize as "end_turn".
+		// chunk's claim — a stream whose finish_reason is "tool_calls" but
+		// which relayed no fragments must still finalize as "end_turn".
 		st.finishReason = "tool_use"
 	case "stop", "":
 		st.finishReason = "end_turn"

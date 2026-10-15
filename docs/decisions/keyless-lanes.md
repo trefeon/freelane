@@ -92,8 +92,9 @@ The gateway never re-routes a turn that has already started. A refusal
 mid-turn surfaces with the status that is actually true (see below) and the
 client re-issues. A conversation's tool-call history is bound to the wire
 shape that produced it; swapping transport between turns of one agentic loop
-invites tool-name and schema drift exactly where `tool-name-translation.md`
-has already had to fight it.
+invites tool-name and schema drift exactly where the wire-name layer
+(`tool-name-translation.md`, reduced by the Freebuff-removal S2 slice) has
+already had to fight it.
 
 ### Refusal taxonomy (the statuses the client sees)
 

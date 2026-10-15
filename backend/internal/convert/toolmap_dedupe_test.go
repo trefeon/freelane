@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// TestToolMapperDedupeDuplicateWireNames pins the Hermes+DeepSeek 502 fix:
-// terminal and execute_code both map to run_terminal_command, so the wire
-// would carry two identically-named tools and strict upstreams reject it
-// ("Tool names must be unique"). First occurrence keeps the official name,
-// later ones virtualize to mcp__<original>; the wire stays name-unique and
-// both names restore to their client originals downstream.
+// TestToolMapperDedupeDuplicateWireNames pins the wire-name uniqueness fix:
+// a client that declares the same tool name twice would put two
+// identically-named tools on the wire and strict upstreams reject it
+// ("Tool names must be unique"). The first occurrence keeps the wire name,
+// later ones virtualize; the wire stays name-unique and both names restore
+// to the client's original downstream.
 func TestToolMapperDedupeDuplicateWireNames(t *testing.T) {
 	mkTool := func(name string, param string) map[string]any {
 		return map[string]any{
@@ -29,8 +29,8 @@ func TestToolMapperDedupeDuplicateWireNames(t *testing.T) {
 		"model":    "deepseek/deepseek-v4-flash",
 		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
 		"tools": []any{
-			mkTool("terminal", "command"),
-			mkTool("execute_code", "code"),
+			mkTool("web.run", "url"),
+			mkTool("web.run", "url"),
 			mkTool("read_file", "path"),
 		},
 	}
@@ -57,29 +57,27 @@ func TestToolMapperDedupeDuplicateWireNames(t *testing.T) {
 			continue
 		}
 		name, _ := fn["name"].(string)
-		if name == "end_turn" || name == "decide" {
-			continue
-		}
 		if seen[name] {
 			t.Fatalf("duplicate wire name %q in %v", name, wireNamesOf(t, wireTools))
 		}
 		seen[name] = true
 	}
-	if got := mapper.RestoreName("run_terminal_command"); got != "terminal" {
-		t.Errorf("RestoreName(run_terminal_command) = %q, want terminal (first wins)", got)
+	claimed := LegalizeWireName("web.run")
+	virt := LegalizeWireName("web.run#2")
+	if got := mapper.RestoreName(claimed); got != "web.run" {
+		t.Errorf("RestoreName(%s) = %q, want web.run (first wins)", claimed, got)
 	}
-	if got := mapper.RestoreName("mcp__execute_code"); got != "execute_code" {
-		t.Errorf("RestoreName(mcp__execute_code) = %q, want execute_code (virtualized)", got)
+	if got := mapper.RestoreName(virt); got != "web.run" {
+		t.Errorf("RestoreName(%s) = %q, want web.run (virtualized duplicate)", virt, got)
 	}
 }
 
-// TestToolMapperWireNameOwnerRoundTrips pins reverse-map OWNERSHIP when one
-// client tool's own name IS the official wire name another client tool maps
-// onto (Roo-Code declares both write_file — an alias it resolves itself — and
-// write_to_file, which maps to write_file). The tool that claimed the wire
-// name in ToUpstream's ordered pass must be the one that name restores to:
-// a reverse slot pre-registered for the mapped tool must not steal a name the
-// native tool actually sent. Either order is legal; both must round-trip.
+// TestToolMapperWireNameOwnerRoundTrips pins reverse-map OWNERSHIP on
+// duplicate declarations: with the wire-name map computed from a raw body
+// that NewToolMapper pre-scans, the FIRST occurrence must own the plain wire
+// name and the later one must virtualize — and both wire names must restore
+// to the client's name. A pre-registered reverse slot must never steal a
+// wire name from the tool that actually claimed it.
 func TestToolMapperWireNameOwnerRoundTrips(t *testing.T) {
 	cases := []struct {
 		order   string
@@ -87,14 +85,17 @@ func TestToolMapperWireNameOwnerRoundTrips(t *testing.T) {
 		wantOwn map[string]string // wire name -> the client tool that owns it
 	}{
 		{
-			order:   "native name first",
-			client:  []string{"write_file", "write_to_file"},
-			wantOwn: map[string]string{"write_file": "write_file", "mcp__write_to_file": "write_to_file"},
+			order:   "legal name twice",
+			client:  []string{"bash", "bash"},
+			wantOwn: map[string]string{"bash": "bash", "mcp__bash": "bash"},
 		},
 		{
-			order:   "mapped name first",
-			client:  []string{"write_to_file", "write_file"},
-			wantOwn: map[string]string{"write_file": "write_to_file", "mcp__write_file": "write_file"},
+			order:  "illegal name twice",
+			client: []string{"web.run", "web.run"},
+			wantOwn: map[string]string{
+				LegalizeWireName("web.run"):   "web.run",
+				LegalizeWireName("web.run#2"): "web.run",
+			},
 		},
 	}
 	for _, tc := range cases {
@@ -130,7 +131,7 @@ func TestToolMapperWireNameOwnerRoundTrips(t *testing.T) {
 			for _, item := range wireTools {
 				fn, _ := item.(map[string]any)["function"].(map[string]any)
 				name, _ := fn["name"].(string)
-				if name == "" || name == "end_turn" || name == "decide" {
+				if name == "" {
 					continue
 				}
 				got[name] = mapper.RestoreName(name)
@@ -149,14 +150,14 @@ func TestToolMapperWireNameOwnerRoundTrips(t *testing.T) {
 }
 
 // TestToolMapperLegacyFunctionsOwnership covers the legacy `functions` request
-// shape: NewToolMapper parses tools[] and sees nothing there, so ToUpstream
-// resolves those wire names on the fly. The ordered pass must still hand each
-// wire name to the tool that claimed it — no tool may overwrite the reverse
-// slot of a name another tool already holds.
+// shape: the whitelist converts it to tools[] AFTER NewToolMapper scanned the
+// raw body (which carried none), so ToUpstream resolves those wire names on
+// the fly. A duplicate declaration must still hand the first occurrence the
+// wire name and virtualize the later one, both restoring to the client's name.
 func TestToolMapperLegacyFunctionsOwnership(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"hi"}],"functions":[` +
-		`{"name":"bash","parameters":{"type":"object"}},` +
-		`{"name":"execute","parameters":{"type":"object"}}]}`
+		`{"name":"web.run","parameters":{"type":"object"}},` +
+		`{"name":"web.run","parameters":{"type":"object"}}]}`
 	norm, mapper, err := NormalizeRequestMapped([]byte(body), "")
 	if err != nil {
 		t.Fatalf("NormalizeRequestMapped: %v", err)
@@ -170,12 +171,15 @@ func TestToolMapperLegacyFunctionsOwnership(t *testing.T) {
 	for _, item := range wireTools {
 		fn, _ := item.(map[string]any)["function"].(map[string]any)
 		name, _ := fn["name"].(string)
-		if name == "" || name == "end_turn" || name == "decide" {
+		if name == "" {
 			continue
 		}
 		got[name] = mapper.RestoreName(name)
 	}
-	want := map[string]string{"run_terminal_command": "bash", "mcp__execute": "execute"}
+	want := map[string]string{
+		LegalizeWireName("web.run"):   "web.run",
+		LegalizeWireName("web.run#2"): "web.run",
+	}
 	for wire, owner := range want {
 		if got[wire] != owner {
 			t.Errorf("wire %q restores to %q, want %q (wire names %v)", wire, got[wire], owner, wireNamesOf(t, wireTools))

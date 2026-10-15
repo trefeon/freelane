@@ -27,9 +27,9 @@ import (
 )
 
 // TestStrictTools_LooseHermesTerminalPasses pins the loose Hermes path:
-// a terminal tool with NO strict flag is accepted and renamed to the
-// official run_terminal_command upstream (toolmap), with the schema
-// forwarded verbatim (no strict marker injected, no validation applied).
+// a terminal tool with NO strict flag is accepted and forwarded verbatim
+// (terminal satisfies the wire grammar), with the schema untouched (no
+// strict marker injected, no validation applied).
 func TestStrictTools_LooseHermesTerminalPasses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
@@ -47,14 +47,11 @@ func TestStrictTools_LooseHermesTerminalPasses(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 200))
 	}
 	recorded := mock.LastChatBody()
-	// terminal renames to the official run_terminal_command on the wire
-	// (toolmap); the schema around it stays verbatim.
-	if !strings.Contains(recorded, `"run_terminal_command"`) {
-		t.Errorf("upstream body missing renamed loose tool: %s", truncate(recorded, 300))
+	// terminal rides the wire verbatim; the schema around it is untouched.
+	if !strings.Contains(recorded, `"name":"terminal"`) {
+		t.Errorf("upstream body missing verbatim loose tool: %s", truncate(recorded, 300))
 	}
-	// Scoped per-tool: the CLI floor ships native strict flags on OTHER
-	// declarations, so only the renamed loose tool itself is checked.
-	looseWireToolStrict(t, recorded, "run_terminal_command")
+	looseWireToolStrict(t, recorded, "terminal")
 }
 
 // TestStrictTools_LooseOpenClawBashPasses pins the loose OpenClaw path on
@@ -77,13 +74,12 @@ func TestStrictTools_LooseOpenClawBashPasses(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 200))
 	}
 	recorded := mock.LastChatBody()
-	// bash renames to the official run_terminal_command on the wire
-	// (toolmap, pre-existing); the schema around it stays verbatim.
-	if !strings.Contains(recorded, `"run_terminal_command"`) {
-		t.Errorf("upstream body missing renamed loose tool: %s", truncate(recorded, 300))
+	// bash rides the wire verbatim (it satisfies the wire grammar); the
+	// schema around it is untouched.
+	if !strings.Contains(recorded, `"name":"bash"`) {
+		t.Errorf("upstream body missing verbatim loose tool: %s", truncate(recorded, 300))
 	}
-	// Scoped per-tool (see Hermes test above).
-	looseWireToolStrict(t, recorded, "run_terminal_command")
+	looseWireToolStrict(t, recorded, "bash")
 }
 
 // TestStrictTools_LooseBadJSONArgsFallback pins the legacy {} fallback: a

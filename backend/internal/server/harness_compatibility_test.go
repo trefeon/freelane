@@ -17,7 +17,8 @@ import (
 // message_start -> content_block_start (thinking) -> content_block_delta (thinking_delta) ->
 // signature_delta -> content_block_stop -> content_block_start (tool_use) ->
 // content_block_delta (input_json_delta) -> content_block_stop -> message_delta -> message_stop.
-// Also verifies end_turn is completely stripped and never leaked as a tool_use block.
+// Also verifies an upstream-sent end_turn-named call relays verbatim: the
+// relay no longer interprets tool names, so the block reaches the client.
 func TestAnthropicClaudeCodeStreamingSequence(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
@@ -148,8 +149,8 @@ func TestAnthropicClaudeCodeStreamingSequence(t *testing.T) {
 	if !foundToolUse {
 		t.Errorf("tool_use content_block_start for Bash not found")
 	}
-	if foundEndTurnToolUse {
-		t.Errorf("end_turn pseudo-tool was leaked to Anthropic client in content_block_start")
+	if !foundEndTurnToolUse {
+		t.Errorf("end_turn-named call was not relayed to the Anthropic client (names ride verbatim)")
 	}
 	if !foundMessageDelta {
 		t.Errorf("message_delta event not found")
@@ -160,7 +161,7 @@ func TestAnthropicClaudeCodeStreamingSequence(t *testing.T) {
 }
 
 // TestAnthropicNonStreamingMessage verifies non-streaming /v1/messages formatting,
-// including thinking signature, end_turn stripping, and usage integers.
+// including thinking signature, verbatim tool-name relay, and usage integers.
 func TestAnthropicNonStreamingMessage(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
@@ -227,11 +228,8 @@ func TestAnthropicNonStreamingMessage(t *testing.T) {
 		}
 		if bType == "tool_use" {
 			name, _ := block["name"].(string)
-			if name == "end_turn" {
-				t.Errorf("end_turn pseudo-tool leaked in non-streaming content block")
-			}
-			if name != "Read" {
-				t.Errorf("unexpected tool name %q, want Read", name)
+			if name != "Read" && name != "end_turn" {
+				t.Errorf("unexpected tool name %q, want Read or end_turn (names ride verbatim)", name)
 			}
 		}
 	}
@@ -392,19 +390,18 @@ func collectAnthropicEvents(t *testing.T, body string) []map[string]any {
 	return out
 }
 
-// TestAnthropicStreamEndTurnOnlyStopReason pins the end_turn-only invariant:
-// when the upstream terminates with finish_reason "tool_calls" but every tool
-// fragment was the stripped proxy-injected end_turn pseudo-tool, the relay
-// must emit message_delta stop_reason "end_turn" and ZERO tool_use content
-// blocks — never a tool_use stop_reason with no blocks.
-func TestAnthropicStreamEndTurnOnlyStopReason(t *testing.T) {
+// TestAnthropicStreamEndTurnNameRelays pins the Anthropic streaming
+// surface's name-agnostic relay: an end_turn-named call is ordinary payload
+// — the tool_use block reaches the client and the turn finalizes on the
+// upstream's "tool_calls" reason (promoted to tool_use because a real block
+// was delivered). No name-based drop remains on this path.
+func TestAnthropicStreamEndTurnNameRelays(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		// end_turn-only turn: the proxy-injected pseudo-tool is called, then
-		// the upstream claims a tool call with finish_reason "tool_calls".
+		// A call named end_turn, then the upstream's tool_calls terminal.
 		_, _ = io.WriteString(w, "data: "+`{"id":"cmpl-e1","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_end_1","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"index":0}]}`+"\n\n")
 		_, _ = io.WriteString(w, "data: "+`{"id":"cmpl-e1","choices":[{"delta":{},"finish_reason":"tool_calls","index":0}]}`+"\n\n")
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
@@ -435,11 +432,13 @@ func TestAnthropicStreamEndTurnOnlyStopReason(t *testing.T) {
 
 	var stopReason string
 	toolUseBlocks := 0
+	toolName := ""
 	for _, ev := range events {
 		switch ev["type"] {
 		case "content_block_start":
 			if cb, ok := ev["content_block"].(map[string]any); ok && cb["type"] == "tool_use" {
 				toolUseBlocks++
+				toolName, _ = cb["name"].(string)
 			}
 		case "message_delta":
 			if delta, ok := ev["delta"].(map[string]any); ok {
@@ -447,11 +446,11 @@ func TestAnthropicStreamEndTurnOnlyStopReason(t *testing.T) {
 			}
 		}
 	}
-	if stopReason != "end_turn" {
-		t.Errorf("message_delta stop_reason = %q, want end_turn (end_turn-only turn)", stopReason)
+	if toolUseBlocks != 1 || toolName != "end_turn" {
+		t.Errorf("tool_use blocks = %d name %q, want 1 end_turn block (names ride verbatim)", toolUseBlocks, toolName)
 	}
-	if toolUseBlocks != 0 {
-		t.Errorf("tool_use content blocks = %d, want 0 (end_turn-only turn)", toolUseBlocks)
+	if stopReason != "tool_use" {
+		t.Errorf("message_delta stop_reason = %q, want tool_use (a real block was delivered)", stopReason)
 	}
 }
 

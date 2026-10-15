@@ -9,9 +9,9 @@ package server_test
 // search_file_content -> grep_search), MCP tools qualified as
 // mcp_{server}_{tool} (mcp-tool.ts MCP_TOOL_PREFIX), and locally discovered
 // commands under discovered_tool_ (tool-names.ts DISCOVERED_TOOL_PREFIX).
-// The proxy must rename the mapped names to the official signature
-// equivalents upstream, leave MCP/discovered names verbatim, and restore
-// client names on the response path.
+// The proxy forwards every name verbatim: all of them satisfy the wire
+// grammar, so no official-signature rename, no mcp__ virtualization, and no
+// restore step is involved.
 
 import (
 	"io"
@@ -31,11 +31,12 @@ func TestConformanceGeminiToolNames(t *testing.T) {
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		// Upstream model calls two tools by their OFFICIAL names.
+		// Upstream model calls two tools under the wire names it was shown
+		// (the client's own names, forwarded verbatim).
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-gem1", 901,
-			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_gem_1","type":"function","function":{"name":"run_terminal_command","arguments":"{\"command\":\"ls\"}"}}]},"index":0}]`)))
+			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_gem_1","type":"function","function":{"name":"run_shell_command","arguments":"{\"command\":\"ls\"}"}}]},"index":0}]`)))
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-gem1", 901,
-			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_gem_2","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"x\"}"}}]},"index":0}]`)))
+			`"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_gem_2","type":"function","function":{"name":"google_web_search","arguments":"{\"query\":\"x\"}"}}]},"index":0}]`)))
 		_, _ = io.WriteString(w, testutil.SSEEvent(chunk("chatcmpl-gem1", 901,
 			`"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":60,"completion_tokens":20,"total_tokens":80}`)))
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
@@ -65,46 +66,37 @@ func TestConformanceGeminiToolNames(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 200))
 	}
 
-	// Upstream carries official signature names for every mapped client name.
+	// Every client name satisfies the wire grammar, so all eight tools cross
+	// verbatim — no official-signature rename, no mcp__ virtualization.
 	recorded := mock.LastChatBody()
 	for _, want := range []string{
-		`"name":"read_files"`, `"name":"str_replace"`, `"name":"code_search"`,
-		`"name":"run_terminal_command"`, `"name":"web_search"`,
-	} {
-		if !strings.Contains(recorded, want) {
-			t.Errorf("upstream body missing renamed tool %s: %s", want, truncate(recorded, 600))
-		}
-	}
-	// Mapped client names (including the legacy alias) are gone from name
-	// slots; MCP and discovered tools pass through verbatim.
-	for _, gone := range []string{
 		`"name":"read_file"`, `"name":"replace"`, `"name":"grep_search"`,
-		`"name":"run_shell_command"`, `"name":"search_file_content"`,
-		`"name":"google_web_search"`,
+		`"name":"run_shell_command"`, `"name":"google_web_search"`,
+		`"name":"search_file_content"`, `"name":"mcp_github_list_issues"`,
+		`"name":"discovered_tool_mycommand"`,
 	} {
-		if strings.Contains(recorded, gone) {
-			t.Errorf("upstream body still carries client name %s: %s", gone, truncate(recorded, 600))
+		if !strings.Contains(recorded, want) {
+			t.Errorf("upstream body missing verbatim tool %s: %s", want, truncate(recorded, 600))
 		}
 	}
-	for _, want := range []string{`"name":"mcp_github_list_issues"`, `"name":"mcp__discovered_tool_mycommand"`} {
-		if !strings.Contains(recorded, want) {
-			t.Errorf("upstream body missing tool %s: %s", want, truncate(recorded, 600))
-		}
+	if strings.Contains(recorded, "mcp__") {
+		t.Errorf("upstream body carries a virtualized mcp__ name: %s", truncate(recorded, 600))
 	}
 
-	// Streamed deltas restore the client's own names.
+	// Streamed deltas carry the client's own names (the mock upstream echoed
+	// them from the request).
 	frames, done := collectOpenAIFrames(t, string(data))
 	if !done {
 		t.Error("stream missing [DONE]")
 	}
 	for _, want := range []string{"run_shell_command", "google_web_search"} {
 		if !frameSetHasToolCall(frames, want) {
-			t.Errorf("stream missing restored tool call %q", want)
+			t.Errorf("stream missing tool call %q", want)
 		}
 	}
 	for _, gone := range []string{"run_terminal_command", "web_search"} {
 		if frameSetHasToolCall(frames, gone) {
-			t.Errorf("stream leaks official name %q", gone)
+			t.Errorf("stream carries non-client name %q", gone)
 		}
 	}
 }

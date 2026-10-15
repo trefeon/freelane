@@ -1349,10 +1349,9 @@ func TestNormalizeRequestDeepSeekInjectionAfterStrip(t *testing.T) {
 		}
 	}
 	tools, ok := got["tools"].([]any)
-	// normalizeToolSchemas injects end_turn + decide signature tools, so the wire
-	// carries the client tool plus injected tools.
-	if !ok || len(tools) != 3 {
-		t.Fatalf("tools = %v, want client tool + injected signature tools", got["tools"])
+	// The wire carries exactly the client's tool: nothing is injected.
+	if !ok || len(tools) != 1 {
+		t.Fatalf("tools = %v, want exactly the client tool", got["tools"])
 	}
 	tool := tools[0].(map[string]any)
 	if _, ok := tool["cache_control"]; ok {

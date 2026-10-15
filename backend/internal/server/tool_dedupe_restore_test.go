@@ -1,22 +1,22 @@
 package server_test
 
-// Issue #685 regression: opencode v2 offers CodeMode's `execute` tool beside
-// its builtin `bash`. Both resolve to the official run_terminal_command wire
-// name, so the request leg virtualizes the later one (`execute`) to
-// mcp__execute to keep the upstream tool list name-unique. The response leg
-// MUST restore that virtualized name to the client's own name — and it can
-// only do so with the mapper the request normalized with: a mapper rebuilt
-// from the client body cannot know about the dedupe and leaked mcp__execute
-// to a client that never offered it (opencode v2 rejects the unknown name).
+// Duplicate / colliding wire-name regression: strict upstreams reject
+// duplicate tool names outright, so the request leg must keep the wire list
+// name-unique by virtualizing later duplicate claims (a harness declaring the
+// same tool twice sends `execute` + mcp__execute). The response leg MUST
+// restore that virtualized name to the client's own name — and it can only
+// do so with the mapper the request normalized with: a mapper rebuilt from
+// the client body cannot know about the dedupe and leaks mcp__execute to a
+// client that never offered it.
 //
 // Toolset source (reference/agents/opencode):
 //   - packages/core/src/tool/builtins.ts: ApplyPatchTool, BashTool, EditTool,
 //     GlobTool, GrepTool, QuestionTool, ReadTool, SkillTool, TodoWriteTool,
 //     WebFetchTool, WebSearchTool, WriteTool.
 //   - packages/codemode/docs/codemode.md: "When visible deferred tools exist,
-//     Core reserves and materializes one `execute` tool" (Core integration on
-//     dev: packages/core/src/tool/registry.ts + tool/execute.ts). It is
-//     materialized LAST, which is why the leaked name observed live was
+//     Core reserves and materializes one `execute` tool". The variant declared
+//     twice at the end models the duplicate-declaration harness bug (a
+//     double materialization), which is why the leaked name observed live was
 //     mcp__execute and not mcp__bash.
 
 import (
@@ -48,6 +48,9 @@ var ocV2Tools = []ocV2Tool{
 	{"webfetch", `{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}`},
 	{"websearch", `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`},
 	{"write", `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`},
+	{"execute", `{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`},
+	// The duplicate declaration: the request leg virtualizes this later
+	// claim to mcp__execute so the wire stays name-unique.
 	{"execute", `{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`},
 }
 
@@ -88,15 +91,16 @@ func ocV2DedupeUpstream() func(http.ResponseWriter, *http.Request) {
 }
 
 // assertDedupeWire pins that the request leg really exercised the dedupe:
-// bash claims run_terminal_command, execute virtualizes. Without this the
-// client-side assertions below could pass for the wrong reason.
+// the first `execute` claim rides as execute, the duplicate virtualizes.
+// Without this the client-side assertions below could pass for the wrong
+// reason.
 func assertDedupeWire(t *testing.T, mock *testutil.MockLane) {
 	t.Helper()
 	if len(mock.RecordedChatBodies) == 0 {
 		t.Fatal("no upstream chat body recorded")
 	}
 	recorded := mock.RecordedChatBodies[0]
-	for _, want := range []string{`"name":"run_terminal_command"`, `"name":"mcp__execute"`} {
+	for _, want := range []string{`"name":"execute"`, `"name":"mcp__execute"`} {
 		if !strings.Contains(recorded, want) {
 			t.Errorf("upstream body missing %s (dedupe path not exercised): %s", want, truncate(recorded, 600))
 		}
@@ -151,6 +155,8 @@ func TestToolDedupeRestoreLegacyFunctions(t *testing.T) {
 	fns := []string{
 		`{"name":"bash","description":"bash tool","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}`,
 		`{"name":"execute","description":"execute tool","parameters":{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}}`,
+		// Duplicate declaration: the later claim must virtualize.
+		`{"name":"execute","description":"execute tool (duplicate)","parameters":{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}}`,
 	}
 	body := `{"model":"` + modelA + `","messages":[{"role":"user","content":"run it"}],"stream":true,"functions":[` +
 		strings.Join(fns, ",") + `],"function_call":"auto"}`

@@ -36,8 +36,8 @@ import (
 //     present → map path (the fold mutates).
 
 // fastPathBypassMarkers route a chunk straight to the map path on raw bytes:
-// tool_calls (the rewrite pipeline needs the full map: restore, reshape,
-// end_turn tracking) and usage (the spend ledger needs the map form). The
+// tool_calls (the rewrite pipeline needs the full map: name restore + XML
+// merge) and usage (the spend ledger needs the map form). The
 // trailing colon keys on the KEY form: a finish_reason VALUE of "tool_calls"
 // (every native tool-call terminal chunk) must stay on the fast path. A
 // value containing the key form (JSON code samples) only costs a fallback,
@@ -934,7 +934,7 @@ func hasXMLCandidate(content string) bool {
 // FeedXMLContent feeds one content fragment through the stream's XML
 // tool-call extractor and merges the outcome into the native delta
 // fragments, exactly as the map-path feed did: safe text scrubs content,
-// indexes past the native max (end_turn/decide pseudo-calls stripped).
+// synthetic indexes continue past the native max.
 // The idle fast path skips the extractor entirely when the fragment
 // provably feeds as identity (saving the opener-scan per plain chunk).
 // Returns the safe text, the merged tool_calls array, and the pipeline
@@ -964,14 +964,11 @@ func FeedXMLContent(x *XMLToolCallExtractor, xmlCallIndex *int, native []any, co
 	}
 	grew := false
 	for _, call := range calls {
-		if call.Function.Name == "end_turn" || call.Function.Name == "decide" {
-			continue // strip-parity: never relay the proxy-injected pseudo-tool
-		}
 		tcs = append(tcs, ToolCallDeltaFragment(*xmlCallIndex, call))
 		*xmlCallIndex++
 		grew = true
 	}
 	// changed mirrors the old map-path feed: text scrubbed, or any call
-	// extracted (even when every call was a stripped pseudo-tool).
+	// extracted.
 	return text, tcs, text != content || len(calls) > 0, grew
 }

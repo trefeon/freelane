@@ -108,11 +108,13 @@ func TestRelayStreamXMLToolCallFlushUnclosed(t *testing.T) {
 	}
 }
 
-// TestRelayStreamXMLToolCallEndTurnGuard pins the strip-parity guard: an
-// XML block that extracts a call named end_turn (the proxy-injected
-// pseudo-tool that clients never declare) must NOT be relayed as a native
-// tool_calls fragment, and the terminal finish_reason must stay "stop".
-func TestRelayStreamXMLToolCallEndTurnGuard(t *testing.T) {
+// TestRelayStreamXMLToolCallNamedEndTurnRelays pins name-agnostic XML
+// extraction: a block extracting a call named end_turn is relayed like any
+// other extracted call — the relay no longer interprets tool names, so the
+// terminal finish_reason flips "stop" → "tool_calls" and the client
+// receives the native tool_calls fragment while the XML tag itself is
+// withheld.
+func TestRelayStreamXMLToolCallNamedEndTurnRelays(t *testing.T) {
 	s := testRelayServer()
 	rec := httptest.NewRecorder()
 
@@ -124,14 +126,11 @@ func TestRelayStreamXMLToolCallEndTurnGuard(t *testing.T) {
 	s.relayStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now())
 	body := rec.Body.String()
 
-	if strings.Contains(body, `"name":"end_turn"`) {
-		t.Errorf("end_turn leaked to client: %q", truncateStr(body, 400))
+	if !strings.Contains(body, `"name":"end_turn"`) {
+		t.Errorf("extracted call not relayed: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, `"tool_calls"`) {
-		t.Errorf("end_turn-only stream emitted tool_calls: %q", truncateStr(body, 400))
-	}
-	if !strings.Contains(body, `"finish_reason":"stop"`) {
-		t.Errorf("finish_reason should stay stop: %q", truncateStr(body, 400))
+	if !strings.Contains(body, `"finish_reason":"tool_calls"`) {
+		t.Errorf("finish_reason should flip to tool_calls (extracted call): %q", truncateStr(body, 400))
 	}
 	if strings.Contains(body, "<tool_call>") {
 		t.Errorf("response leaks XML tool-call tag: %q", truncateStr(body, 400))
@@ -141,14 +140,11 @@ func TestRelayStreamXMLToolCallEndTurnGuard(t *testing.T) {
 	}
 }
 
-// TestRelayStreamEndTurnOnlyNative pins the end_turn-only translation for
-// NATIVE tool calls: an upstream stream whose only tool call is the
-// proxy-injected end_turn pseudo-tool (name-bearing fragment + terminal
-// finish_reason "tool_calls") must reach the client with zero tool_calls and
-// a terminal finish_reason "stop". Regression: index tracking previously ran
-// AFTER StripEndTurnToolCalls, so endTurnCallIndexes stayed empty and the
-// finish_reason rewrite never fired.
-func TestRelayStreamEndTurnOnlyNative(t *testing.T) {
+// TestRelayStreamEndTurnNameRidesThroughVerbatim pins that a native
+// fragment named end_turn is ordinary payload now: no name-based drop and
+// no finish_reason rewrite — the fragment and the upstream's "tool_calls"
+// terminal both reach the client untouched.
+func TestRelayStreamEndTurnNameRidesThroughVerbatim(t *testing.T) {
 	s := testRelayServer()
 	rec := httptest.NewRecorder()
 
@@ -160,29 +156,25 @@ func TestRelayStreamEndTurnOnlyNative(t *testing.T) {
 	s.relayStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now())
 	body := rec.Body.String()
 
-	if strings.Contains(body, `"name":"end_turn"`) {
-		t.Errorf("end_turn leaked to client: %q", truncateStr(body, 400))
+	if !strings.Contains(body, `"name":"end_turn"`) {
+		t.Errorf("fragment not relayed verbatim: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, `"tool_calls"`) {
-		t.Errorf("end_turn-only stream emitted tool_calls: %q", truncateStr(body, 400))
+	if !strings.Contains(body, `"finish_reason":"tool_calls"`) {
+		t.Errorf("finish_reason should stay tool_calls: %q", truncateStr(body, 400))
 	}
-	if !strings.Contains(body, `"finish_reason":"stop"`) {
-		t.Errorf("terminal finish_reason not rewritten to stop: %q", truncateStr(body, 400))
-	}
-	if strings.Contains(body, `"finish_reason":"tool_calls"`) {
-		t.Errorf("terminal finish_reason still tool_calls: %q", truncateStr(body, 400))
+	if strings.Contains(body, `"finish_reason":"stop"`) {
+		t.Errorf("finish_reason unexpectedly rewritten to stop: %q", truncateStr(body, 400))
 	}
 	if !strings.Contains(body, "data: [DONE]") {
 		t.Error("response missing [DONE] terminator")
 	}
 }
 
-// TestRelayStreamRealToolCallWithEndTurn pins mixed-stream behavior: a real
-// native tool call alongside the injected end_turn must be relayed with
-// finish_reason "tool_calls" — the end_turn-only rewrite must not fire once
-// any real call was seen (seenRealToolCalls is tracked from every chunk,
-// not just chunks containing the end_turn name).
-func TestRelayStreamRealToolCallWithEndTurn(t *testing.T) {
+// TestRelayStreamMixedNativeCallsRideThroughVerbatim pins that a stream
+// carrying a real call alongside a fragment named end_turn relays BOTH
+// entries verbatim with the upstream's finish_reason: no name-based
+// filtering remains on the relay path.
+func TestRelayStreamMixedNativeCallsRideThroughVerbatim(t *testing.T) {
 	s := testRelayServer()
 	rec := httptest.NewRecorder()
 
@@ -198,45 +190,14 @@ func TestRelayStreamRealToolCallWithEndTurn(t *testing.T) {
 	if !strings.Contains(body, `"name":"get_weather"`) {
 		t.Errorf("real tool call not relayed: %q", truncateStr(body, 400))
 	}
-	if strings.Contains(body, `"name":"end_turn"`) {
-		t.Errorf("end_turn leaked to client: %q", truncateStr(body, 400))
+	if !strings.Contains(body, `"name":"end_turn"`) {
+		t.Errorf("end_turn-named fragment not relayed verbatim: %q", truncateStr(body, 400))
 	}
 	if !strings.Contains(body, `"finish_reason":"tool_calls"`) {
 		t.Errorf("finish_reason should stay tool_calls: %q", truncateStr(body, 400))
 	}
 	if strings.Contains(body, `"finish_reason":"stop"`) {
 		t.Errorf("finish_reason incorrectly rewritten to stop: %q", truncateStr(body, 400))
-	}
-}
-
-// TestRelayStreamXMLCallBeatsEndTurnOrdering pins the rewrite ORDER: the
-// end_turn-only flip runs before the XML-extracted-call flip, so a stream
-// with a real extracted XML call AND a native end_turn terminates with
-// finish_reason "tool_calls" (the extracted call wins), not "stop".
-func TestRelayStreamXMLCallBeatsEndTurnOrdering(t *testing.T) {
-	s := testRelayServer()
-	rec := httptest.NewRecorder()
-
-	ss := strings.Join([]string{
-		testutilSSE(`{"id":"chatcmpl-od","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>"},"finish_reason":null}]}`),
-		testutilSSE(`{"id":"chatcmpl-od","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_et","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"finish_reason":null}]}`),
-		testutilSSE(`{"id":"chatcmpl-od","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
-	}, "")
-
-	s.relayStream(context.Background(), rec, strings.NewReader(ss), &relayStats{}, time.Now())
-	body := rec.Body.String()
-
-	if !strings.Contains(body, `"name":"bash"`) {
-		t.Errorf("extracted XML call not relayed: %q", truncateStr(body, 400))
-	}
-	if strings.Contains(body, `"name":"end_turn"`) {
-		t.Errorf("end_turn leaked to client: %q", truncateStr(body, 400))
-	}
-	if !strings.Contains(body, `"finish_reason":"tool_calls"`) {
-		t.Errorf("extracted call should win the finish_reason flip: %q", truncateStr(body, 400))
-	}
-	if strings.Contains(body, `"finish_reason":"stop"`) {
-		t.Errorf("finish_reason rewritten to stop despite extracted call: %q", truncateStr(body, 400))
 	}
 }
 
@@ -274,11 +235,11 @@ func TestRelayStreamXMLIndexPastNative(t *testing.T) {
 	}
 }
 
-// TestRelayJSONEndTurnOnly pins non-streaming parity: an upstream response
-// whose only tool call is end_turn must come back with finish_reason "stop"
-// and no tool_calls (the same end_turn-only translation as the streaming
-// path).
-func TestRelayJSONEndTurnOnly(t *testing.T) {
+// TestRelayJSONEndTurnNameRidesThrough pins non-streaming parity with the
+// streaming relay: a call named end_turn is ordinary payload — it stays in
+// message.tool_calls and finish_reason stays "tool_calls" (no name-based
+// filtering on the drained path either).
+func TestRelayJSONEndTurnNameRidesThrough(t *testing.T) {
 	s := testRelayServer()
 	rec := httptest.NewRecorder()
 
@@ -304,11 +265,11 @@ func TestRelayJSONEndTurnOnly(t *testing.T) {
 	if len(out.Choices) != 1 {
 		t.Fatalf("choices = %d, want 1", len(out.Choices))
 	}
-	if len(out.Choices[0].Message.ToolCalls) != 0 {
-		t.Errorf("tool_calls = %d, want 0 (end_turn stripped)", len(out.Choices[0].Message.ToolCalls))
+	if len(out.Choices[0].Message.ToolCalls) != 1 {
+		t.Errorf("tool_calls = %d, want 1 (name rides through)", len(out.Choices[0].Message.ToolCalls))
 	}
-	if out.Choices[0].FinishReason != "stop" {
-		t.Errorf("finish_reason = %q, want stop", out.Choices[0].FinishReason)
+	if out.Choices[0].FinishReason != "tool_calls" {
+		t.Errorf("finish_reason = %q, want tool_calls", out.Choices[0].FinishReason)
 	}
 }
 

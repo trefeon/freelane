@@ -5,27 +5,22 @@ import (
 	"strings"
 )
 
-// ir.go — canonical translation IR (Phase 1.1/1.2 of
-// docs/UNIVERSAL-GATEWAY-PLAN.md).
+// ir.go — canonical request-translation IR, reduced by the Freebuff-removal
+// S2 slice.
 //
 // The request leg used to live entirely in JSON mutations with implicit
-// contracts: NewToolMapper guessed names off the raw body, ToUpstream renamed
-// them in place (deciding wire-name OWNERSHIP by array order),
-// SubstituteCanonicalDefinitions swapped defs under the assigned names, and
-// floorOnlyOMP dropped every rider for OMP-family toolsets. This file makes
-// those contracts explicit as data: Decode → Own → Substitute+Floor → Emit,
-// with every loss recorded as an IRDiagnostic instead of a silent drop.
+// contracts. This file makes the surviving contract explicit as data:
+// Decode → Own → Emit, with every wire-name change recorded as an
+// IRDiagnostic instead of a silent rewrite.
 //
-// Wire bytes are unchanged by construction: the JSON appliers
-// (toolmap_request.go, tools_normalize.go, tools_floor.go) remain the code
-// that mutates payloads; the IR decides, annotates, and — via CheckWire —
-// asserts agreement. Invariants carried (§2.1–2.6 of the plan): floor-only
-// gate, first-wins ordered ownership, 64-char grammar, rename/reshape/
-// restore contract, one mapper per request, delegation as Kind/ExecBy data.
+// What the IR owns today: wire-name OWNERSHIP (first-wins ordered
+// assignment, grammar legalization, uniqueness virtualization) and the
+// request counts. Wire bytes are unchanged by construction: the JSON
+// appliers (toolmap_request.go) remain the code that mutates payloads; the
+// IR decides, annotates, and — via CheckWire — asserts agreement.
 
 // SurfaceFormat is the client surface a request body arrived on. Detection is
-// a shape heuristic (see DetectSurface); family detection (detectFamilyBody)
-// is unchanged and authoritative for translation.
+// a shape heuristic (see DetectSurface).
 type SurfaceFormat string
 
 const (
@@ -85,58 +80,25 @@ func DetectSurface(body []byte) SurfaceFormat {
 	return SurfaceUnknown
 }
 
-// ToolKind classifies how a client tool reaches the wire. Client-side
-// delegation (harness spawner names such as task/hub/spawn_agent) never
-// enters wire claims: the IR records it as KindDelegated + ExecBy instead of
-// folklore in comments.
+// ToolKind classifies how a client tool reaches the wire.
 type ToolKind string
 
 const (
-	// KindDirect is a client name that already is the wire name (official
-	// passthrough or unknown custom riding verbatim).
+	// KindDirect is a client name that already is the wire name (grammar-legal
+	// passthrough).
 	KindDirect ToolKind = "direct"
-	// KindMapped is a client name renamed onto an official signature tool.
-	KindMapped ToolKind = "mapped"
-	// KindVirtual is a foreign-harness or grammar-illegal name virtualized
-	// into the mcp__ namespace (or a dedupe virtualization of a duplicate
-	// wire claim).
+	// KindVirtual is a grammar-illegal name legalized into the mcp__ namespace
+	// (or a dedupe virtualization of a duplicate wire claim).
 	KindVirtual ToolKind = "virtual"
-	// KindDelegated is a harness spawner name (task/hub/spawn_agent) that
-	// must never claim a wire name.
-	KindDelegated ToolKind = "delegated"
-	// KindFloor is a canonical CLI definition emitted by the floor, not
-	// declared by the client.
-	KindFloor ToolKind = "floor"
-)
-
-// delegatedClientTools are harness spawner names that never enter wire
-// claims (docs/decisions/tool-name-translation.md:297-320). Lowercase.
-var delegatedClientTools = map[string]bool{
-	"task":        true,
-	"hub":         true,
-	"spawn_agent": true,
-}
-
-// Tool origin vocabulary for IRToolDef.Origin.
-const (
-	OriginClient    = "client"    // declared by the client as sent
-	OriginCanonical = "canonical" // substituted canonical CLI definition
-	OriginFloor     = "floor"     // emitted by the floor-only pass
-	OriginPin       = "pin"       // end_turn/decide injection
 )
 
 // IRToolDef is one tool row of the canonical set: the client name, the wire
-// name Own() assigned, how it got there, and which definition bytes it
-// carries.
+// name Own() assigned, how it got there, and the client's parameter schema.
 type IRToolDef struct {
-	ClientName  string
-	WireName    string
-	Kind        ToolKind
-	ExecBy      string // client name for KindDelegated, else ""
-	Params      map[string]any
-	Origin      string // OriginClient | OriginCanonical | OriginFloor | OriginPin
-	Substituted bool   // def bytes replaced by the canonical CLI entry
-	Dropped     bool   // floor-only pass removed this rider from the wire
+	ClientName string
+	WireName   string
+	Kind       ToolKind
+	Params     map[string]any
 }
 
 // IRToolChoice is the decoded tool_choice: auto (default), none/disabled,
@@ -147,11 +109,10 @@ type IRToolChoice struct {
 	PinnedWire   string // wire name after Own()
 }
 
-// IRToolSet is the canonical tool set adapted from relaykit toolconv.Set:
-// the definitions plus the choice plus the bidirectional name maps.
-// Forward is client→wire, Reverse is wire→client (first-wins: the first
-// claimer of a shared wire name owns the reverse slot, mirroring
-// ToUpstream's ordered pass).
+// IRToolSet is the canonical tool set: the definitions plus the choice plus
+// the bidirectional name maps. Forward is client→wire, Reverse is wire→client
+// (first-wins: the first claimer of a shared wire name owns the reverse slot,
+// mirroring ToUpstream's ordered pass).
 type IRToolSet struct {
 	Defs     []IRToolDef
 	Choice   IRToolChoice
@@ -167,9 +128,6 @@ func (s IRToolSet) Empty() bool { return len(s.Forward) == 0 && len(s.Reverse) =
 func (s IRToolSet) WireNames() []string {
 	out := make([]string, 0, len(s.Defs))
 	for _, d := range s.Defs {
-		if d.Dropped {
-			continue
-		}
 		out = append(out, d.WireName)
 	}
 	return out
@@ -193,45 +151,34 @@ func (s IRToolSet) RestoreName(name string) string {
 	return name
 }
 
-// Diagnostic severity vocabulary (relaykit ConversionSeverity, adapted).
+// Diagnostic severity vocabulary.
 const (
 	SeverityWarning = "warning"
 	SeverityError   = "error"
 )
 
-// IRDiagnostic is one machine-readable translation loss (Phase 1.2): every
-// silent drop the old pipeline performed now emits one of these instead of
-// vanishing. Code vocabulary is owned here; see the ir.* constants below.
+// IRDiagnostic is one machine-readable translation loss: every wire-name
+// rewrite the request leg performs emits one of these instead of vanishing.
+// Code vocabulary is owned here; see the ir.* constants below.
 type IRDiagnostic struct {
-	Code     string // e.g. "ir.floor_drop"
+	Code     string // e.g. "ir.virtualize"
 	Path     string // payload path, e.g. "tools[3]" or "tool_choice"
 	Message  string
 	Severity string // SeverityWarning | SeverityError
 	From     string // client-side name/shape
-	To       string // wire-side name/shape ("" when dropped)
+	To       string // wire-side name/shape
 }
 
 // Diagnostic code vocabulary.
 const (
-	DiagRename          = "ir.rename"            // client name renamed onto official wire name
-	DiagVirtualize      = "ir.virtualize"        // foreign/grammar-illegal name virtualized to mcp__
-	DiagDedupeVirtual   = "ir.dedupe_virtual"    // duplicate wire claim virtualized (first wins)
-	DiagOwnIdentity     = "ir.own_identity"      // client's own name owns the wire slot (info)
-	DiagSubstitute      = "ir.substitute"        // def bytes replaced by canonical CLI entry
-	DiagFloorDrop       = "ir.floor_drop"        // floor-only pass dropped a rider
-	DiagFloorPinStrip   = "ir.floor_pin_strip"   // tool_choice pin named a dropped wire name
-	DiagChoiceRename    = "ir.choice_rename"     // tool_choice pin renamed onto the wire name
-	DiagHistoryFold     = "ir.history_fold"      // resumed history call folded into text
-	DiagReshapeApplied  = "ir.reshape_applied"   // CLI args reshaped to client shape
-	DiagTextRender      = "ir.text_render"       // unroutable call rendered as text
-	DiagTextAbsorb      = "ir.text_absorb"       // unroutable call absorbed (nothing user-facing)
-	DiagDivergence      = "ir.divergence"        // IR decision disagrees with JSON applier (bug signal)
-	DiagDelegatedNoWire = "ir.delegated_no_wire" // spawner name kept off the wire
+	DiagVirtualize    = "ir.virtualize"     // grammar-illegal name legalized onto the wire
+	DiagDedupeVirtual = "ir.dedupe_virtual" // duplicate wire claim virtualized (first wins)
+	DiagChoiceRename  = "ir.choice_rename"  // tool_choice pin legalized onto the wire name
+	DiagDivergence    = "ir.divergence"     // IR decision disagrees with JSON applier (bug signal)
 )
 
-// LossPolicy gates translation loss (relaykit ConversionLossPolicy,
-// adapted): default allow is today's behavior byte-identical; safe/strict
-// are available per-caller.
+// LossPolicy gates translation loss: default allow is today's behavior; safe
+// and strict are available per-caller.
 type LossPolicy string
 
 const (
@@ -275,12 +222,11 @@ func (e *LossRejectedError) Error() string {
 	return "translation loss rejected (" + e.Code + "): " + e.Message
 }
 
-// IRRequest is one decoded request: surface, family, client tools in
-// declaration order, the decoded choice, and — after Own — the canonical
-// set plus the diagnostics the passes emitted.
+// IRRequest is one decoded request: surface, client tools in declaration
+// order, the decoded choice, and — after Own — the canonical set plus the
+// diagnostics the pass emitted.
 type IRRequest struct {
 	Surface     SurfaceFormat
-	Family      clientFamily // detectFamilyBody; OMP-first, unchanged
 	Tools       []IRToolDef  // client declaration order, pre-Own (WireName/Kind unset)
 	Choice      IRToolChoice // decoded pre-Own choice (PinnedWire unset)
 	MsgCount    int
@@ -290,22 +236,11 @@ type IRRequest struct {
 	owned       bool
 }
 
-// FamilyName reports the detected client family for diagnostics and logs.
-func (r *IRRequest) FamilyName() string {
-	switch r.Family {
-	case familyOMP:
-		return "omp"
-	case familyPi:
-		return "pi"
-	}
-	return "none"
-}
-
 // DecodeRequestIR decodes a raw request body into an IRRequest: surface
-// heuristic, unchanged family detection, client tools with their parameter
-// schemas, and the raw tool_choice. No ownership, no mutation.
+// heuristic, client tools with their parameter schemas, and the raw
+// tool_choice. No ownership, no mutation.
 func DecodeRequestIR(body []byte) *IRRequest {
-	r := &IRRequest{Family: detectFamilyBody(body), Surface: DetectSurface(body)}
+	r := &IRRequest{Surface: DetectSurface(body)}
 	var payload struct {
 		Messages []json.RawMessage `json:"messages"`
 		Input    []json.RawMessage `json:"input"`
@@ -343,7 +278,6 @@ func DecodeRequestIR(body []byte) *IRRequest {
 			WireName:   name,
 			Kind:       KindDirect,
 			Params:     params,
-			Origin:     OriginClient,
 		})
 	}
 	r.Choice = decodeIRChoice(payload.ToolChoice)
@@ -383,11 +317,11 @@ func decodeIRChoice(raw json.RawMessage) IRToolChoice {
 	return IRToolChoice{Mode: "auto"}
 }
 
-// Own moves ToUpstream's ownership pass off JSON onto the IR: same ordered,
-// first-wins algorithm (same resolveUpstreamTool, same wireVirtualName
-// dedupe), but the decisions land in Set with diagnostics instead of
-// mutating a payload. The JSON applier stays the byte-emitting path;
-// CheckWire proves they agree.
+// Own moves ToUpstream's wire-name assignment off JSON onto the IR: same
+// ordered, first-wins algorithm (same resolveUpstreamTool, same
+// wireVirtualName dedupe), but the decisions land in Set with diagnostics
+// instead of mutating a payload. The JSON applier stays the byte-emitting
+// path; CheckWire proves they agree.
 func (r *IRRequest) Own() {
 	set := IRToolSet{
 		Forward: make(map[string]string, len(r.Tools)),
@@ -399,49 +333,27 @@ func (r *IRRequest) Own() {
 	defs := make([]IRToolDef, 0, len(r.Tools))
 	for i, t := range r.Tools {
 		d := t
-		upstreamName := resolveUpstreamTool(t.ClientName, t.Params)
+		wireName := resolveUpstreamTool(t.ClientName)
+		if wireName == "" {
+			wireName = t.ClientName
+		}
+		d.WireName = wireName
 		path := "tools[" + itoa(i) + "]"
-		if _, isDel := delegatedClientTools[strings.ToLower(t.ClientName)]; isDel && upstreamName == t.ClientName {
-			// A spawner name with no official mapping must never claim a
-			// wire name, even its own: virtualize it like any foreign
-			// harness tool so the gate never sees a harness name.
-			upstreamName = wireVirtualName(t.ClientName)
-		}
-		if upstreamName == "" {
-			upstreamName = t.ClientName
-		}
-		d.WireName = upstreamName
 		switch {
-		case delegatedClientTools[strings.ToLower(t.ClientName)] && upstreamName != t.ClientName &&
-			clientToOfficial[strings.ToLower(t.ClientName)] == "":
-			d.Kind = KindDelegated
-			d.ExecBy = t.ClientName
-			r.Diagnostics = append(r.Diagnostics, IRDiagnostic{
-				Code: DiagDelegatedNoWire, Path: path,
-				Message:  "harness spawner kept off the wire",
-				Severity: SeverityWarning, From: t.ClientName, To: upstreamName,
-			})
-		case upstreamName != t.ClientName && clientToOfficial[strings.ToLower(t.ClientName)] != "":
-			d.Kind = KindMapped
-			r.Diagnostics = append(r.Diagnostics, IRDiagnostic{
-				Code: DiagRename, Path: path,
-				Message:  "client tool renamed onto official signature tool",
-				Severity: SeverityWarning, From: t.ClientName, To: upstreamName,
-			})
-		case upstreamName != t.ClientName:
+		case wireName != t.ClientName:
 			d.Kind = KindVirtual
 			r.Diagnostics = append(r.Diagnostics, IRDiagnostic{
 				Code: DiagVirtualize, Path: path,
-				Message:  "foreign/grammar-illegal name virtualized",
-				Severity: SeverityWarning, From: t.ClientName, To: upstreamName,
+				Message:  "grammar-illegal name legalized for the wire",
+				Severity: SeverityWarning, From: t.ClientName, To: wireName,
 			})
 		default:
 			d.Kind = KindDirect
 		}
-		if upstreamName != t.ClientName {
-			set.Forward[t.ClientName] = upstreamName
+		if wireName != t.ClientName {
+			set.Forward[t.ClientName] = wireName
 		}
-		finalName := upstreamName
+		finalName := wireName
 		if used[finalName] {
 			// Duplicate wire claim: later occurrence virtualizes (first
 			// wins), mirroring ToUpstream's dedupe including the counter.
@@ -464,11 +376,6 @@ func (r *IRRequest) Own() {
 			// slot, clearing any provisional reverse entry (Roo-Code
 			// write_file vs write_to_file precedent).
 			delete(set.Reverse, finalName)
-			r.Diagnostics = append(r.Diagnostics, IRDiagnostic{
-				Code: DiagOwnIdentity, Path: path,
-				Message:  "client name owns the wire slot",
-				Severity: SeverityWarning, From: t.ClientName, To: finalName,
-			})
 		} else if _, taken := set.Reverse[finalName]; !taken {
 			set.Reverse[finalName] = t.ClientName
 		}
@@ -480,7 +387,7 @@ func (r *IRRequest) Own() {
 			set.Choice.PinnedWire = wire
 			r.Diagnostics = append(r.Diagnostics, IRDiagnostic{
 				Code: DiagChoiceRename, Path: "tool_choice",
-				Message:  "tool_choice pin renamed onto the wire name",
+				Message:  "tool_choice pin legalized onto the wire name",
 				Severity: SeverityWarning, From: set.Choice.PinnedClient, To: wire,
 			})
 		} else {

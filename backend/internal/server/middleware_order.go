@@ -37,8 +37,9 @@
 // terminator.
 //
 // Zero-copy fast path: deliberately absent. Every /v1 body normalizes
-// through convert so the floor gate sees it; a passthrough that skips the
-// gate would re-open the foreign-rider hole invariant §2.1 closes.
+// through convert so wire-illegal tool names are legalized before relay; a
+// passthrough that skips normalization would send a name the upstream
+// grammar rejects.
 package server
 
 import (
