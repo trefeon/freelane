@@ -5,11 +5,16 @@
 # who runs a self-hosted runner and retargets a workflow will need to add
 # the label set back here.
 
-# Drops the shellcheck STYLE tier only. CI runners ship shellcheck, and it
-# flags pre-existing cosmetic patterns in the long run: blocks in
-# upstream-drift.yml (individual redirects, `A && B || C`). A workflow GitHub
-# refuses to PARSE is always an error and is still reported — verified against
-# the real defects this gate was added for (release.yml's missing `jobs:`
-# section, upstream-drift.yml's duplicated `env:` key).
+# Drops the shellcheck non-error tiers. CI runners ship shellcheck and it
+# flags pre-existing cosmetic patterns in the long run blocks of
+# upstream-drift.yml (individual redirects → SC2129, `A && B || C` →
+# SC2015). The defect class this gate exists for — a workflow GitHub
+# refuses to PARSE — is always an error level and is still reported, as are
+# warnings; only `style` and `info` are dropped.
+#
+# actionlint reports a shellcheck finding as `<code>:<level>:<line>:<col>`,
+# so the level is matched with the code in front of it. A pattern written
+# as `style:.*SC2[0-9]+` matches nothing: after `style:` comes a line
+# number, not a code.
 ignore:
-  - 'style:.*SC2[0-9]+'
+  - 'SC[0-9]+:(style|info):'
