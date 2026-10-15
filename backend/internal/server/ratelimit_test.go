@@ -12,7 +12,7 @@ import (
 )
 
 func TestClientRateLimiterHTTP429(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	// Configure server with RATE_LIMIT_PER_IP=1, RATE_LIMIT_BURST=2
@@ -66,20 +66,14 @@ func TestClientRateLimiterHTTP429(t *testing.T) {
 		t.Fatalf("metrics status = %d: %s", mResp.StatusCode, mData)
 	}
 	metricsBody := string(mData)
-	if !strings.Contains(metricsBody, "freebuff_proxy_rate_limit_rejected_total 1") {
+	if !strings.Contains(metricsBody, "freelane_proxy_rate_limit_rejected_total 1") {
 		t.Errorf("metrics missing rejected counter = 1; got:\n%s", metricsBody)
 	}
 }
 
 func TestClientRateLimiterDisabledByDefault(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
-	// Mint-per-turn: 10 chats burn 10 STARTs — extend beyond the 3-id default.
-	ids := make([]string, 10)
-	for i := range ids {
-		ids[i] = "run-rl-000" + string(rune('0'+i/10)) + string(rune('0'+i%10))
-	}
-	mock.RunIDs = ids
 
 	// Default config has RateLimitPerIP = 0 (disabled)
 	ts, _ := newTestServer(t, nil, mock)

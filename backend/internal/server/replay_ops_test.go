@@ -20,9 +20,11 @@ import (
 // upstream 429 quota refusal on /v1/chat/completions must be surfaced to
 // the client as a well-formed OpenAI error body + Retry-After header (an
 // opencode/qwen-style client honors the header to back off) — and the
-// classified 429 must NEVER be retried upstream.
+// classified 429 must NEVER be retried upstream. The lane transport
+// classifies the refusal (lanewire.ErrRateLimited) and forwards the lane's
+// own backoff.
 func TestReplayChat429RetryAfter(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	var chatCalls atomic.Int32
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +41,7 @@ func TestReplayChat429RetryAfter(t *testing.T) {
 		t.Fatalf("status = %d, want 429: %s", resp.StatusCode, truncate(string(data), 300))
 	}
 	if ra := resp.Header.Get("Retry-After"); ra != "13" {
-		t.Errorf("Retry-After = %q, want 13 (ceil of retryAfterMs 13000)", ra)
+		t.Errorf("Retry-After = %q, want 13 (the lane's own backoff)", ra)
 	}
 	// OpenAI error shape: {"error":{"message":...,"type":...,"param":null,"code":...}}.
 	var errBody struct {
@@ -53,8 +55,8 @@ func TestReplayChat429RetryAfter(t *testing.T) {
 	if err := json.Unmarshal(data, &errBody); err != nil {
 		t.Fatalf("body is not OpenAI error JSON: %v (%q)", err, truncate(string(data), 300))
 	}
-	if errBody.Error.Code != "rate_limited" {
-		t.Errorf("error.code = %q, want rate_limited", errBody.Error.Code)
+	if errBody.Error.Code != "rate_limit_exceeded" {
+		t.Errorf("error.code = %q, want rate_limit_exceeded", errBody.Error.Code)
 	}
 	if errBody.Error.Message == "" || errBody.Error.Type == "" {
 		t.Errorf("error message/type empty: %q", truncate(string(data), 300))
@@ -62,8 +64,8 @@ func TestReplayChat429RetryAfter(t *testing.T) {
 	if errBody.Error.Param != nil {
 		t.Errorf("error.param = %v, want null", *errBody.Error.Param)
 	}
-	// Retry-After must also be honored for the error message hint the
-	// client surfaces; and classified 429s are never re-sent upstream.
+	// Classified 429s are never re-sent upstream (the lane transport has no
+	// retry loop; the gateway must not invent one).
 	if chatCalls.Load() != 1 {
 		t.Errorf("upstream chat calls = %d, want exactly 1 (429 must not be retried)", chatCalls.Load())
 	}
@@ -76,7 +78,7 @@ func TestReplayChat429RetryAfter(t *testing.T) {
 // Authorization, x-api-key, anthropic-version) — and must be answered
 // before any routing or upstream contact.
 func TestReplayCorsPreflight204(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -111,12 +113,15 @@ func TestReplayCorsPreflight204(t *testing.T) {
 // /v1/models returns the OpenAI list shape (data rows id/object/created/
 // owned_by) and GET /v1/models/{id} returns the single-row shape; an
 // unknown id must 404 with the model_not_found hint pointing at GET
-// /v1/models. The catalog is served from the registry — nothing upstream
+// /v1/models. The catalog is served from the lane table — nothing upstream
 // is contacted.
 func TestReplayModelsSurface(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
+
+	// The harness lane's canonical id for modelA's upstream id.
+	const laneModel = "testlane/" + modelA
 
 	// List.
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models", nil, nil)
@@ -148,21 +153,23 @@ func TestReplayModelsSurface(t *testing.T) {
 	}
 	foundDefault := false
 	for _, m := range list.Data {
-		if m.Object != "model" || m.Created == 0 || m.OwnedBy != "freebuff" {
+		// Lane rows: the canonical <lane>/<upstream-id>, owned by the lane,
+		// status "lane" (a lane entitlement, never a pool one).
+		if m.Object != "model" || m.Created == 0 || m.OwnedBy != "testlane" || m.Status != "lane" {
 			t.Errorf("model row shape wrong: %+v", m)
 		}
-		if m.ID == modelA {
+		if m.ID == laneModel {
 			foundDefault = true
 		}
 	}
 	if !foundDefault {
-		t.Errorf("list missing %q (the guaranteed fallback model)", modelA)
+		t.Errorf("list missing %q (the harness lane's modelA row)", laneModel)
 	}
 
 	// Retrieve.
-	resp2, data2 := doJSON(t, http.MethodGet, ts.URL+"/v1/models/"+modelA, nil, nil)
+	resp2, data2 := doJSON(t, http.MethodGet, ts.URL+"/v1/models/"+laneModel, nil, nil)
 	if resp2.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/models/%s status = %d: %s", modelA, resp2.StatusCode, truncate(string(data2), 300))
+		t.Fatalf("GET /v1/models/%s status = %d: %s", laneModel, resp2.StatusCode, truncate(string(data2), 300))
 	}
 	var modelObj struct {
 		ID        string `json:"id"`
@@ -175,11 +182,11 @@ func TestReplayModelsSurface(t *testing.T) {
 	if err := json.Unmarshal(data2, &modelObj); err != nil {
 		t.Fatalf("retrieve not JSON: %v", err)
 	}
-	if modelObj.ID != modelA || modelObj.Object != "model" || modelObj.OwnedBy != "freebuff" || modelObj.Created == 0 {
-		t.Errorf("retrieve shape = %+v, want id=%s object=model owned_by=freebuff", modelObj, modelA)
+	if modelObj.ID != laneModel || modelObj.Object != "model" || modelObj.OwnedBy != "testlane" || modelObj.Status != "lane" || modelObj.Created == 0 {
+		t.Errorf("retrieve shape = %+v, want id=%s object=model owned_by=testlane status=lane", modelObj, laneModel)
 	}
 
-	// Unknown model: 404 + hint.
+	// A bare upstream id no lane owns: 404 + hint.
 	resp3, data3 := doJSON(t, http.MethodGet, ts.URL+"/v1/models/unknown-model-xyz", nil, nil)
 	if resp3.StatusCode != http.StatusNotFound {
 		t.Fatalf("GET /v1/models/unknown-model-xyz status = %d, want 404: %s", resp3.StatusCode, truncate(string(data3), 300))
@@ -201,8 +208,8 @@ func TestReplayModelsSurface(t *testing.T) {
 		t.Errorf("404 hint = %q, want it to point at GET /v1/models", notFound.Error.Hint)
 	}
 
-	// The catalog surface is served locally — no upstream contact at all.
+	// The catalog surface is served locally — no lane contact at all.
 	if mock.RequestsSnapshot() != 0 {
-		t.Errorf("upstream requests = %d, want 0 (catalog served from registry)", mock.RequestsSnapshot())
+		t.Errorf("lane requests = %d, want 0 (catalog served from the lane table)", mock.RequestsSnapshot())
 	}
 }

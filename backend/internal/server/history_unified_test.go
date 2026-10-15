@@ -41,9 +41,9 @@ func TestUnifiedHistoryRequestOutcomeSpill(t *testing.T) {
 
 	store.SetHistoryWriteCounting(true)
 	defer store.SetHistoryWriteCounting(false)
-	srv.traceChat(nil, "m/a", 42, "ok", "", map[string]int64{phasetiming.UpstreamTTFBMS: 7}, &chatTraceState{reqID: "r-unified-1", clientKeyHash: "0123456789abcdef"})
+	srv.traceChat("m/a", 42, "ok", "", map[string]int64{phasetiming.UpstreamTTFBMS: 7}, &chatTraceState{reqID: "r-unified-1", clientKeyHash: "0123456789abcdef"})
 	// Pre-attempt refusals carry no req_id: ring log only, no DB row.
-	srv.traceChat(nil, "m/a", 1, "error", "refused", nil, nil)
+	srv.traceChat("m/a", 1, "error", "refused", nil, nil)
 	if got := store.HistoryWriteCount(); got != 0 {
 		t.Fatalf("store writes on chat path = %d, want 0 (spill only)", got)
 	}

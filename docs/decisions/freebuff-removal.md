@@ -38,7 +38,7 @@ Slices — one PR each, serial, local gates green:
   wire snapshots die with `wirefacts`.
 - **S4** — dashboard: pool cards out, lane views in, openapi + `dist`.
 - **S5** — identity sweep: README/AGENTS/docs rewrite, the
-  `X-FreeBuff-Served-Model` header decision, DB table disposition, ops trim.
+  `X-Freelane-Served-Model` header decision, DB table disposition, ops trim.
 
 ## Consequences
 

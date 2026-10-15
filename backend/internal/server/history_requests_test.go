@@ -19,9 +19,9 @@ func TestTraceChatRecordsRequestOutcome(t *testing.T) {
 	}
 	ring := logring.NewHandler(slog.Default().Handler(), 16)
 	srv, _ := newTestServerStack(t, nil, nil, nil, slog.Default(), ring, WithHistory(st))
-	srv.traceChat(nil, "m/a", 42, "ok", "", map[string]int64{phasetiming.UpstreamTTFBMS: 7}, &chatTraceState{reqID: "r-trace-1"})
+	srv.traceChat("m/a", 42, "ok", "", map[string]int64{phasetiming.UpstreamTTFBMS: 7}, &chatTraceState{reqID: "r-trace-1"})
 	// Pre-attempt refusals carry no req_id: ring log only, no DB row.
-	srv.traceChat(nil, "m/a", 1, "error", "refused", nil, nil)
+	srv.traceChat("m/a", 1, "error", "refused", nil, nil)
 	// The outcome rides the spill: drain the background batch, never sleep.
 	waitHistoryDrained(t, srv)
 	rows, err := st.QueryRequests(0, 0)

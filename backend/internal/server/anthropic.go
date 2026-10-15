@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"freelane/backend/internal/convert"
+	"freelane/backend/internal/lanes"
 	"io"
 	"net/http"
 	"strings"
@@ -82,10 +83,10 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 			"model_not_found", 0)
 		return
 	}
-	model := s.reg.ResolveModel(rawModel)
+	model := lanes.ResolveModel(rawModel)
 	if !s.modelAllowed(model) {
 		s.writeAnthropicError(w, r, http.StatusBadRequest,
-			s.modelRefusalMessage(rawModel, model), "invalid_request_error", 0)
+			s.modelRefusalMessage(rawModel), "invalid_request_error", 0)
 		return
 	}
 	stream := false

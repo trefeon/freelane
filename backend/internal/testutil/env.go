@@ -8,17 +8,16 @@ import (
 )
 
 // configEnvKeys is every environment variable backend/internal/config reads,
-// derived from config.ConfigEnvKeys() (the catalog plus the legacy USER_ID
-// alias). Ambient values from the developer's shell (e.g. AUTH_TOKENS
-// exported for a live proxy) leak into config.Load with HIGHER precedence
-// than .env, which breaks dashboard tests that assert on mode switches or
-// token persistence (issue #281).
+// derived from config.ConfigEnvKeys(). Ambient values from the developer's
+// shell (e.g. LOG_LEVEL exported for a live proxy) leak into config.Load
+// with HIGHER precedence
+// than .env, which breaks dashboard tests that assert on defaults.
 var configEnvKeys = config.ConfigEnvKeys()
 
 // UnsetConfigEnv removes every ambient freelane config env var for the
 // duration of the test and restores them afterwards. Call it from tests that
 // exercise config.Load (directly or via server handlers) so a developer's
-// exported proxy environment cannot silently flip bridge mode, admin auth,
+// exported proxy environment cannot silently flip admin auth, log settings,
 // or any other config key.
 func UnsetConfigEnv(t *testing.T) {
 	t.Helper()

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"freelane/backend/internal/clicreds"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,10 +14,10 @@ func TestDotenv(t *testing.T) {
 	content := strings.Join([]string{
 		"# comment",
 		"",
-		"AUTH_TOKENS=from-dotenv",
 		`LISTEN_ADDR=":9999"`,
-		"COST_MODE=free",
-		"DEBUG_DUMP=true",
+		"LOG_LEVEL=debug",
+		"MODELS_ALLOW=deepseek/deepseek-v4-flash,z-ai/glm-5.2",
+		"LOG_ACCESS=false",
 	}, "\n")
 	if err := os.WriteFile(".env", []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -28,17 +27,17 @@ func TestDotenv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "from-dotenv" {
-		t.Errorf("AuthTokens = %v, want [from-dotenv] (from .env)", got)
-	}
 	if cfg.ListenAddr != ":9999" {
 		t.Errorf("ListenAddr = %q, want :9999 (quoted value from .env)", cfg.ListenAddr)
 	}
-	if cfg.CostMode != "free" {
-		t.Errorf("CostMode = %q, want free", cfg.CostMode)
+	if cfg.LogLevel != "debug" {
+		t.Errorf("LogLevel = %q, want debug", cfg.LogLevel)
 	}
-	if !cfg.DebugDump {
-		t.Error("DebugDump = false, want true")
+	if cfg.ModelsAllow == nil || len(cfg.ModelsAllow) != 2 {
+		t.Errorf("ModelsAllow = %v, want 2 entries from .env", cfg.ModelsAllow)
+	}
+	if cfg.LogAccess {
+		t.Error("LogAccess = true, want false")
 	}
 }
 
@@ -46,9 +45,9 @@ func TestDotenvStripsBOM(t *testing.T) {
 	clearEnv(t)
 
 	// A UTF-8 BOM on the first line would corrupt the first key into
-	// "\ufeffAUTH_TOKENS" and the token would silently drop out of the pool;
-	// PowerShell writers with a UTF-8-with-BOM default produce this shape.
-	if err := os.WriteFile(".env", []byte("\xef\xbb\xbfAUTH_TOKENS=tok-1\n"), 0o644); err != nil {
+	// "\ufeffAPI_KEYS" and the keys would silently drop out; PowerShell
+	// writers with a UTF-8-with-BOM default produce this shape.
+	if err := os.WriteFile(".env", []byte("\xef\xbb\xbfAPI_KEYS=k-1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -56,25 +55,25 @@ func TestDotenvStripsBOM(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "tok-1" {
-		t.Errorf("AuthTokens = %v, want [tok-1] (BOM must not corrupt the first key)", got)
+	if got := cfg.APIKeys; len(got) != 1 || got[0] != "k-1" {
+		t.Errorf("APIKeys = %v, want [k-1] (BOM must not corrupt the first key)", got)
 	}
 }
 
 func TestDotenvEnvWins(t *testing.T) {
 	clearEnv(t)
 
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=from-dotenv\nLISTEN_ADDR=:1111\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=info\nLISTEN_ADDR=:1111\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AUTH_TOKENS", "from-env")
+	t.Setenv("LOG_LEVEL", "warn")
 
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "from-env" {
-		t.Errorf("AuthTokens = %v, want [from-env] (env beats .env)", got)
+	if cfg.LogLevel != "warn" {
+		t.Errorf("LogLevel = %q, want warn (env beats .env)", cfg.LogLevel)
 	}
 	if cfg.ListenAddr != ":1111" {
 		t.Errorf("ListenAddr = %q, want :1111 (from .env, env does not set it)", cfg.ListenAddr)
@@ -84,10 +83,10 @@ func TestDotenvEnvWins(t *testing.T) {
 func TestDotenvJSONWins(t *testing.T) {
 	clearEnv(t)
 
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=from-dotenv\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=info\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("cfg.json", []byte(`{"AUTH_TOKENS":["from-json"]}`), 0o644); err != nil {
+	if err := os.WriteFile("cfg.json", []byte(`{"LOG_LEVEL":"warn"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,150 +96,21 @@ func TestDotenvJSONWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "from-dotenv" {
-		t.Errorf("AuthTokens = %v, want [from-dotenv] (.env beats JSON)", got)
-	}
-}
-
-// TestDotenvEmptyAuthTokensClearsJSON pins the empty-pool precedence:
-// it persists exactly "AUTH_TOKENS=" into .env, which must
-// clear tokens that came from a -config JSON file.
-func TestDotenvEmptyAuthTokensClearsJSON(t *testing.T) {
-	clearEnv(t)
-
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("cfg.json", []byte(`{"AUTH_TOKENS":["from-json"]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := Load("cfg.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty (empty .env AUTH_TOKENS clears JSON tokens)", cfg.AuthTokens)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty after explicit empty AUTH_TOKENS", cfg.AuthTokens)
-	}
-	if got := cfg.EffectiveMode(); got != "pooled" {
-		t.Errorf("EffectiveMode() = %q, want pooled", got)
-	}
-	if cfg.DiscoveredSource != "" {
-		t.Errorf("DiscoveredSource = %q, want empty (auto-discovery must stay suppressed)", cfg.DiscoveredSource)
-	}
-}
-
-// TestEnvEmptyAuthTokensPresence verifies that an explicitly-empty
-// AUTH_TOKENS in the real environment records presence: cfg.AuthTokens stays empty
-// and CLI auto-discovery must NOT refill the pool.
-func TestEnvEmptyAuthTokensPresence(t *testing.T) {
-	clearEnv(t)
-	// Re-enable auto-discovery; the explicit-empty AUTH_TOKENS below is what
-	// must suppress it (not the AUTO_DISCOVER_TOKEN=off switch).
-	t.Setenv("AUTO_DISCOVER_TOKEN", "")
-	t.Setenv("AUTH_TOKENS", "")
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	credDir := filepath.Join(home, ".config", "manicode")
-	if err := os.MkdirAll(credDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fixture := `{"default": {"authToken": "cb_discovered", "email": "dev@example.com"}}`
-	if err := os.WriteFile(filepath.Join(credDir, "credentials.json"), []byte(fixture), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := LoadOpts("", LoadOptions{DiscoverCLIToken: clicreds.DiscoverToken})
-	if err != nil {
-		t.Fatalf("LoadOpts: %v", err)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty (explicit empty, not refilled by discovery)", cfg.AuthTokens)
-	}
-	if cfg.DiscoveredSource != "" {
-		t.Errorf("DiscoveredSource = %q, want empty (auto-discovery must be suppressed)", cfg.DiscoveredSource)
-	}
-}
-
-// TestEnvAuthTokensSetsTokens verifies the non-empty AUTH_TOKENS=a,b env
-// path lands in cfg.AuthTokens with explicit-presence semantics (a partial
-// pool must never trigger CLI auto-discovery either).
-func TestEnvAuthTokensSetsTokens(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "a,b")
-
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if want := []string{"a", "b"}; !equalStrings(cfg.AuthTokens, want) {
-		t.Errorf("AuthTokens = %v, want %v", cfg.AuthTokens, want)
-	}
-	if len(cfg.AuthTokens) != 2 {
-		t.Errorf("AuthTokens = %v, want 2 tokens with AUTH_TOKENS=a,b", cfg.AuthTokens)
+	if cfg.LogLevel != "info" {
+		t.Errorf("LogLevel = %q, want info (.env beats JSON)", cfg.LogLevel)
 	}
 }
 
 func TestDotenvMissingIsFine(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
+	t.Setenv("MODELS_ALLOW", "deepseek/deepseek-v4-flash")
 
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "tok-1" {
-		t.Errorf("AuthTokens = %v, want [tok-1]", got)
-	}
-}
-
-// TestEnvEmptyAuthTokensClearsDotenv pins the C1 precedence hole: an
-// explicitly-empty AUTH_TOKENS in the real environment must clear tokens that
-// came from ./.env — the empty env value wins like any other env override —
-// and suppress CLI auto-discovery.
-func TestEnvEmptyAuthTokensClearsDotenv(t *testing.T) {
-	clearEnv(t)
-	// Re-enable auto-discovery; the explicit-empty AUTH_TOKENS below is what
-	// must suppress it (not the AUTO_DISCOVER_TOKEN=off switch).
-	t.Setenv("AUTO_DISCOVER_TOKEN", "")
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	credDir := filepath.Join(home, ".config", "manicode")
-	if err := os.MkdirAll(credDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fixture := `{"default": {"authToken": "cb_discovered", "email": "dev@example.com"}}`
-	if err := os.WriteFile(filepath.Join(credDir, "credentials.json"), []byte(fixture), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=from-dotenv\nLISTEN_ADDR=:1111\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("AUTH_TOKENS", "")
-
-	cfg, err := LoadOpts("", LoadOptions{DiscoverCLIToken: clicreds.DiscoverToken})
-	if err != nil {
-		t.Fatalf("LoadOpts: %v", err)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty (empty env AUTH_TOKENS clears .env tokens)", cfg.AuthTokens)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty after explicit empty env AUTH_TOKENS", cfg.AuthTokens)
-	}
-	if cfg.ListenAddr != ":1111" {
-		t.Errorf("ListenAddr = %q, want :1111 (non-token .env keys still apply)", cfg.ListenAddr)
-	}
-	if cfg.DiscoveredSource != "" {
-		t.Errorf("DiscoveredSource = %q, want empty (auto-discovery must stay suppressed)", cfg.DiscoveredSource)
+	if want := []string{"deepseek/deepseek-v4-flash"}; !equalStrings(cfg.ModelsAllow, want) {
+		t.Errorf("ModelsAllow = %v, want %v", cfg.ModelsAllow, want)
 	}
 }
 
@@ -250,7 +120,7 @@ func TestEnvEmptyAuthTokensClearsDotenv(t *testing.T) {
 func TestDotenvCRLF(t *testing.T) {
 	clearEnv(t)
 
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=from-dotenv\r\nLISTEN_ADDR=:1111\r\nCOST_MODE=free\r\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=warn\r\nLISTEN_ADDR=:1111\r\nCORS_ALLOWED_ORIGIN=https://a.example.com\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -258,14 +128,14 @@ func TestDotenvCRLF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load (CRLF .env): %v", err)
 	}
-	if got := cfg.AuthTokens; len(got) != 1 || got[0] != "from-dotenv" {
-		t.Errorf("AuthTokens = %v, want [from-dotenv] (CRLF must not corrupt keys/values)", got)
+	if cfg.LogLevel != "warn" {
+		t.Errorf("LogLevel = %q, want warn (CRLF must not corrupt keys/values)", cfg.LogLevel)
 	}
 	if cfg.ListenAddr != ":1111" {
 		t.Errorf("ListenAddr = %q, want :1111", cfg.ListenAddr)
 	}
-	if cfg.CostMode != "free" {
-		t.Errorf("CostMode = %q, want free", cfg.CostMode)
+	if cfg.CORSAllowedOrigin != "https://a.example.com" {
+		t.Errorf("CORSAllowedOrigin = %q, want https://a.example.com", cfg.CORSAllowedOrigin)
 	}
 }
 
@@ -292,7 +162,6 @@ func TestDotenvDuplicateKeyLastWins(t *testing.T) {
 // being silently treated as absent.
 func TestDotenvAsDirectoryFails(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
 	if err := os.Mkdir(".env", 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -304,18 +173,19 @@ func TestDotenvAsDirectoryFails(t *testing.T) {
 }
 
 // TestDotenvFullKeySet verifies every env-overridable key also lands in cfg
-// when set in ./.env. Regression: SAFE_MODE, REQUEST_JITTER, CLI_VERSION
-// and TRANSIENT_RETRIES were silently ignored in .env.
+// when set in ./.env.
 func TestDotenvFullKeySet(t *testing.T) {
 	clearEnv(t)
 
 	content := strings.Join([]string{
-		"SAFE_MODE=false",
-		"REQUEST_JITTER=5s",
-		"CLI_VERSION=9.9.9",
+		"RATE_LIMIT_PER_IP=2.5",
+		"RATE_LIMIT_BURST=10",
 		"MODELS_ALLOW=deepseek/deepseek-v4-flash,z-ai/glm-5.2",
 		"CORS_ALLOWED_ORIGIN=https://dashboard.example.com",
-		"TRANSIENT_RETRIES=2",
+		"DASHBOARD_REQUIRE_LOGIN=false",
+		"COMPRESS_PROMPT=true",
+		"REASONING_IN_CONTENT=thinking",
+		"HTTP_READ_TIMEOUT=90s",
 	}, "\n")
 	if err := os.WriteFile(".env", []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -325,17 +195,11 @@ func TestDotenvFullKeySet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.SafeMode {
-		t.Error("SafeMode = true, want false (from .env)")
+	if cfg.RateLimitPerIP != 2.5 {
+		t.Errorf("RateLimitPerIP = %v, want 2.5 (from .env)", cfg.RateLimitPerIP)
 	}
-	if cfg.RequestJitter != 5*time.Second {
-		t.Errorf("RequestJitter = %v, want 5s (from .env)", cfg.RequestJitter)
-	}
-	if cfg.CLIVersion != "9.9.9" {
-		t.Errorf("CLIVersion = %q, want 9.9.9 (from .env)", cfg.CLIVersion)
-	}
-	if cfg.TransientRetries != 2 {
-		t.Errorf("TransientRetries = %d, want 2 (from .env)", cfg.TransientRetries)
+	if cfg.RateLimitBurst != 10 {
+		t.Errorf("RateLimitBurst = %d, want 10 (from .env)", cfg.RateLimitBurst)
 	}
 	if want := []string{"deepseek/deepseek-v4-flash", "z-ai/glm-5.2"}; !equalStrings(cfg.ModelsAllow, want) {
 		t.Errorf("ModelsAllow = %v, want %v (from .env)", cfg.ModelsAllow, want)
@@ -343,35 +207,43 @@ func TestDotenvFullKeySet(t *testing.T) {
 	if cfg.CORSAllowedOrigin != "https://dashboard.example.com" {
 		t.Errorf("CORSAllowedOrigin = %q, want https://dashboard.example.com (from .env)", cfg.CORSAllowedOrigin)
 	}
+	if cfg.DashboardRequireLogin {
+		t.Error("DashboardRequireLogin = true, want false (from .env)")
+	}
+	if !cfg.CompressPrompt {
+		t.Error("CompressPrompt = false, want true (from .env)")
+	}
+	if cfg.ReasoningInContent != "thinking" {
+		t.Errorf("ReasoningInContent = %q, want thinking (from .env)", cfg.ReasoningInContent)
+	}
+	if cfg.HTTPReadTimeout != 90*time.Second {
+		t.Errorf("HTTPReadTimeout = %v, want 90s (from .env)", cfg.HTTPReadTimeout)
+	}
 }
 
 // TestDotenvFullKeySetEnvWins verifies the real environment still beats the
-// .env file for the newly mirrored keys.
+// .env file for the loader-mirrored keys.
 func TestDotenvFullKeySetEnvWins(t *testing.T) {
 	clearEnv(t)
 
-	if err := os.WriteFile(".env", []byte("SAFE_MODE=false\nCLI_VERSION=9.9.9\nTRANSIENT_RETRIES=2\nCORS_ALLOWED_ORIGIN=https://dotenv.example.com\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("RATE_LIMIT_BURST=2\nCORS_ALLOWED_ORIGIN=https://dotenv.example.com\nDASHBOARD_REQUIRE_LOGIN=false\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SAFE_MODE", "true")
-	t.Setenv("CLI_VERSION", "1.2.3")
-	t.Setenv("TRANSIENT_RETRIES", "5")
+	t.Setenv("RATE_LIMIT_BURST", "5")
 	t.Setenv("CORS_ALLOWED_ORIGIN", "https://env.example.com")
+	t.Setenv("DASHBOARD_REQUIRE_LOGIN", "true")
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !cfg.SafeMode {
-		t.Error("SafeMode = false, want true (env wins over .env)")
-	}
-	if cfg.CLIVersion != "1.2.3" {
-		t.Errorf("CLIVersion = %q, want 1.2.3 (env wins)", cfg.CLIVersion)
-	}
-	if cfg.TransientRetries != 5 {
-		t.Errorf("TransientRetries = %d, want 5 (env wins)", cfg.TransientRetries)
+	if cfg.RateLimitBurst != 5 {
+		t.Errorf("RateLimitBurst = %d, want 5 (env wins)", cfg.RateLimitBurst)
 	}
 	if cfg.CORSAllowedOrigin != "https://env.example.com" {
 		t.Errorf("CORSAllowedOrigin = %q, want https://env.example.com (env wins)", cfg.CORSAllowedOrigin)
+	}
+	if !cfg.DashboardRequireLogin {
+		t.Error("DashboardRequireLogin = false, want true (env wins)")
 	}
 }
 
@@ -415,23 +287,26 @@ func TestReadDotenvQuotingAndComments(t *testing.T) {
 
 func TestEnvOnly(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "a,b")
-	t.Setenv("UPSTREAM_BASE_URL", "https://codebuff.com/")
-	t.Setenv("SESSION_CALL_TIMEOUT", "45s")
-	t.Setenv("DEBUG_DUMP", "off")
+	t.Setenv("CORS_ALLOWED_ORIGIN", "https://env.example.com")
+	t.Setenv("HTTP_READ_TIMEOUT", "45s")
+	t.Setenv("DEVTOOLS_ENABLED", "on")
+	t.Setenv("DASHBOARD_ENABLED", "false")
 
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.UpstreamBaseURL != "https://www.codebuff.com" {
-		t.Errorf("UpstreamBaseURL = %q", cfg.UpstreamBaseURL)
+	if cfg.CORSAllowedOrigin != "https://env.example.com" {
+		t.Errorf("CORSAllowedOrigin = %q", cfg.CORSAllowedOrigin)
 	}
-	if cfg.SessionCallTimeout != 45*time.Second {
-		t.Errorf("SessionCallTimeout = %v, want 45s", cfg.SessionCallTimeout)
+	if cfg.HTTPReadTimeout != 45*time.Second {
+		t.Errorf("HTTPReadTimeout = %v, want 45s", cfg.HTTPReadTimeout)
 	}
-	if cfg.DebugDump {
-		t.Error("DebugDump = true, want false (off)")
+	if !cfg.DevToolsEnabled {
+		t.Error("DevToolsEnabled = false, want true (on)")
+	}
+	if cfg.DashboardEnabled {
+		t.Error("DashboardEnabled = true, want false")
 	}
 }
 
@@ -441,7 +316,6 @@ func TestEnvOnly(t *testing.T) {
 // stays — an empty/whitespace .env line cannot disable CORS.
 func TestCORSAllowedOrigin(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
 	t.Setenv("CORS_ALLOWED_ORIGIN", "https://app.example.com")
 
 	cfg, err := Load("")
@@ -453,7 +327,6 @@ func TestCORSAllowedOrigin(t *testing.T) {
 	}
 
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
 	t.Setenv("CORS_ALLOWED_ORIGIN", "   ")
 	cfg, err = Load("")
 	if err != nil {
@@ -464,122 +337,11 @@ func TestCORSAllowedOrigin(t *testing.T) {
 	}
 }
 
-// TestSessionPersist pins the SESSION_PERSIST env parsing: an unrecognized
-// boolean value is silently ignored (the default stays true — no error),
-// "false" disables persistence, and "true" explicitly enables it.
-func TestSessionPersist(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-
-	// garbage value is silently ignored, default (true) stands
-	t.Setenv("SESSION_PERSIST", "garbage")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (garbage): %v", err)
-	} else if !cfg.SessionPersist {
-		t.Error("SessionPersist = false for SESSION_PERSIST=garbage, want true (unrecognized value ignored)")
-	}
-	t.Setenv("SESSION_PERSIST", "")
-
-	// recognized false value disables persistence
-	t.Setenv("SESSION_PERSIST", "false")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (false): %v", err)
-	} else if cfg.SessionPersist {
-		t.Error("SessionPersist = true for SESSION_PERSIST=false, want false")
-	}
-	t.Setenv("SESSION_PERSIST", "")
-
-	// recognized true value enables persistence and honors the state file
-	t.Setenv("SESSION_PERSIST", "true")
-	t.Setenv("SESSION_STATE_FILE", "custom-state.json")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (true): %v", err)
-	} else if !cfg.SessionPersist {
-		t.Error("SessionPersist = false for SESSION_PERSIST=true, want true")
-	} else if cfg.SessionStateFile != "custom-state.json" {
-		t.Errorf("SessionStateFile = %q, want %q", cfg.SessionStateFile, "custom-state.json")
-	}
-}
-
-// TestSessionPersistEmptyStateFileEnv pins the combined env case: an empty
-// SESSION_STATE_FILE env value is treated as unset (the default path
-// stands), so SESSION_PERSIST=true + SESSION_STATE_FILE= loads cleanly with
-// the default path — the validation error is only reachable through the
-// JSON/struct path (pinned in TestValidate).
-func TestSessionPersistEmptyStateFileEnv(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("SESSION_PERSIST", "true")
-	t.Setenv("SESSION_STATE_FILE", "")
-
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatalf("Load (SESSION_PERSIST=true, SESSION_STATE_FILE=): %v", err)
-	}
-	if !cfg.SessionPersist {
-		t.Error("SessionPersist = false, want true")
-	}
-	if cfg.SessionStateFile != ".freebuff-session-state.json" {
-		t.Errorf("SessionStateFile = %q, want default %q (empty env leaves the default)", cfg.SessionStateFile, ".freebuff-session-state.json")
-	}
-}
-
-// TestModelsHideUnavailableEnv verifies MODELS_HIDE_UNAVAILABLE loads from
-// env and lands in Config.
-func TestModelsHideUnavailableEnv(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("MODELS_HIDE_UNAVAILABLE", "true")
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if !cfg.ModelsHideUnavailable {
-		t.Error("ModelsHideUnavailable = false, want true (from env)")
-	}
-}
-
-// TestModelUnavailableCacheTTLEnv verifies MODEL_UNAVAILABLE_CACHE_TTL loads
-// from env and lands in Config, and that an explicit "0" falls back to the
-// documented 1h default (zero-tolerant, matching the other session knobs).
-func TestModelUnavailableCacheTTLEnv(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("MODEL_UNAVAILABLE_CACHE_TTL", "45m")
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.ModelUnavailableCacheTTL != 45*time.Minute {
-		t.Errorf("ModelUnavailableCacheTTL = %v, want 45m (from env)", cfg.ModelUnavailableCacheTTL)
-	}
-
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("MODEL_UNAVAILABLE_CACHE_TTL", "0")
-	cfg, err = Load("")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.ModelUnavailableCacheTTL != time.Hour {
-		t.Errorf("ModelUnavailableCacheTTL = %v, want 1h (zero-tolerant default)", cfg.ModelUnavailableCacheTTL)
-	}
-
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("MODEL_UNAVAILABLE_CACHE_TTL", "bogus")
-	if _, err := Load(""); err == nil {
-		t.Error("bogus MODEL_UNAVAILABLE_CACHE_TTL accepted")
-	}
-}
-
-// TestDeletedCapsIgnored proves the five superseded caps are gone from the
-// knob chain: env, JSON file, and .env values for the deleted keys do not
-// fail the load and leave no overlay-driven state. Upstream quota/429 is
-// the enforcement; slots pace bursts.
+// TestDeletedCapsIgnored proves the superseded caps stay gone from the knob
+// chain: env, JSON file, and .env values for deleted keys do not fail the
+// load and leave no overlay-driven state.
 func TestDeletedCapsIgnored(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
 	for _, k := range []string{"MAX_MESSAGES_PER_DAY", "MAX_REQUESTS_PER_DAY", "MAX_REQUESTS_PER_MINUTE", "MAX_SPEND_PER_DAY", "BRIDGE_DAILY_LIMIT"} {
 		t.Setenv(k, "7")
 	}
@@ -590,7 +352,7 @@ func TestDeletedCapsIgnored(t *testing.T) {
 	if _, err := Load(path); err != nil {
 		t.Fatalf("Load with deleted keys = %v, want nil (ignored)", err)
 	}
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok\nMAX_MESSAGES_PER_DAY=9\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("MAX_MESSAGES_PER_DAY=9\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(""); err != nil {
@@ -600,7 +362,6 @@ func TestDeletedCapsIgnored(t *testing.T) {
 
 func TestRateLimitConfig(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
 
 	// Default is disabled (0, 0)
 	cfg, err := Load("")
@@ -624,14 +385,11 @@ func TestRateLimitConfig(t *testing.T) {
 }
 
 // TestExcisedKeysTolerated pins the excise contract: saved values for the
-// removed MODEL_ALIASES / FALLBACK_AFTER_MS / FALLBACK_MODEL /
-// QUOTA_FALLBACK_MODELS / LOG_RING_SIZE / LOG_CONSOLE_WINDOW /
-// LOG_TABLE_RETENTION / CHAT_AUTO_RETRY / ADOPT_CLI_SESSION /
-// WAITING_ROOM_CHAIN keys are tolerated as unknown keys — the load succeeds
-// and the values are ignored (hardcoded behavior applies).
+// removed pooled/upstream keys and the older fallback/log-surface keys are
+// tolerated as unknown keys — the load succeeds and the values are ignored
+// (hardcoded behavior applies).
 func TestExcisedKeysTolerated(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
 	t.Setenv("MODEL_ALIASES", "gpt-4o:deepseek/deepseek-v4-flash")
 	t.Setenv("FALLBACK_AFTER_MS", "2500")
 	t.Setenv("FALLBACK_MODEL", "a=b")
@@ -642,13 +400,24 @@ func TestExcisedKeysTolerated(t *testing.T) {
 	t.Setenv("LOG_RING_SIZE", "2000")
 	t.Setenv("LOG_CONSOLE_WINDOW", "15m")
 	t.Setenv("LOG_TABLE_RETENTION", "48h")
+	// The pool/upstream knob set died with the vendor: saved values must
+	// load cleanly as unknown keys, never fail the boot.
+	t.Setenv("AUTH_TOKENS", "legacy-token")
+	t.Setenv("SAFE_MODE", "false")
+	t.Setenv("COST_MODE", "free")
+	t.Setenv("PIN_MODEL", "0:z-ai/glm-5.2")
+	t.Setenv("QUEUE_WAIT", "45s")
 
-	if _, err := Load(""); err != nil {
+	cfg, err := Load("")
+	if err != nil {
 		t.Fatalf("Load with excised keys set: %v", err)
+	}
+	if cfg.LogLevel != "" {
+		t.Errorf("LogLevel = %q, want the empty default (excised keys change nothing)", cfg.LogLevel)
 	}
 }
 
-// TestHTTPReadTimeoutEnv pins issue #331: the HTTP server read timeout
+// TestHTTPReadTimeoutEnv pins the HTTP server read timeout:
 // defaults to 60s and is raisable via env (far-away clients uploading
 // large bodies); 0 disables it, negatives reject the load.
 func TestHTTPReadTimeoutEnv(t *testing.T) {

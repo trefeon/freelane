@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // settingsTestServer builds a store-backed gateway (ADR-0019): the temp DB
@@ -37,7 +37,7 @@ func settingsStoreTestServer(t *testing.T) (*httptest.Server, string, string, *s
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockUpstream{testutil.NewMock()},
+	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockLane{testutil.NewLane()},
 		func(c *config.Config) { c.AdminToken = "secret" }, nil, nil, server.WithHistory(st))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -172,15 +172,15 @@ func TestSettingsOverlayCycle(t *testing.T) {
 
 	// Restart-only keys persist too, flagged honestly.
 	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "TRANSIENT_RETRIES", "value": "3"})
+		map[string]any{"key": "LOG_FORMAT", "value": "json"})
 	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST TRANSIENT_RETRIES = %d %v, want 200 ok", code, res)
+		t.Fatalf("POST LOG_FORMAT = %d %v, want 200 ok", code, res)
 	}
 	if res["code"] != "setting_restart_only" {
 		t.Errorf("POST code = %v, want setting_restart_only", res["code"])
 	}
-	if ro, _ := res["restart_only"].([]any); len(ro) != 1 || ro[0] != "TRANSIENT_RETRIES" {
-		t.Errorf("restart_only = %v, want [TRANSIENT_RETRIES]", res["restart_only"])
+	if ro, _ := res["restart_only"].([]any); len(ro) != 1 || ro[0] != "LOG_FORMAT" {
+		t.Errorf("restart_only = %v, want [LOG_FORMAT]", res["restart_only"])
 	}
 
 	// Reset: the row drops and the value falls back to its default tier.
@@ -200,11 +200,12 @@ func TestSettingsOverlayCycle(t *testing.T) {
 	}
 }
 
-// TestSettingsPostRejects pins the validation gate: pool/password credentials
-// with dedicated endpoints (AUTH_TOKENS, ADMIN_TOKEN), unknown keys, and
-// unparseable values never reach the DB as knob writes. The remaining
-// formerly-blocked keys persist since the env-to-DB migration (the DB holds
-// secrets at mode 0600); their acceptance is pinned by
+// TestSettingsPostRejects pins the validation gate: credential/unknown keys
+// (AUTH_TOKENS is a tolerated legacy .env key with no catalog entry,
+// ADMIN_TOKEN has a dedicated endpoint, DB_PATH is not overlay-addressable),
+// env-only keys, and unparseable values never reach the DB as knob writes.
+// The surviving Secret catalog key persists since the env-to-DB migration
+// (the DB holds secrets at mode 0600); its acceptance is pinned by
 // TestSettingsPostAcceptsMigratedSecrets.
 func TestSettingsPostRejects(t *testing.T) {
 	ts, cookie, csrf := settingsTestServer(t)
@@ -218,7 +219,7 @@ func TestSettingsPostRejects(t *testing.T) {
 	}
 	for _, kv := range [][2]string{
 		{"NOPE_NOT_A_KEY", "x"},
-		{"SAFE_MODE", "banana"},
+		{"COMPRESS_PROMPT", "banana"},
 		{"RATE_LIMIT_BURST", "lots"},
 		{"RATE_LIMIT_PER_IP", "fast"},
 		{"HTTP_READ_TIMEOUT", "soon"},
@@ -234,77 +235,70 @@ func TestSettingsPostRejects(t *testing.T) {
 
 	// Rejections store nothing: the source map stays clean.
 	entries := settingsSources(t, ts, cookie)
-	for _, key := range []string{"SAFE_MODE", "RATE_LIMIT_BURST", "RATE_LIMIT_PER_IP", "HTTP_READ_TIMEOUT"} {
+	for _, key := range []string{"COMPRESS_PROMPT", "RATE_LIMIT_BURST", "RATE_LIMIT_PER_IP", "HTTP_READ_TIMEOUT"} {
 		if entries[key]["source"] == "db" {
 			t.Errorf("%s source = db after rejected POSTs, want no overlay row", key)
 		}
 	}
 }
 
-// TestSettingsPostDurationRejectedBeforeTheOverlay pins the order of the
-// instant-save gate: an unparseable duration knob is refused by
+// TestSettingsPostRejectedBeforeTheOverlay pins the order of the
+// instant-save gate: an invalid value is refused by
 // config.ValidateSettingValue, which runs before the handler reads the DB
 // overlay (and before it takes the save mutex), so the rejection costs no
 // database round trip and leaves no row behind. Which gate answered is
 // visible in the message: the overlay Load inside the handler wraps its
 // errors in "Setting rejected: ...", while the pre-DB gate names the knob's
-// own shape.
-func TestSettingsPostDurationRejectedBeforeTheOverlay(t *testing.T) {
+// own shape. LOG_LEVEL carries the case now that the duration knobs died
+// with the pooled transport.
+func TestSettingsPostRejectedBeforeTheOverlay(t *testing.T) {
 	ts, cookie, csrf, st, flush := settingsStoreTestServer(t)
 
 	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "QUEUE_WAIT", "value": "bogus"})
+		map[string]any{"key": "LOG_LEVEL", "value": "bogus"})
 	if code != http.StatusBadRequest || res["code"] != "invalid_setting" {
-		t.Fatalf("POST QUEUE_WAIT=bogus = %d %v, want 400 invalid_setting", code, res)
+		t.Fatalf("POST LOG_LEVEL=bogus = %d %v, want 400 invalid_setting", code, res)
 	}
 	msg, _ := res["message"].(string)
-	if !strings.Contains(msg, "Go duration") {
-		t.Errorf("message = %q, want the duration shape named", msg)
+	if !strings.Contains(msg, "must be one of") {
+		t.Errorf("message = %q, want the enum shape named", msg)
 	}
 	if strings.Contains(msg, "Setting rejected") {
 		t.Errorf("message = %q came from the post-overlay Load, want the pre-DB validate gate", msg)
 	}
-	if v, ok, err := st.GetSetting("config:QUEUE_WAIT"); err != nil || ok {
-		t.Errorf("QUEUE_WAIT row = %q,%v,%v after a rejected POST, want no row", v, ok, err)
+	if v, ok, err := st.GetSetting("config:LOG_LEVEL"); err != nil || ok {
+		t.Errorf("LOG_LEVEL row = %q,%v,%v after a rejected POST, want no row", v, ok, err)
 	}
 
-	// The gate judges parseability only: the zero-tolerant values the loader
-	// documents (a non-positive duration floors to the 30s default) still land.
+	// The gate judges the value shape only: a valid enumerant still lands.
 	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "QUEUE_WAIT", "value": "0s"})
-	if code != http.StatusOK || res["code"] != "setting_saved" {
-		t.Fatalf("POST QUEUE_WAIT=0s = %d %v, want 200 setting_saved", code, res)
+		map[string]any{"key": "LOG_LEVEL", "value": "warn"})
+	if code != http.StatusOK || res["code"] != "setting_restart_only" {
+		t.Fatalf("POST LOG_LEVEL=warn = %d %v, want 200 setting_restart_only", code, res)
 	}
 	flush()
-	if v, ok, err := st.GetSetting("config:QUEUE_WAIT"); err != nil || !ok || v != "0s" {
-		t.Errorf("QUEUE_WAIT row = %q,%v,%v after POST, want 0s,true,nil", v, ok, err)
+	if v, ok, err := st.GetSetting("config:LOG_LEVEL"); err != nil || !ok || v != "warn" {
+		t.Errorf("LOG_LEVEL row = %q,%v,%v after POST, want warn,true,nil", v, ok, err)
 	}
 }
 
 // TestSettingsPostAcceptsMigratedSecrets pins the env-to-DB migration's POST
-// surface: API_KEYS, WEBHOOK_URL, and UPSTREAM_BASE_URL persist to the DB
-// overlay and report source=db (fake values only). AUTO_DISCOVER_TOKEN is
-// env-only per the data-architecture decision and 400s (pinned by
-// TestSettingsPostEnvOnlyKeys).
+// surface: API_KEYS, the surviving Secret catalog key (AUTH_TOKENS and the
+// pooled upstream keys died with the vendor), persists to the DB overlay and
+// reports source=db (fake values only). AUTO_DISCOVER_TOKEN and friends are
+// gone from the catalog, and LOG_FILE/HTTP_READ_TIMEOUT stay env-only per
+// the data-architecture decision (pinned by TestSettingsPostEnvOnlyKeys).
 func TestSettingsPostAcceptsMigratedSecrets(t *testing.T) {
 	ts, cookie, csrf := settingsTestServer(t)
 
-	for key, value := range map[string]string{
-		"API_KEYS":          "fb-test-fake-client-1",
-		"WEBHOOK_URL":       "https://example.invalid/hook",
-		"UPSTREAM_BASE_URL": "https://example.invalid",
-	} {
-		code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-			map[string]any{"key": key, "value": value})
-		if code != http.StatusOK || res["ok"] != true {
-			t.Errorf("POST %s = %d %v, want 200 ok (migrated secret persists)", key, code, res)
-		}
+	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
+		map[string]any{"key": "API_KEYS", "value": "fb-test-fake-client-1"})
+	if code != http.StatusOK || res["ok"] != true {
+		t.Fatalf("POST API_KEYS = %d %v, want 200 ok (migrated secret persists)", code, res)
 	}
 	entries := settingsSources(t, ts, cookie)
-	for _, key := range []string{"API_KEYS", "WEBHOOK_URL", "UPSTREAM_BASE_URL"} {
-		if entries[key]["source"] != "db" {
-			t.Errorf("%s source = %v, want db after POST", key, entries[key]["source"])
-		}
+	if entries["API_KEYS"]["source"] != "db" {
+		t.Errorf("API_KEYS source = %v, want db after POST", entries["API_KEYS"]["source"])
 	}
 }
 
@@ -493,7 +487,7 @@ func TestSettingsMigratePayloadShape(t *testing.T) {
 	if ms.FromVersion != 0 || len(ms.Applied) != 5 || !ms.Fresh || ms.Noop {
 		t.Fatalf("fresh status = %+v, want {From:0 Applied:x5 Fresh:true Noop:false}", ms)
 	}
-	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockUpstream{testutil.NewMock()},
+	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockLane{testutil.NewLane()},
 		func(c *config.Config) { c.AdminToken = "secret" }, nil, nil, server.WithHistory(st))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -544,7 +538,7 @@ func TestSettingsMigratePayloadShape(t *testing.T) {
 	if ms2.Fresh || len(ms2.Applied) != 0 || !ms2.Noop {
 		t.Fatalf("re-boot status = %+v, want {Fresh:false Applied:[] Noop:true}", ms2)
 	}
-	srv2, _ := server.NewTestServerStack(t, nil, []*testutil.MockUpstream{testutil.NewMock()},
+	srv2, _ := server.NewTestServerStack(t, nil, []*testutil.MockLane{testutil.NewLane()},
 		func(c *config.Config) { c.AdminToken = "secret" }, nil, nil, server.WithHistory(st2))
 	ts2 := httptest.NewServer(srv2.Handler())
 	t.Cleanup(ts2.Close)
@@ -589,18 +583,16 @@ func TestSettingsPostSecureCookiesEnvOnly(t *testing.T) {
 }
 
 // TestSettingsPostEnvOnlyKeys pins the data-architecture env-only gate:
-// SESSION_STATE_FILE, SESSION_PERSIST, LOG_FILE, HTTP_READ_TIMEOUT, and
-// AUTO_DISCOVER_TOKEN 400 with an environment/.env pointer (mirroring
-// ADMIN_FORCE_SECURE_COOKIES, which keeps its own 400), pre-existing rows
-// go inert instead of shadowing, and DELETE :key still clears them.
+// LOG_FILE and HTTP_READ_TIMEOUT 400 with an environment/.env pointer
+// (mirroring ADMIN_FORCE_SECURE_COOKIES, which keeps its own 400), and
+// rejections store nothing. The pre-existing-row/DELETE half of the
+// contract lives in TestSettingsDeleteEnvOnlyKeys; the session-persistence
+// and auto-discovery keys died with the pooled transport.
 func TestSettingsPostEnvOnlyKeys(t *testing.T) {
 	ts, cookie, csrf := settingsTestServer(t)
 	envOnly := map[string]string{
-		"SESSION_STATE_FILE":  "custom-state.json",
-		"SESSION_PERSIST":     "false",
-		"LOG_FILE":            "proxy.log",
-		"HTTP_READ_TIMEOUT":   "120s",
-		"AUTO_DISCOVER_TOKEN": "false",
+		"LOG_FILE":          "proxy.log",
+		"HTTP_READ_TIMEOUT": "120s",
 	}
 	for key, value := range envOnly {
 		code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
@@ -635,11 +627,8 @@ func TestSettingsPostEnvOnlyKeys(t *testing.T) {
 func TestSettingsDeleteEnvOnlyKeys(t *testing.T) {
 	ts, cookie, csrf, st, flush := settingsStoreTestServer(t)
 	seeds := map[string]string{
-		"SESSION_STATE_FILE":  "custom-state.json",
-		"SESSION_PERSIST":     "false",
-		"LOG_FILE":            "proxy.log",
-		"HTTP_READ_TIMEOUT":   "300s",
-		"AUTO_DISCOVER_TOKEN": "false",
+		"LOG_FILE":          "proxy.log",
+		"HTTP_READ_TIMEOUT": "300s",
 	}
 	for key, raw := range seeds {
 		if err := st.SetSetting(config.OverlayRowKey(key), raw); err != nil {
@@ -658,8 +647,8 @@ func TestSettingsDeleteEnvOnlyKeys(t *testing.T) {
 			t.Errorf("%s source = db for a pre-existing env-only row, want env/file/default (inert)", key)
 		}
 	}
-	if v := entries["SESSION_PERSIST"]["value"]; v == "false" {
-		t.Errorf("SESSION_PERSIST GET value = %q, want the default (seeded false row is inert)", v)
+	if v := entries["HTTP_READ_TIMEOUT"]["value"]; v == "300s" {
+		t.Errorf("HTTP_READ_TIMEOUT GET value = %q, want the default (seeded 300s row is inert)", v)
 	}
 	// DELETE still clears every leftover row.
 	for key := range seeds {
@@ -686,29 +675,32 @@ func TestSettingsDeleteEnvOnlyKeys(t *testing.T) {
 // says the effective value still comes from the environment, and GET keeps
 // reporting source=env.
 func TestSettingsPostEnvShadowNote(t *testing.T) {
-	t.Setenv("SAFE_MODE", "true")
+	t.Setenv("COMPRESS_PROMPT", "true")
 	ts, cookie, csrf := settingsTestServer(t)
 	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "SAFE_MODE", "value": "false"})
+		map[string]any{"key": "COMPRESS_PROMPT", "value": "false"})
 	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST env-pinned SAFE_MODE = %d %v, want 200 ok", code, res)
+		t.Fatalf("POST env-pinned COMPRESS_PROMPT = %d %v, want 200 ok", code, res)
 	}
 	if msg, _ := res["message"].(string); !strings.Contains(msg, "Overridden by process env") {
 		t.Errorf("POST env-pinned message = %q, want the process-env shadow note", msg)
 	}
 	entries := settingsSources(t, ts, cookie)
-	if entries["SAFE_MODE"]["source"] != "env" {
-		t.Errorf("SAFE_MODE source = %v, want env (process env beats the saved row)", entries["SAFE_MODE"]["source"])
+	if entries["COMPRESS_PROMPT"]["source"] != "env" {
+		t.Errorf("COMPRESS_PROMPT source = %v, want env (process env beats the saved row)", entries["COMPRESS_PROMPT"]["source"])
 	}
 }
 
-// TestSettingsDurationEchoStable proves the POST→GET echo contract for saved
+// TestSettingsEchoStableRows proves the POST→GET echo contract for saved
 // rows: GET /admin/api/settings reports the saved literal for db-tier rows,
-// not the Go-normalized effective form. time.Duration.String rewrites "60s"
-// as "1m0s", which the dashboard could not round-trip — the Pool Strategy
-// badge read Custom after one Balance tap and only settled on the second.
-// File/env tiers keep the normalized effective value (backward compatible).
-func TestSettingsDurationEchoStable(t *testing.T) {
+// not the Go-normalized effective form (strconv.FormatFloat rewrites "20.0"
+// as "20"), which the dashboard could not round-trip — the row would
+// re-POST the normalized echo, diverging display from server. Bool
+// spellings still normalize to true/false. File/env tiers keep the
+// normalized effective value (backward compatible). The duration knobs
+// that motivated this test died with the pooled transport;
+// RATE_LIMIT_PER_IP carries the same literal-vs-normalized shape.
+func TestSettingsEchoStableRows(t *testing.T) {
 	ts, cookie, csrf := settingsTestServer(t)
 
 	post := func(key, value string) {
@@ -730,39 +722,24 @@ func TestSettingsDurationEchoStable(t *testing.T) {
 		}
 	}
 
-	// The MASQ owned keys (strict spill posture).
-	post("SLOTS_PER_ACCOUNT", "2")
-	post("MAX_SPILL_ACCOUNTS", "0")
-	post("QUEUE_WAIT", "60s")
-	post("QUEUE_DEPTH", "16")
-	for key, want := range map[string]string{
-		"SLOTS_PER_ACCOUNT":  "2",
-		"MAX_SPILL_ACCOUNTS": "0", "QUEUE_WAIT": "60s",
-		"QUEUE_DEPTH": "16",
-	} {
-		echo(key, want)
-	}
+	// Literal flip-flop: every literal round-trips, never the normalized
+	// echo ("30"/"20").
+	post("RATE_LIMIT_PER_IP", "20.0")
+	echo("RATE_LIMIT_PER_IP", "20.0")
+	post("RATE_LIMIT_PER_IP", "30.00")
+	echo("RATE_LIMIT_PER_IP", "30.00")
+	post("RATE_LIMIT_PER_IP", "20.0")
+	echo("RATE_LIMIT_PER_IP", "20.0")
 
-	// Drain↔Balance flip-flop: every literal round-trips, never the
-	// normalized echo ("5m0s"/"1m0s").
-	post("QUEUE_WAIT", "300s")
-	post("QUEUE_DEPTH", "1024")
-	echo("QUEUE_WAIT", "300s")
-	echo("QUEUE_DEPTH", "1024")
-	post("QUEUE_WAIT", "60s")
-	post("QUEUE_DEPTH", "16")
-	echo("QUEUE_WAIT", "60s")
-	echo("QUEUE_DEPTH", "16")
 	// Bool spellings still normalize to one display form.
-	post("SAFE_MODE", "on")
-	echo("SAFE_MODE", "true")
+	post("COMPRESS_PROMPT", "on")
+	echo("COMPRESS_PROMPT", "true")
 
-	// Knob-chain agreement: the raw db-tier echo ("60s") and the live
-	// effective rendering (Go-normalized, e.g. "1m0s") denote the same
-	// duration. The settings GET stays echo-stable for the dashboard while
-	// GET /admin/api/config keeps serving the normalized effective value
-	// (file/env tiers and the settings store refresh read it); both must
-	// parse to 60s or the badge and the store would hold two truths.
+	// Knob-chain agreement: the raw db-tier echo ("20.0") and the live
+	// effective rendering (Go-normalized, "20") denote the same number. The
+	// settings GET stays echo-stable for the dashboard while GET
+	// /admin/api/config keeps serving the normalized effective value; both
+	// must parse to 20 or the row and the store would hold two truths.
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/admin/api/config", nil, map[string]string{"Cookie": cookie})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET config = %d: %s", resp.StatusCode, data)
@@ -780,39 +757,32 @@ func TestSettingsDurationEchoStable(t *testing.T) {
 	for _, kv := range cfgPayload.Effective {
 		effective[kv.Key] = kv.Value
 	}
-	if d, err := time.ParseDuration(effective["QUEUE_WAIT"]); err != nil || d != 60*time.Second {
-		t.Errorf("config effective QUEUE_WAIT = %q (parse %v), want a 60s duration agreeing with the raw echo", effective["QUEUE_WAIT"], d)
+	if f, err := strconv.ParseFloat(effective["RATE_LIMIT_PER_IP"], 64); err != nil || f != 20 {
+		t.Errorf("config effective RATE_LIMIT_PER_IP = %q (parse %v), want 20 agreeing with the raw echo", effective["RATE_LIMIT_PER_IP"], f)
 	}
-	if effective["QUEUE_DEPTH"] != "16" {
-		t.Errorf("config effective QUEUE_DEPTH = %q, want 16", effective["QUEUE_DEPTH"])
-	}
-	// The live tokens surface (10s hot poll + SSE store refresh) stays
-	// healthy after the preset writes.
-	resp, _ = doJSON(t, http.MethodGet, ts.URL+"/admin/api/tokens?view=live", nil, map[string]string{"Cookie": cookie})
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("GET tokens?view=live = %d, want 200", resp.StatusCode)
+	if effective["COMPRESS_PROMPT"] != "true" {
+		t.Errorf("config effective COMPRESS_PROMPT = %q, want true", effective["COMPRESS_PROMPT"])
 	}
 }
 
 // TestSettingsGetMasksSecrets pins the secret-echo fix: for every Secret
 // catalog def, GET /admin/api/settings reports the masked Data() rendering
 // (counts / set-unset words), never the raw DB-overlay literal — including
-// migrated AUTH_TOKENS/ADMIN_TOKEN/API_KEYS rows and the overlay-writable
-// WEBHOOK_URL. Non-secret rows keep the echo-stable literal contract, and
-// DELETE/Reset still clears every secret row. Fake literals only.
+// migrated API_KEYS and ADMIN_TOKEN rows (the pooled AUTH_TOKENS and
+// WEBHOOK_URL keys died with the vendor). Non-secret rows keep the
+// echo-stable literal contract, and DELETE/Reset still clears every secret
+// row. Fake literals only.
 func TestSettingsGetMasksSecrets(t *testing.T) {
 	ts, cookie, csrf, st, flush := settingsStoreTestServer(t)
 
 	// Seed overlay rows directly (migration-shaped raw literals), bypassing
-	// the POST gate that routes AUTH_TOKENS/ADMIN_TOKEN to dedicated
-	// endpoints — the env-to-DB migration writes these rows straight to
-	// the table. A reload hot-applies them into the live snapshot (the
-	// reload bearer gate reads the pre-reload snapshot, still "secret").
+	// the POST gate that routes ADMIN_TOKEN to its dedicated endpoint — the
+	// env-to-DB migration writes these rows straight to the table. A reload
+	// hot-applies them into the live snapshot (the reload bearer gate reads
+	// the pre-reload snapshot, still "secret").
 	seeds := map[string]string{
-		"AUTH_TOKENS": "fb-test-fake-token-1,fb-test-fake-token-2",
 		"ADMIN_TOKEN": "fb-test-fake-admin-1",
 		"API_KEYS":    "fb-test-fake-client-1",
-		"WEBHOOK_URL": "https://example.invalid/hook",
 	}
 	for key, raw := range seeds {
 		if err := st.SetSetting(config.OverlayRowKey(key), raw); err != nil {
@@ -827,17 +797,13 @@ func TestSettingsGetMasksSecrets(t *testing.T) {
 
 	// The masked Data() renderings every secret row must carry.
 	masked := map[string]string{
-		"AUTH_TOKENS": "2 token(s)",
 		"API_KEYS":    "1 key(s)",
 		"ADMIN_TOKEN": "set",
-		"WEBHOOK_URL": "set",
 	}
 	// Credential fragments that must never appear in a display value.
 	fragments := map[string]string{
-		"AUTH_TOKENS": "fb-test-fake-token",
 		"ADMIN_TOKEN": "fb-test-fake-admin",
 		"API_KEYS":    "fb-test-fake-client",
-		"WEBHOOK_URL": "example.invalid",
 	}
 	entries := settingsSources(t, ts, cookie)
 	for key, raw := range seeds {
@@ -859,30 +825,28 @@ func TestSettingsGetMasksSecrets(t *testing.T) {
 	// Non-secret control: the echo-stable contract is intact — a db-tier
 	// row still reports its saved literal.
 	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "QUEUE_WAIT", "value": "60s"})
+		map[string]any{"key": "RATE_LIMIT_BURST", "value": "17"})
 	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST QUEUE_WAIT = %d %v, want 200 ok", code, res)
+		t.Fatalf("POST RATE_LIMIT_BURST = %d %v, want 200 ok", code, res)
 	}
-	if e := settingsSources(t, ts, cookie)["QUEUE_WAIT"]; e["value"] != "60s" || e["source"] != "db" {
-		t.Errorf("QUEUE_WAIT = %v, want echo-stable 60s from db", e)
+	if e := settingsSources(t, ts, cookie)["RATE_LIMIT_BURST"]; e["value"] != "17" || e["source"] != "db" {
+		t.Errorf("RATE_LIMIT_BURST = %v, want echo-stable 17 from db", e)
 	}
 
-	// Reset still clears: DELETE drops each row and the display value falls
+	// Reset still clears: DELETE drops the row and the display value falls
 	// back off the db tier with no credential residue. ADMIN_TOKEN goes
 	// last — its row is verified at the store so no claim about the
 	// post-reset session outlives the credential it was issued under.
-	for _, key := range []string{"API_KEYS", "WEBHOOK_URL", "AUTH_TOKENS"} {
-		code, res := settingsDo(t, http.MethodDelete, ts.URL+"/admin/api/settings/"+key, cookie, csrf, nil)
-		if code != http.StatusOK || res["ok"] != true {
-			t.Errorf("DELETE %s = %d %v, want 200 ok", key, code, res)
-			continue
-		}
-		e := settingsSources(t, ts, cookie)[key]
+	code, res = settingsDo(t, http.MethodDelete, ts.URL+"/admin/api/settings/API_KEYS", cookie, csrf, nil)
+	if code != http.StatusOK || res["ok"] != true {
+		t.Errorf("DELETE API_KEYS = %d %v, want 200 ok", code, res)
+	} else {
+		e := settingsSources(t, ts, cookie)["API_KEYS"]
 		if e["source"] == "db" {
-			t.Errorf("%s source = db after DELETE, want fallback", key)
+			t.Errorf("API_KEYS source = db after DELETE, want fallback")
 		}
-		if v, _ := e["value"].(string); v == seeds[key] || strings.Contains(v, fragments[key]) {
-			t.Errorf("%s GET value after DELETE = %q, still carries the cleared credential", key, v)
+		if v, _ := e["value"].(string); v == seeds["API_KEYS"] || strings.Contains(v, fragments["API_KEYS"]) {
+			t.Errorf("API_KEYS GET value after DELETE = %q, still carries the cleared credential", v)
 		}
 	}
 	code, res = settingsDo(t, http.MethodDelete, ts.URL+"/admin/api/settings/ADMIN_TOKEN", cookie, csrf, nil)
@@ -911,20 +875,18 @@ func TestSettingsGetMasksSecretsOpenMode(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockUpstream{testutil.NewMock()},
+	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockLane{testutil.NewLane()},
 		func(c *config.Config) { c.AdminToken = "" }, nil, nil, server.WithHistory(st))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
 	seeds := map[string]string{
-		"AUTH_TOKENS": "fb-test-fake-token-1,fb-test-fake-token-2",
+		"ADMIN_TOKEN": "fb-test-fake-admin-1",
 		"API_KEYS":    "fb-test-fake-client-1",
-		"WEBHOOK_URL": "https://example.invalid/hook",
 	}
 	fragments := map[string]string{
-		"AUTH_TOKENS": "fb-test-fake-token",
+		"ADMIN_TOKEN": "fb-test-fake-admin",
 		"API_KEYS":    "fb-test-fake-client",
-		"WEBHOOK_URL": "example.invalid",
 	}
 	for key, raw := range seeds {
 		if err := st.SetSetting(config.OverlayRowKey(key), raw); err != nil {
@@ -974,97 +936,11 @@ func maskedSecretShape(v string) bool {
 	return false
 }
 
-func TestSettingsPostMaturityKeys(t *testing.T) {
-	ts, cookie, csrf := settingsTestServer(t)
+// TestSettingsPostMaturityKeys is retired with the pooled maturity knobs
+// (MATURITY_ENABLED/TARGET_DAYS/TOUCH_MODEL tracked pooled account standing;
+// the pool died with the vendor, docs/decisions/freebuff-removal.md).
 
-	// MATURITY_ENABLED
-	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "MATURITY_ENABLED", "value": "false"})
-	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST MATURITY_ENABLED = %d %v, want 200 ok", code, res)
-	}
-
-	// MATURITY_TARGET_DAYS
-	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "MATURITY_TARGET_DAYS", "value": "14"})
-	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST MATURITY_TARGET_DAYS = %d %v, want 200 ok", code, res)
-	}
-
-	// MATURITY_TOUCH_MODEL
-	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "MATURITY_TOUCH_MODEL", "value": "deepseek/deepseek-v4-flash"})
-	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST MATURITY_TOUCH_MODEL = %d %v, want 200 ok", code, res)
-	}
-
-	entries := settingsSources(t, ts, cookie)
-	if entries["MATURITY_ENABLED"]["value"] != "false" {
-		t.Errorf("MATURITY_ENABLED value = %v, want false", entries["MATURITY_ENABLED"]["value"])
-	}
-	if entries["MATURITY_TARGET_DAYS"]["value"] != "14" {
-		t.Errorf("MATURITY_TARGET_DAYS value = %v, want 14", entries["MATURITY_TARGET_DAYS"]["value"])
-	}
-	if entries["MATURITY_TOUCH_MODEL"]["value"] != "deepseek/deepseek-v4-flash" {
-		t.Errorf("MATURITY_TOUCH_MODEL value = %v, want deepseek/deepseek-v4-flash", entries["MATURITY_TOUCH_MODEL"]["value"])
-	}
-}
-
-// TestSettingsPostPinModelMigratesToStableKeys pins the write-time
-// migration: a legacy "0:model" POST resolves once against the current pool
-// order and persists the stable account key, so a later quarantine reindex
-// cannot retarget it. Stable keys pass through verbatim.
-func TestSettingsPostPinModelMigratesToStableKeys(t *testing.T) {
-	t.Chdir(t.TempDir())
-	st, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	mocks := []*testutil.MockUpstream{testutil.NewMock(), testutil.NewMock()}
-	for _, m := range mocks {
-		t.Cleanup(m.Close)
-	}
-	srv, p := server.NewTestServerStack(t, nil, mocks,
-		func(c *config.Config) { c.AdminToken = "secret" }, nil, nil, server.WithHistory(st))
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(func() { _ = srv.Close() })
-
-	resp := postLogin(t, ts.URL+"/admin/login", "secret")
-	defer func() { _ = resp.Body.Close() }()
-	var admin, csrf string
-	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
-			admin = c.Name + "=" + c.Value
-		}
-		if c.Name == "fb_csrf" {
-			csrf = c.Value
-		}
-	}
-	cookie := admin + "; fb_csrf=" + csrf
-
-	p.SetTokenAccountInfo(0, "akmal@example.com", "acct-akmal")
-	p.SetTokenAccountInfo(1, "bima@example.com", "acct-bima")
-
-	code, res := settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "PIN_MODEL", "value": "0:deepseek/deepseek-v4-flash"})
-	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST legacy PIN_MODEL = %d %v, want 200 ok", code, res)
-	}
-	entries := settingsSources(t, ts, cookie)
-	if entries["PIN_MODEL"]["value"] != "acct-akmal:deepseek/deepseek-v4-flash" {
-		t.Errorf("PIN_MODEL value = %v, want the stable account key", entries["PIN_MODEL"]["value"])
-	}
-
-	// A stable key posts through verbatim.
-	code, res = settingsDo(t, http.MethodPost, ts.URL+"/admin/api/settings", cookie, csrf,
-		map[string]any{"key": "PIN_MODEL", "value": "bima@example.com:z-ai/glm-5.2"})
-	if code != http.StatusOK || res["ok"] != true {
-		t.Fatalf("POST stable PIN_MODEL = %d %v, want 200 ok", code, res)
-	}
-	entries = settingsSources(t, ts, cookie)
-	if entries["PIN_MODEL"]["value"] != "bima@example.com:z-ai/glm-5.2" {
-		t.Errorf("PIN_MODEL value = %v, want verbatim stable key", entries["PIN_MODEL"]["value"])
-	}
-}
+// TestSettingsPostPinModelMigratesToStableKeys is retired with the pooled
+// PIN_MODEL account-key migration: the pool that owned account indexes and
+// the write-time "0:model" resolution died with the vendor
+// (docs/decisions/freebuff-removal.md).

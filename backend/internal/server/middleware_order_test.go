@@ -27,7 +27,7 @@ func TestMiddlewareOrderDocumentsChain(t *testing.T) {
 // TestMiddlewareCORSPreflight pins the CORS layer inside the chain: an
 // OPTIONS preflight on a /v1/* route answers 204 with allow headers.
 func TestMiddlewareCORSPreflight(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	t.Cleanup(mock.Close)
 	srv := newServer(t, mock, nil)
 	req := httptest.NewRequest(http.MethodOptions, "/v1/chat/completions", nil)
@@ -45,7 +45,7 @@ func TestMiddlewareCORSPreflight(t *testing.T) {
 // an inbound X-Request-Id is never adopted as the correlation id — the
 // response carries a minted id instead.
 func TestMiddlewareNeverAdoptsClientRequestID(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	t.Cleanup(mock.Close)
 	srv := newServer(t, mock, nil)
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)

@@ -100,17 +100,18 @@ func TestAdminRestartRejectsInvalidConfig(t *testing.T) {
 	}
 }
 
-// TestAdminRunsKnobsRestartOnlyPinned pins the five runs.Options knobs in
-// the server's restart-only set: a dashboard save must report them as
-// restart-required (changedRestartOnlyKeys drives that response) instead of
-// silently no-op'ing on the live runs managers.
-func TestAdminRunsKnobsRestartOnlyPinned(t *testing.T) {
+// TestAdminRestartOnlyKeysPinned pins the surviving restart-only knobs
+// (logger, listener, dashboard toggle, client-body timeout): a dashboard
+// save must report them as restart-required (changedRestartOnlyKeys drives
+// that response) instead of silently no-op'ing on the live objects.
+func TestAdminRestartOnlyKeysPinned(t *testing.T) {
 	for _, key := range []string{
-		"ROTATION_INTERVAL",
-		"RUN_FINISH_QUEUE_SIZE",
-		"RUN_FINISH_INLINE_TIMEOUT",
-		"RUNS_DRAIN_QUEUE_CAP",
-		"RUNS_DRAIN_TTL",
+		"HTTP_READ_TIMEOUT",
+		"DASHBOARD_ENABLED",
+		"LISTEN_ADDR",
+		"LOG_LEVEL",
+		"LOG_FORMAT",
+		"LOG_FILE",
 	} {
 		found := false
 		for _, k := range restartOnlyConfigKeys {
@@ -125,16 +126,13 @@ func TestAdminRunsKnobsRestartOnlyPinned(t *testing.T) {
 	}
 
 	old := &config.Config{
-		RotationInterval:       6 * time.Hour,
-		RunFinishQueueSize:     64,
-		RunFinishInlineTimeout: 250 * time.Millisecond,
-		RunsDrainQueueCap:      64,
-		RunsDrainTTL:           10 * time.Minute,
+		HTTPReadTimeout: 250 * time.Millisecond,
+		LogLevel:        "info",
 	}
 	newCfg := *old
-	newCfg.RotationInterval = time.Hour
-	newCfg.RunFinishQueueSize = 128
-	want := map[string]bool{"ROTATION_INTERVAL": true, "RUN_FINISH_QUEUE_SIZE": true}
+	newCfg.HTTPReadTimeout = 30 * time.Second
+	newCfg.LogLevel = "warn"
+	want := map[string]bool{"HTTP_READ_TIMEOUT": true, "LOG_LEVEL": true}
 	for _, k := range changedRestartOnlyKeys(old, &newCfg) {
 		if !want[k] {
 			t.Errorf("changedRestartOnlyKeys reported unexpected %q", k)

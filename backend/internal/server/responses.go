@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"freelane/backend/internal/convert"
+	"freelane/backend/internal/lanes"
 )
 
 // randCounter backs randHexString's crypto/rand failure fallback.
@@ -72,11 +73,11 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rawModel, _ := raw["model"].(string)
-	model := s.reg.ResolveModel(rawModel)
+	model := lanes.ResolveModel(rawModel)
 	if rawModel == "" {
-		// Responses allows omitting the model; default to the safest
-		// catalog model (the reference defaults to DEFAULT_MODEL).
-		model = probeModel(s.reg)
+		// Responses allows omitting the model; default to the first served
+		// lane model.
+		model = s.defaultModel()
 		if model == "" {
 			s.writeJSONError(w, http.StatusBadRequest,
 				"missing required field \"model\"; available: "+strings.Join(s.servedModels(), ", "),
@@ -86,7 +87,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.modelAllowed(model) {
 		s.writeJSONError(w, http.StatusBadRequest,
-			s.modelRefusalMessage(rawModel, model), "invalid_request_error", "model_unavailable", 0)
+			s.modelRefusalMessage(rawModel), "invalid_request_error", "model_unavailable", 0)
 		return
 	}
 	// Strict tool-calling closer on the flat Responses function tools,

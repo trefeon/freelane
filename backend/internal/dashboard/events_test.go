@@ -2,36 +2,21 @@ package dashboard
 
 import (
 	"bufio"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"freelane/backend/internal/config"
-	"freelane/backend/internal/pool"
-	"freelane/backend/internal/registry"
 )
 
-// TestHandleEventsStreamInitialSnapshotAndPing verifies the SSE endpoint:
-// 1. Sets text/event-stream headers with no-cache and flushes immediately.
-// 2. Delivers an initial "tokens" event carrying valid tokensData JSON.
-// 3. Connects the client to the hub and respects request context cancellation.
-func TestHandleEventsStreamInitialSnapshotAndPing(t *testing.T) {
-	cfg := &config.Config{
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    "https://www.codebuff.com",
-	}
-	reg := registry.New(cfg, nil)
-	p, err := pool.New(cfg, nil, nil, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := New(func() *config.Config { return cfg }, p, reg, nil, nil)
+// TestHandleEventsStreamHeadersAndPing verifies the SSE endpoint sets the
+// text/event-stream headers, flushes the retry hint immediately, and keeps
+// the request alive as a keep-alive stream (the client sees the retry line
+// before any heartbeat).
+func TestHandleEventsStreamHeadersAndPing(t *testing.T) {
+	cfg := &config.Config{}
+	d := New(func() *config.Config { return cfg }, nil, nil)
 	ts := httptest.NewServer(http.HandlerFunc(d.HandleEvents))
 	defer ts.Close()
 
@@ -53,47 +38,20 @@ func TestHandleEventsStreamInitialSnapshotAndPing(t *testing.T) {
 	}
 
 	rdr := bufio.NewReader(resp.Body)
-	// Read until first "data:" line (retry, event: tokens, data: ...)
-	var dataLine string
-	for i := 0; i < 10; i++ {
-		line, err := rdr.ReadString('\n')
-		if err != nil {
-			t.Fatalf("reading stream (line %d): %v", i, err)
-		}
-		if strings.HasPrefix(line, "data: ") {
-			dataLine = strings.TrimPrefix(line, "data: ")
-			break
-		}
+	line, err := rdr.ReadString('\n')
+	if err != nil {
+		t.Fatalf("reading stream: %v", err)
 	}
-	if dataLine == "" {
-		t.Fatal("stream did not emit a data line within 10 lines")
-	}
-
-	var td tokensData
-	if err := json.Unmarshal([]byte(dataLine), &td); err != nil {
-		t.Fatalf("first event data is not valid tokensData JSON: %v\npayload: %s", err, dataLine)
-	}
-	if td.Mode != "pooled" {
-		t.Errorf("initial snapshot Mode = %q, want pooled", td.Mode)
+	if !strings.HasPrefix(line, "retry: ") {
+		t.Errorf("first stream line = %q, want the retry hint", line)
 	}
 }
 
-// TestEventStreamHubLifecycle verifies the lazy-start / lazy-stop diff loop:
-// zero subscribers = no loop; 1 subscriber = loop starts; unsubscribe = stops.
+// TestEventStreamHubLifecycle verifies the lazy-start / lazy-stop heartbeat
+// loop: zero subscribers = no loop; 1 subscriber = loop starts; unsubscribe
+// stops it.
 func TestEventStreamHubLifecycle(t *testing.T) {
-	cfg := &config.Config{
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    "https://www.codebuff.com",
-	}
-	reg := registry.New(cfg, nil)
-	p, err := pool.New(cfg, nil, nil, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := New(func() *config.Config { return cfg }, p, reg, nil, nil)
+	d := New(func() *config.Config { return &config.Config{} }, nil, nil)
 	h := d.events
 	h.mu.Lock()
 	if len(h.clients) != 0 || h.stop != nil {
@@ -101,10 +59,9 @@ func TestEventStreamHubLifecycle(t *testing.T) {
 	}
 	h.mu.Unlock()
 
-	ch1, cancel1, first1 := h.subscribe(d)
-	if first1 == "" || ch1 == nil {
-		t.Fatal("subscribe returned nil channel or empty payload")
-		return
+	ch1, cancel1 := h.subscribe()
+	if ch1 == nil {
+		t.Fatal("subscribe returned nil channel")
 	}
 
 	h.mu.Lock()
@@ -113,7 +70,7 @@ func TestEventStreamHubLifecycle(t *testing.T) {
 	}
 	h.mu.Unlock()
 
-	_, cancel2, _ := h.subscribe(d)
+	_, cancel2 := h.subscribe()
 	h.mu.Lock()
 	if len(h.clients) != 2 {
 		t.Errorf("hub with 2 subs: %d clients, want 2", len(h.clients))
@@ -133,73 +90,4 @@ func TestEventStreamHubLifecycle(t *testing.T) {
 		t.Errorf("hub after all canceled: %d clients, stopped=%v (want true)", len(h.clients), h.stopped)
 	}
 	h.mu.Unlock()
-}
-
-func TestTokenStateHashDetectsUsageChange(t *testing.T) {
-	d := &Dashboard{}
-	td1 := tokensData{
-		Mode:       "pooled",
-		TokenCount: 1,
-		Tokens: []tokenDetail{
-			{
-				tokenCard: tokenCard{
-					Index:          0,
-					RequestsPerDay: 10,
-				},
-			},
-		},
-	}
-	h1 := d.tokenStateHash(td1)
-
-	td2 := tokensData{
-		Mode:       "pooled",
-		TokenCount: 1,
-		Tokens: []tokenDetail{
-			{
-				tokenCard: tokenCard{
-					Index:          0,
-					RequestsPerDay: 11,
-				},
-			},
-		},
-	}
-	h2 := d.tokenStateHash(td2)
-	if h1 == h2 {
-		t.Errorf("tokenStateHash did not change when per-day usage changed (%s == %s)", h1, h2)
-	}
-}
-
-// TestTokenStateHashDetectsQueuePostureChange pins the QUEUE_WAIT-only
-// push: a queue_wait/queue_depth edit with everything else identical must
-// flip the hash, or the 1s diff loop would swallow the save and the console
-// would sit stale until the next 10s poll.
-func TestTokenStateHashDetectsQueuePostureChange(t *testing.T) {
-	d := &Dashboard{}
-	base := tokensData{
-		Mode:             "pooled",
-		TokenCount:       1,
-		QueueWait:        "30s",
-		QueueDepth:       16,
-		SlotsPerAccount:  2,
-		MaxSpillAccounts: 0,
-		Tokens: []tokenDetail{
-			{
-				tokenCard: tokenCard{
-					Index:          0,
-					RequestsPerDay: 10,
-				},
-			},
-		},
-	}
-	h1 := d.tokenStateHash(base)
-	waitOnly := base
-	waitOnly.QueueWait = "5m"
-	if h2 := d.tokenStateHash(waitOnly); h1 == h2 {
-		t.Errorf("tokenStateHash did not change on QUEUE_WAIT-only edit (%s == %s)", h1, h2)
-	}
-	depthOnly := base
-	depthOnly.QueueDepth = 4
-	if h3 := d.tokenStateHash(depthOnly); h1 == h3 {
-		t.Errorf("tokenStateHash did not change on QUEUE_DEPTH-only edit (%s == %s)", h1, h3)
-	}
 }

@@ -216,7 +216,7 @@ func validateModel(laneID string, m ModelDef) error {
 	if bad := strippedSuffix(m.ID); bad != "" {
 		return errField("lane " + laneID + " model " + m.ID + " ends in " + bad +
 			", which the gateway's model resolver strips before a lane lookup (" +
-			"backend/internal/registry/registry_resolve.go)")
+			"lanes.ResolveModel, backend/internal/lanes/resolve.go)")
 	}
 	if m.Alias != "" {
 		if strings.ContainsAny(m.Alias, "/ ") {
@@ -248,30 +248,25 @@ func validateModel(laneID string, m ModelDef) error {
 	return nil
 }
 
-// resolvableTags mirrors the tag set registry.ResolveModel strips from a
-// model id (registry_resolve.go:20-34). A lane model id carrying one of these
-// is unreachable: the client sends it, the gateway rewrites it, and the lane
-// lookup never sees what was sent.
-var resolvableTags = map[string]bool{
-	"max": true, "high": true, "medium": true, "low": true,
-	"minimal": true, "xhigh": true, "ultra": true,
-}
-
-// strippedSuffix returns the trailing "(tag)", ":tag" or "[tag]" the gateway's
-// model resolver rewrites away, or "" when id survives resolution intact.
+// strippedSuffix returns the trailing "(tag)", ":tag" or "[tag]" the shared
+// resolver tables rewrite away, or "" when id survives resolution intact.
+// It reads the exact tables lanes.ResolveModel strips (resolve.go:
+// resolvableEffortTags / resolvableContextTags), so validateModel's
+// registration refusal is structural, not a mirror that could drift: a lane
+// model id carrying a suffix the resolver removes is unreachable by
+// construction, because the client sends it, ResolveModel rewrites it, and
+// the lane lookup never sees what was sent.
 func strippedSuffix(id string) string {
-	if i := strings.LastIndex(id, ":"); i > 0 && resolvableTags[normalizeTag(id[i+1:])] {
+	if i := strings.LastIndex(id, ":"); i > 0 && resolvableEffortTags[normalizeTag(id[i+1:])] {
 		return id[i:]
 	}
 	if i := strings.LastIndex(id, "("); i > 0 && strings.HasSuffix(id, ")") &&
-		resolvableTags[normalizeTag(id[i+1:len(id)-1])] {
+		resolvableEffortTags[normalizeTag(id[i+1:len(id)-1])] {
 		return id[i:]
 	}
-	if i := strings.LastIndex(id, "["); i > 0 && strings.HasSuffix(id, "]") {
-		switch normalizeTag(id[i+1 : len(id)-1]) {
-		case "1m", "200k":
-			return id[i:]
-		}
+	if i := strings.LastIndex(id, "["); i > 0 && strings.HasSuffix(id, "]") &&
+		resolvableContextTags[normalizeTag(id[i+1:len(id)-1])] {
+		return id[i:]
 	}
 	return ""
 }

@@ -18,26 +18,26 @@ import (
 	"time"
 
 	"freelane/backend/internal/config"
+	"freelane/backend/internal/lanes"
 	"freelane/backend/internal/logring"
-	"freelane/backend/internal/pool"
 	"freelane/backend/internal/server"
 	"freelane/backend/internal/testutil"
 )
 
 // newTestServerWithLogger builds the full stack like newTestServer but with
 // a custom logger (logring-wrapped) so tests can assert on trace entries.
-func newTestServerWithLogger(t *testing.T, apiKeys []string, logger *slog.Logger, ring *logring.Handler, mocks ...*testutil.MockUpstream) (*httptest.Server, *pool.Pool) {
+func newTestServerWithLogger(t *testing.T, apiKeys []string, logger *slog.Logger, ring *logring.Handler, mocks ...*testutil.MockLane) (*httptest.Server, *lanes.Registry) {
 	t.Helper()
-	srv, p := server.NewTestServerStack(t, apiKeys, mocks, func(c *config.Config) { c.AdminToken = config.DefaultAdminToken }, logger, ring)
+	srv, reg := server.NewTestServerStack(t, apiKeys, mocks, func(c *config.Config) { c.AdminToken = config.DefaultAdminToken }, logger, ring)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return ts, p
+	return ts, reg
 }
 
 // --- #78 CORS + OPTIONS preflight ---
 
 func TestCORSPreflight204(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -66,7 +66,7 @@ func TestCORSPreflight204(t *testing.T) {
 }
 
 func TestCORSConfiguredOrigin(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) {
 		c.CORSAllowedOrigin = "https://app.example.com"
@@ -93,7 +93,7 @@ func TestCORSConfiguredOrigin(t *testing.T) {
 }
 
 func TestCORSPreflightNotAppliedToAdmin(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -112,7 +112,7 @@ func TestCORSPreflightNotAppliedToAdmin(t *testing.T) {
 // --- #47 embeddings rejection ---
 
 func TestEmbeddingsUnsupported(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -163,7 +163,7 @@ func responsesChunks() string {
 }
 
 func TestResponsesNonStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -223,7 +223,7 @@ func TestResponsesNonStream(t *testing.T) {
 }
 
 func TestResponsesStringInput(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -239,7 +239,7 @@ func TestResponsesStringInput(t *testing.T) {
 }
 
 func TestResponsesToolCallNonStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-r2", 101,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"SF\"}"}}]},"finish_reason":null}]`)) +
@@ -284,7 +284,7 @@ func TestResponsesToolCallNonStream(t *testing.T) {
 }
 
 func TestResponsesStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -325,7 +325,7 @@ func TestResponsesStream(t *testing.T) {
 }
 
 func TestResponsesStreamToolCall(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-r3", 102,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"search_web","arguments":"{\"q\":\"freebuff\"}"}}]},"finish_reason":null}]`)) +
@@ -360,7 +360,7 @@ func TestResponsesStreamToolCall(t *testing.T) {
 // fragments) are extracted into native function_call output items instead
 // of leaking as text.
 func TestResponsesStreamXMLToolCallInContent(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-r4", 103,
 		`"choices":[{"index":0,"delta":{"content":"Let me check.\n<tool_call>"},"finish_reason":null}]`)) +
@@ -420,7 +420,7 @@ func anthropicTextChunks() string {
 }
 
 func TestMessagesNonStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = anthropicTextChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -479,7 +479,7 @@ func TestMessagesNonStream(t *testing.T) {
 }
 
 func TestMessagesToolUseRoundTrip(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-a2", 201,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"toolu_01","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"SF\"}"}}]},"finish_reason":null}]`)) +
@@ -527,7 +527,7 @@ func TestMessagesToolUseRoundTrip(t *testing.T) {
 }
 
 func TestMessagesToolResultConversion(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -559,7 +559,7 @@ func TestMessagesToolResultConversion(t *testing.T) {
 }
 
 func TestMessagesStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = anthropicTextChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -599,7 +599,7 @@ func TestMessagesStream(t *testing.T) {
 }
 
 func TestMessagesStreamToolUse(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-a3", 202,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"toolu_07","type":"function","function":{"name":"run_shell","arguments":"{\"cmd\":\"ls\"}"}}]},"finish_reason":null}]`)) +
@@ -633,7 +633,7 @@ func TestMessagesStreamToolUse(t *testing.T) {
 // tool_use block (content_block_start + input_json_delta) with the raw XML
 // text absent from content.
 func TestMessagesStreamXMLToolCall(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// The codebuff_tool_call block is split across three content deltas so
 	// no single fragment contains the complete block.
@@ -680,7 +680,7 @@ type countTokensResult struct {
 // The estimate is computed by the golden-reference table in the
 // tokenestimate package; here we assert the handler contract end-to-end.
 func TestMessagesCountTokens(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -707,7 +707,7 @@ func TestMessagesCountTokens(t *testing.T) {
 // the chars/3 estimator goldens — proving the estimator's composition, not
 // just the trivial one-message case.
 func TestMessagesCountTokensComplexRequest(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -742,7 +742,7 @@ func TestMessagesCountTokensComplexRequest(t *testing.T) {
 // estimator must be byte-stable (no random hashing, no cache-dependent
 // drift), so repeated calls return identical counts.
 func TestMessagesCountTokensDeterministic(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -771,7 +771,7 @@ func TestMessagesCountTokensDeterministic(t *testing.T) {
 }
 
 func TestMessagesCountTokensMissingModel(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -798,7 +798,7 @@ func TestMessagesCountTokensMissingModel(t *testing.T) {
 }
 
 func TestMessagesCountTokensUnknownModel(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -825,7 +825,7 @@ func TestMessagesCountTokensUnknownModel(t *testing.T) {
 }
 
 func TestMessagesCountTokensInvalidJSON(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -855,7 +855,7 @@ func TestMessagesCountTokensInvalidJSON(t *testing.T) {
 // count_tokens: an oversized payload is rejected with 413 content_too_large
 // before any counting or upstream contact.
 func TestMessagesCountTokensOversizedBody(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -877,7 +877,7 @@ func TestMessagesCountTokensOversizedBody(t *testing.T) {
 // conversion does not consume documents, so the request is rejected with
 // 400 instead of faking accuracy with a base64 character count.
 func TestMessagesCountTokensDocumentRejected(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -908,7 +908,7 @@ func TestMessagesCountTokensDocumentRejected(t *testing.T) {
 // to JSON counting and tokenize the base64 as text, quadratically — a 256KiB
 // payload cost ~87s of CPU).
 func TestMessagesCountTokensSystemImageFlat(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -932,7 +932,7 @@ func TestMessagesCountTokensSystemImageFlat(t *testing.T) {
 // TestMessagesCountTokensAuth pins that count_tokens sits behind the same
 // requireAuth gate as the rest of the API surface (no key → 401, key → 200).
 func TestMessagesCountTokensAuth(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"sk-test"}, mock)
 	url := ts.URL + "/v1/messages/count_tokens"
@@ -964,7 +964,7 @@ func TestMessagesCountTokensAuth(t *testing.T) {
 // TestMessagesAuthEnvelope pins the ingress-appropriate 401: /v1/messages
 // answers the Anthropic error shape, /v1/chat/completions the OpenAI shape.
 func TestMessagesAuthEnvelope(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"sk-test"}, mock)
 	body := []byte(`{"model":"` + modelA + `","messages":[{"role":"user","content":"hi"}]}`)
@@ -992,7 +992,7 @@ func TestMessagesAuthEnvelope(t *testing.T) {
 // relayed in-band (type upstream_error + provider message) followed by
 // [DONE] — the reference late-failure contract.
 func TestRelayStreamInBandErrorFrame(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(`{"id":"chatcmpl-e1","object":"chat.completion.chunk","created":400,"model":"`+modelA+`","choices":[{"index":0,"delta":{},"finish_reason":null}]}`) +
 		testutil.SSEEvent(`{"error":{"message":"Upstream provider error (429): Model is at capacity.","type":"upstream_error"}}`)
@@ -1018,10 +1018,10 @@ func TestRelayStreamInBandErrorFrame(t *testing.T) {
 // --- #89 phase timing in traces ---
 
 // TestTracePhasesRecorded verifies the chat trace carries the per-request
-// latency phases (acquire_ms/upstream_ttfb_ms/total_ms; session/run phases
-// come from the pool when it opts into phasetiming).
+// latency phases (upstream_ttfb_ms/total_ms — the lane path's measurable
+// phases; the pooled acquire/session/run/queue phases died with the pool).
 func TestTracePhasesRecorded(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	var sink bytes.Buffer
@@ -1045,7 +1045,7 @@ func TestTracePhasesRecorded(t *testing.T) {
 		return
 	}
 	joined := strings.Join(trace.Fields, " ")
-	for _, phase := range []string{"acquire_ms", "upstream_ttfb_ms", "total_ms"} {
+	for _, phase := range []string{"upstream_ttfb_ms", "total_ms"} {
 		re := regexp.MustCompile(phase + `=\d+`)
 		if !re.MatchString(joined) {
 			t.Errorf("trace fields missing %s: %s", phase, joined)
@@ -1053,12 +1053,6 @@ func TestTracePhasesRecorded(t *testing.T) {
 	}
 	if !strings.Contains(joined, "status=ok") {
 		t.Errorf("trace missing status=ok: %s", joined)
-	}
-	// Queue-wait telemetry is recorded only when the request actually
-	// parked: a hermetic single-token pool grants immediately, so the trace
-	// must carry no queue_wait_ms at all (never a misleading 0).
-	if strings.Contains(joined, "queue_wait_ms") {
-		t.Errorf("never-parked trace carries queue_wait_ms: %s", joined)
 	}
 }
 
@@ -1097,7 +1091,7 @@ func debugRing(t *testing.T) (*bytes.Buffer, *logring.Handler, *slog.Logger) {
 // trace, and a header-less request carries no client_request_id and a
 // fresh req_id.
 func TestRequestCorrelationIDs(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	_, ring, logger := debugRing(t)
@@ -1113,11 +1107,11 @@ func TestRequestCorrelationIDs(t *testing.T) {
 	for i := range entries {
 		e := &entries[i]
 		switch e.Message {
-		case "access", "chat request", "chat routing", "chat done", "chat trace":
+		case "access", "chat request", "chat lane routing", "chat lane done", "chat trace":
 			byMsg[e.Message] = e
 		}
 	}
-	for _, want := range []string{"access", "chat request", "chat routing", "chat done", "chat trace"} {
+	for _, want := range []string{"access", "chat request", "chat lane routing", "chat lane done", "chat trace"} {
 		if byMsg[want] == nil {
 			t.Fatalf("missing %q entry in the log ring", want)
 			return
@@ -1131,7 +1125,7 @@ func TestRequestCorrelationIDs(t *testing.T) {
 	if !uuidRe.MatchString(reqID) {
 		t.Errorf("access req_id = %q, want UUIDv4 shape", reqID)
 	}
-	for _, m := range []string{"chat request", "chat routing", "chat done", "chat trace"} {
+	for _, m := range []string{"chat request", "chat lane routing", "chat lane done", "chat trace"} {
 		if got := entryField(*byMsg[m], "req_id"); got != reqID {
 			t.Errorf("%s req_id = %q, want the access req_id %q", m, got, reqID)
 		}
@@ -1182,12 +1176,13 @@ func TestRequestCorrelationIDs(t *testing.T) {
 	}
 }
 
-// TestTransientRetrySkippedOnCanceledContext verifies T8: a chat that fails
-// because the request context was canceled must NOT fire the retry-once
-// recovery (a retry cannot succeed on a canceled context) — no
-// "transient chat error, retrying once", no "chat retry succeeded".
+// TestTransientRetrySkippedOnCanceledContext verifies T8: a chat whose
+// request context was canceled must NOT fire any retry recovery (a retry
+// cannot succeed on a canceled context) — no "transient chat error,
+// retrying once", no "chat retry succeeded" — and the cancel must propagate
+// to the lane on the wire, with the access line still correlated.
 func TestTransientRetrySkippedOnCanceledContext(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	chatSeen := make(chan struct{})
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -1230,22 +1225,12 @@ func TestTransientRetrySkippedOnCanceledContext(t *testing.T) {
 	}
 	cancel()
 
-	// Wait for the handler to finish logging the canceled request.
-	eventually(t, "request canceled by client entry", func() bool {
-		for _, e := range ring.Recent(400) {
-			if e.Message == "request canceled by client" {
-				return true
-			}
-		}
-		return false
+	// The cancel must reach the lane on the wire (context propagation), and
+	// the request must unwind.
+	eventually(t, "upstream abort detection", func() bool {
+		return mock.AbortDetected.Load()
 	})
-	// The cancel drop carries req_id: without it a client-abandoned request
-	// is uncorrelated (the access line keeps its 200 default).
-	for _, e := range ring.Recent(400) {
-		if e.Message == "request canceled by client" && entryField(e, "req_id") == "" {
-			t.Error(`"request canceled by client" missing req_id`)
-		}
-	}
+	<-errCh
 	for _, e := range ring.Recent(400) {
 		if strings.Contains(e.Message, "transient chat error") {
 			t.Errorf("canceled request logged a retry announcement: %s", e.Message)
@@ -1254,42 +1239,20 @@ func TestTransientRetrySkippedOnCanceledContext(t *testing.T) {
 			t.Error("canceled request logged chat retry succeeded")
 		}
 	}
-	<-errCh
-}
-
-// TestTraceSessionIDThreaded verifies T3: the run's trace_session_id (the
-// value threaded into codebuff_metadata) appears on "runs: run started"
-// and on the chat trace of the request that acquired the run, with the
-// same value.
-func TestTraceSessionIDThreaded(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	mock.ChatBody = responsesChunks()
-	_, ring, logger := debugRing(t)
-	ts, _ := newTestServerWithLogger(t, nil, logger, ring, mock)
-
-	_, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
-	if !strings.Contains(string(data), "Hello") {
-		t.Fatalf("chat stream unexpected: %s", truncate(string(data), 200))
-	}
-	var startedTS, traceTS string
+	// The access line still carries the correlation id for a canceled turn.
 	recent := ring.Recent(400)
+	var access *logring.Entry
 	for i := range recent {
-		e := &recent[i]
-		switch e.Message {
-		case "runs: run started":
-			startedTS = entryField(*e, "trace_session_id")
-		case "chat trace":
-			traceTS = entryField(*e, "trace_session_id")
+		if recent[i].Message == "access" {
+			access = &recent[i]
+			break
 		}
 	}
-	if startedTS == "" {
-		t.Fatal("runs: run started entry missing trace_session_id")
-	}
-	if traceTS == "" {
-		t.Fatal("chat trace entry missing trace_session_id")
-	}
-	if traceTS != startedTS {
-		t.Errorf("chat trace trace_session_id = %q, want the run started value %q", traceTS, startedTS)
+	if access == nil || entryField(*access, "req_id") == "" {
+		t.Error("access entry for the canceled request missing req_id")
 	}
 }
+
+// TestTraceSessionIDThreaded is retired with the pooled run lifecycle: the
+// run's trace_session_id and the "runs: run started" log line died with the
+// pooled transport (docs/decisions/freebuff-removal.md).

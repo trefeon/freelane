@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"freelane/backend/internal/admin"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/store"
 	"net/http"
@@ -188,22 +187,7 @@ func TestOverlayWriteRequireLoginDivergenceRejects(t *testing.T) {
 	}
 }
 
-// TestTokenMarkerDelta pins the write-through mapping: pooled lists set the
-// presence flag AND converge the config:AUTH_TOKENS overlay row to the same
-// list; an emptied pool converges the row empty and drops the marker row.
-func TestTokenMarkerDelta(t *testing.T) {
-	set, del := admin.TokenMarkerDelta([]string{"a", "b"})
-	if set[admin.TokenMarkerKey] != "true" || len(del) != 0 {
-		t.Errorf("pooled delta = (%v, %v), want marker set", set, del)
-	}
-	if set[config.OverlayRowKey("AUTH_TOKENS")] != "a,b" {
-		t.Errorf("pooled delta AUTH_TOKENS row = %q, want converged %q", set[config.OverlayRowKey("AUTH_TOKENS")], "a,b")
-	}
-	set, del = admin.TokenMarkerDelta(nil)
-	if set[config.OverlayRowKey("AUTH_TOKENS")] != "" || len(set) != 1 {
-		t.Errorf("empty delta set = %v, want only the empty AUTH_TOKENS pin", set)
-	}
-	if len(del) != 1 || del[0] != admin.TokenMarkerKey {
-		t.Errorf("empty delta del = %v, want marker deleted", del)
-	}
-}
+// TestTokenMarkerDelta is retired with the pooled token overlay mapping: the
+// config:AUTH_TOKENS presence marker and its write-through delta died with
+// the pooled side (docs/decisions/freebuff-removal.md), and admin_dualwrite
+// no longer exports TokenMarkerDelta/TokenMarkerKey.

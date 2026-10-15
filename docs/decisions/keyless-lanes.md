@@ -57,9 +57,10 @@ forwards the short id verbatim and 404s every alias while the whole suite
 stays green — runbook anti-pattern #8.
 
 `Registry.validateModel` also refuses a model id the gateway's own resolver
-would rewrite before the lane lookup runs (`registry.ResolveModel` in
-`backend/internal/registry/registry_resolve.go` @0ffba19c strips a
-`:`/`()` effort tag and a `[1m]`/`[200k]` marker). A lane id carrying one is
+would rewrite before the lane lookup runs (`lanes.ResolveModel` in
+`backend/internal/lanes/resolve.go` strips a `:`/`()` effort tag and a
+`[1m]`/`[200k]` marker; validateModel reads the same two tables, so the
+refusal cannot drift from the resolver). A lane id carrying one is
 unreachable by construction, so it fails registration instead. `:free` is not
 in that set and is legal.
 
@@ -182,7 +183,7 @@ header, and the per-request header map drops one if a caller tries.
   field for a lane and the row shape is built from `modelcat`. A Codex client
   sees pool ids until the iteration that first registers a lane adds the
   mapping. Recorded here rather than left implicit.
-- A lane turn records usage and stamps `X-FreeBuff-Served-Model`, but touches
+- A lane turn records usage and stamps `X-Freelane-Served-Model`, but touches
   no pool state: no lease, no run, no spend. Inventing lane equivalents would
   make an operator's credit meter lie.
 - `GET /v1/models/{lane-id}` resolves, because a listed id that 404s on

@@ -5,7 +5,6 @@ package server
 // password mutations (overlay + sync mem swap + WAL spill).
 
 import (
-	"freelane/backend/internal/admin"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/store"
 	"net/http"
@@ -49,17 +48,17 @@ func unifiedPost(t *testing.T, h http.Handler, cookie *http.Cookie, path, payloa
 // the next read synchronously — mem swapped in the same handler, BEFORE any
 // spill drain (no flush anywhere in this test).
 func TestUnifiedI1_MutationVisibleSynchronously(t *testing.T) {
-	s, _, _ := unifiedServer(t, "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secretPass123\n")
+	s, _, _ := unifiedServer(t, "LOG_LEVEL=info\nADMIN_TOKEN=secretPass123\n")
 	h := s.Handler()
 	cookie := shadowLogin(t, h, "secretPass123")
 
-	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"QUEUE_WAIT","value":"45s"}`)
+	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"LOG_FORMAT","value":"json"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("settings POST status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	// Synchronous visibility, no flush: mem already swapped...
-	if got := s.admin.CurrentConfig().QueueWait.Seconds(); got != 45 {
-		t.Fatalf("mem QueueWait = %v, want 45s before any spill drain", s.admin.CurrentConfig().QueueWait)
+	if got := s.admin.CurrentConfig().LogFormat; got != "json" {
+		t.Fatalf("mem LogFormat = %q, want json before any spill drain", got)
 	}
 	// ...and the next read serves it.
 	req := httptest.NewRequest(http.MethodGet, "/admin/api/settings", nil)
@@ -71,8 +70,8 @@ func TestUnifiedI1_MutationVisibleSynchronously(t *testing.T) {
 	if get.Code != http.StatusOK {
 		t.Fatalf("settings GET status = %d, want 200", get.Code)
 	}
-	if !strings.Contains(get.Body.String(), "45s") {
-		t.Errorf("settings GET missing the just-mutated 45s value (pre-flush): %s", get.Body.String())
+	if !strings.Contains(get.Body.String(), "json") {
+		t.Errorf("settings GET missing the just-mutated json value (pre-flush): %s", get.Body.String())
 	}
 }
 
@@ -81,19 +80,19 @@ func TestUnifiedI1_MutationVisibleSynchronously(t *testing.T) {
 // stays untouched — the handler performed zero synchronous writes
 // (write-absence counting, not timing).
 func TestUnifiedI2_NoDiskOnRequestPath(t *testing.T) {
-	s, st, _ := unifiedServer(t, "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secretPass123\n")
+	s, st, _ := unifiedServer(t, "LOG_LEVEL=info\nADMIN_TOKEN=secretPass123\n")
 	h := s.Handler()
 	cookie := shadowLogin(t, h, "secretPass123")
 
 	resume := s.admin.PauseSpill()
-	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"QUEUE_WAIT","value":"50s"}`)
+	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"LOG_FORMAT","value":"json"}`)
 	if rec.Code != http.StatusOK {
 		resume()
 		t.Fatalf("settings POST status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	if got := s.admin.CurrentConfig().QueueWait.Seconds(); got != 50 {
+	if got := s.admin.CurrentConfig().LogFormat; got != "json" {
 		resume()
-		t.Fatalf("mem QueueWait = %v, want 50s while spill paused", s.admin.CurrentConfig().QueueWait)
+		t.Fatalf("mem LogFormat = %q, want json while spill paused", got)
 	}
 	// Drain paused: nothing may have reached the store.
 	if rows, err := st.ListSettings(); err != nil {
@@ -107,28 +106,28 @@ func TestUnifiedI2_NoDiskOnRequestPath(t *testing.T) {
 	// After resume + drain, the delta lands (durability without the
 	// request path ever blocking on it).
 	s.admin.FlushSettingsSpill()
-	if v, ok, err := st.GetSetting(config.OverlayRowKey("QUEUE_WAIT")); err != nil || !ok || v != "50s" {
-		t.Errorf("QUEUE_WAIT row = %q,%v,%v after drain, want 50s,true,nil", v, ok, err)
+	if v, ok, err := st.GetSetting(config.OverlayRowKey("LOG_FORMAT")); err != nil || !ok || v != "json" {
+		t.Errorf("LOG_FORMAT row = %q,%v,%v after drain, want json,true,nil", v, ok, err)
 	}
 }
 
 // TestUnifiedI3_RestartRecovers: after the drain, a simulated reboot
 // (ListSettings → OverlayFromRows → LoadOpts, the cli_serve boot path)
-// recovers both a knob row and the token pool row.
+// recovers the knob rows written through the overlay.
 func TestUnifiedI3_RestartRecovers(t *testing.T) {
-	s, st, _ := unifiedServer(t, "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secretPass123\n")
+	s, st, _ := unifiedServer(t, "LOG_LEVEL=info\nADMIN_TOKEN=secretPass123\n")
 	h := s.Handler()
 	cookie := shadowLogin(t, h, "secretPass123")
 
-	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"QUEUE_WAIT","value":"55s"}`)
+	rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"LOG_FORMAT","value":"json"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("settings POST status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	// Token-pool row without touching the pool (pool behavior is Lane B's;
-	// the persist shape is this lane's): overlay converging to a 2-list.
-	set, del := admin.TokenMarkerDelta([]string{"tok-0", "tok-1"})
-	if _, err := s.admin.OverlayWrite(set, del, nil); err != nil {
-		t.Fatalf("overlayWrite tokens: %v", err)
+	// A second writer through the overlay path (the persist shape is this
+	// lane's): MODELS_ALLOW converging to one id.
+	set := map[string]string{config.OverlayRowKey("MODELS_ALLOW"): "kilo/nvidia/nemotron-3-super-120b-a12b:free"}
+	if _, err := s.admin.OverlayWrite(set, nil, nil); err != nil {
+		t.Fatalf("overlayWrite models: %v", err)
 	}
 	s.admin.FlushSettingsSpill()
 
@@ -140,19 +139,19 @@ func TestUnifiedI3_RestartRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reboot LoadOpts: %v", err)
 	}
-	if rebooted.QueueWait.Seconds() != 55 {
-		t.Errorf("rebooted QueueWait = %v, want 55s", rebooted.QueueWait)
+	if rebooted.LogFormat != "json" {
+		t.Errorf("rebooted LogFormat = %q, want json", rebooted.LogFormat)
 	}
-	if len(rebooted.AuthTokens) != 2 || rebooted.AuthTokens[1] != "tok-1" {
-		t.Errorf("rebooted AuthTokens = %v, want [tok-0 tok-1]", rebooted.AuthTokens)
+	if len(rebooted.ModelsAllow) != 1 || rebooted.ModelsAllow[0] != "kilo/nvidia/nemotron-3-super-120b-a12b:free" {
+		t.Errorf("rebooted ModelsAllow = %v, want the single overlay id", rebooted.ModelsAllow)
 	}
 }
 
-// TestUnifiedI4_EnvNeverWrittenNeverReread: mutations across all three
-// owned writers (settings knob, token rows, password rows) leave the .env
-// bytes identical; reads keep working with the .env removed post-boot.
+// TestUnifiedI4_EnvNeverWrittenNeverReread: mutations across the owned
+// writers (settings knob, secret rows) leave the .env bytes identical;
+// reads keep working with the .env removed post-boot.
 func TestUnifiedI4_EnvNeverWrittenNeverReread(t *testing.T) {
-	s, st, before := unifiedServer(t, "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secretPass123\n")
+	s, st, before := unifiedServer(t, "LOG_LEVEL=info\nADMIN_TOKEN=secretPass123\n")
 	h := s.Handler()
 	cookie := shadowLogin(t, h, "secretPass123")
 
@@ -168,22 +167,16 @@ func TestUnifiedI4_EnvNeverWrittenNeverReread(t *testing.T) {
 	}
 
 	// 1. Settings knob.
-	if rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"QUEUE_WAIT","value":"45s"}`); rec.Code != http.StatusOK {
+	if rec := unifiedPost(t, h, cookie, "/admin/api/settings", `{"key":"LOG_FORMAT","value":"json"}`); rec.Code != http.StatusOK {
 		t.Fatalf("settings POST status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	// 2. Token rows (persist shape; the pool itself is Lane B's).
-	set, del := admin.TokenMarkerDelta([]string{"tok-0", "tok-1"})
-	newCfg, err := s.admin.OverlayWrite(set, del, nil)
-	if err != nil {
-		t.Fatalf("overlayWrite tokens: %v", err)
-	}
-	s.admin.ApplyReloadedConfig(&newCfg)
-	// 3. Password rows (persist shape; the cookie refresh is the handler's).
+	// 2. Password/overlay rows (persist shape; the cookie refresh is the
+	// handler's).
 	pwSet := map[string]string{
 		config.OverlayRowKey("ADMIN_TOKEN"):             "rotatedPass789",
 		config.OverlayRowKey("DASHBOARD_REQUIRE_LOGIN"): "true",
 	}
-	newCfg, err = s.admin.OverlayWrite(pwSet, nil, nil)
+	newCfg, err := s.admin.OverlayWrite(pwSet, nil, nil)
 	if err != nil {
 		t.Fatalf("overlayWrite password: %v", err)
 	}
@@ -191,8 +184,8 @@ func TestUnifiedI4_EnvNeverWrittenNeverReread(t *testing.T) {
 	s.admin.FlushSettingsSpill()
 
 	envIdentical("mutations")
-	if got := s.admin.CurrentConfig().QueueWait.Seconds(); got != 45 {
-		t.Errorf("mem QueueWait = %v, want 45s", s.admin.CurrentConfig().QueueWait)
+	if got := s.admin.CurrentConfig().LogFormat; got != "json" {
+		t.Errorf("mem LogFormat = %q, want json", got)
 	}
 
 	// The file is gone post-boot: reads still serve from mem + overlay.
@@ -208,7 +201,7 @@ func TestUnifiedI4_EnvNeverWrittenNeverReread(t *testing.T) {
 	if get.Code != http.StatusOK {
 		t.Fatalf("settings GET without .env status = %d, want 200", get.Code)
 	}
-	if !strings.Contains(get.Body.String(), "45s") {
+	if !strings.Contains(get.Body.String(), "json") {
 		t.Errorf("settings GET without .env lost the overlay value: %s", get.Body.String())
 	}
 	if got := s.admin.CurrentConfig().AdminToken; got != "rotatedPass789" {

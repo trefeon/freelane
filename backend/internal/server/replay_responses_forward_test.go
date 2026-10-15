@@ -24,7 +24,7 @@ import (
 // message item's output_text carries ONLY the answer. response.completed
 // stays last and its output includes the reasoning item with the full text.
 func TestReplayResponsesForwardReasoning(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -207,7 +207,7 @@ func TestReplayResponsesForwardReasoning(t *testing.T) {
 // (function_call_arguments.done + custom_tool_call_input.done) must carry
 // the complete arguments before output_item.done.
 func TestReplayResponsesForwardCustomToolCall(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

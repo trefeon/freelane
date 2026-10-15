@@ -1,63 +1,57 @@
 // Package server exposes the OpenAI-compatible HTTP surface of the
-// freelane: POST /v1/chat/completions (stream + non-stream),
-// GET /v1/models, and GET /healthz. Stdlib only.
+// gateway: POST /v1/chat/completions (stream + non-stream),
+// POST /v1/responses, POST /v1/messages, GET /v1/models, GET /healthz and
+// GET /metrics. Stdlib only.
 //
-// Responsibilities (PRD §6 error matrix):
+// Responsibilities:
 //   - optional client auth (Bearer / x-api-key exact match, constant-time)
-//   - request sanitization via backend/internal/convert before the upstream call
-//   - single-attempt fail-fast chat: gate refusals invalidate and surface
-//     immediately, never a re-acquire/rejoin/second attempt in-request
-//   - 30-min token cooldown on upstream auth rejection
-//   - error mapping to the OpenAI error shape: honest downstream gate
-//     statuses (409 terminal superseded, 503 + Retry-After waiting room),
-//     502 when every token is exhausted
+//   - request sanitization via backend/internal/convert before the lane call
+//   - keyless lane dispatch (ADR docs/decisions/keyless-lanes.md): a request
+//     is served by the lane its model id names, or it is refused — the
+//     pooled Freebuff side was excised with the Freebuff-removal workstream
+//     (docs/decisions/freebuff-removal.md)
+//   - error mapping to the OpenAI error shape, including the lane refusal
+//     vocabulary (throttled / region-blocked / credential-demanding lanes)
 //   - SSE relay (sanitized chunks + [DONE]) and non-streaming accumulation
-//   - client-disconnect propagation to the upstream (request context)
+//   - client-disconnect propagation to the lane (request context)
 package server
 
 import (
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	"freelane/backend/internal/admin"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/convert"
 	"freelane/backend/internal/dashboard"
-	"freelane/backend/internal/egress"
 	"freelane/backend/internal/lanes"
 	"freelane/backend/internal/lanewire"
 	"freelane/backend/internal/logring"
-	"freelane/backend/internal/pool"
 	"freelane/backend/internal/ratelimit"
 	"freelane/backend/internal/reasoningcache"
-	"freelane/backend/internal/registry"
 	"freelane/backend/internal/store"
 	"freelane/backend/internal/tokenestimate"
 	"freelane/backend/internal/updatecheck"
-	"freelane/backend/internal/upstream"
-	"log/slog"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 )
 
-const (
-	// maxRequestBody caps the inbound chat-completions body (32MB).
-	maxRequestBody = 32 << 20
-	// maxStreamLine caps one upstream SSE line the scanner will buffer.
-	maxStreamLine = 16 << 20
-)
+// maxRequestBody caps the inbound chat-completions body (32MB).
+const maxRequestBody = 32 << 20
+
+// maxStreamLine caps one upstream SSE line the scanner will buffer.
+const maxStreamLine = 16 << 20
 
 // Server is the HTTP handler holder: routes are built by Handler(). cfg is an
 // atomic pointer because /admin/reload swaps it while requests are in flight;
 // every read site must Load() it once per request and use the local.
 type Server struct {
 	cfg     atomic.Pointer[config.Config]
-	pool    *pool.Pool
-	reg     *registry.Registry
 	logger  *slog.Logger
 	started time.Time
 
 	// logs is the optional dashboard log viewer ring (nil = disabled); its
-	// Counts feed freebuff_proxy_log_events_total on /metrics.
+	// Counts feed freelane_proxy_log_events_total on /metrics.
 	logs *logring.Handler
 
 	// dash is the embedded admin UI (Svelte SPA + vendored assets).
@@ -80,36 +74,16 @@ type Server struct {
 	version string
 	updates *updatecheck.Checker
 
-	// authClient drives the headless OAuth login wizard (issue #62): a
-	// token-less upstream client whose transport/stealth wiring matches the
-	// pooled clients. nil disables the wizard endpoints with 503.
-	authClient *upstream.Client
 	// tokenEstimator counts tokens locally for /v1/messages/count_tokens
 	// (nil only if the embedded codec failed to initialize at startup).
 	tokenEstimator *tokenestimate.Estimator
-	// loginFlows now lives in package admin (built by NewHandlers): start
-	// POSTs /api/auth/cli/code, status polls it until the authToken lands
-	// (then AddToken + persist).
 	// reasoningCache caches reasoning content and signatures for tool calls across turns.
 	reasoningCache *reasoningcache.Cache
-	// rateLimiter caps client request rates per source IP (issue #137).
+	// rateLimiter caps client request rates per source IP.
 	rateLimiter *ratelimit.Limiter
 	// rateLimitRejections tracks total client requests rejected by the
 	// local rate limiter.
 	rateLimitRejections atomic.Int64
-
-	// egressTracker, when set, supplies the detected egress country for the
-	// session-locality resolver and the /healthz region field. nil means no
-	// region detection: the resolver falls back to the host zone. Set via
-	// SetEgressTracker; the tracker itself is started by the CLI serve path,
-	// never by a constructor.
-	egressTracker atomic.Pointer[egress.Tracker]
-	// hostZoneSource, when set, replaces upstream.HostZone in the
-	// session-locality rule (a test seam, see SetHostZoneSource).
-	hostZoneSource atomic.Pointer[func() string]
-	// warnedTimezone is the last invalid SESSION_TIMEZONE value warned about,
-	// so a dashboard save (or a reload with the same bad value) warns once.
-	warnedTimezone atomic.Pointer[string]
 
 	// gates are the per-Server access-log quiescence gates (issue #252):
 	// previously process-global, now owned per instance so two Servers do
@@ -117,10 +91,8 @@ type Server struct {
 	gates *accessGates
 
 	// lanes is the keyless lane table (ADR docs/decisions/keyless-lanes.md).
-	// It defaults to the EMPTY registry: no lane is reachable, the dispatcher
-	// falls through to the pool path unchanged, and /v1/models is
-	// byte-identical to its pre-lane response. WithLanes installs a populated
-	// one; never nil after New.
+	// The shipped default is the EMPTY registry; the boot path installs the
+	// built-in table through WithLanes. Never nil after New.
 	lanes *lanes.Registry
 	// laneClients caches one lanewire.Client per lane id: a lane's endpoint is
 	// fixed for the process lifetime, so its transport is built once rather
@@ -170,15 +142,6 @@ func WithVersion(version string, updates *updatecheck.Checker) Option {
 	}
 }
 
-// WithLoginClient wires the token-less upstream client that drives the
-// headless OAuth login wizard (issue #62). A nil client disables the
-// wizard endpoints with 503.
-func WithLoginClient(c *upstream.Client) Option {
-	return func(s *Server) {
-		s.authClient = c
-	}
-}
-
 // WithHistory threads the dashboard history store into the embedded admin
 // UI (ADR-0016). A nil store keeps every history view on live data.
 func WithHistory(st *store.Store) Option {
@@ -189,8 +152,8 @@ func WithHistory(st *store.Store) Option {
 
 // WithLanes installs the keyless lane table (ADR
 // docs/decisions/keyless-lanes.md). A nil registry keeps the shipped empty
-// table, which is the default and a complete state: no lane is reachable and
-// every request falls through to the pool path unchanged.
+// table: no model is reachable and every /v1 request is refused with the
+// model refusal copy.
 func WithLanes(reg *lanes.Registry) Option {
 	return func(s *Server) {
 		if reg == nil {
@@ -201,129 +164,31 @@ func WithLanes(reg *lanes.Registry) Option {
 	}
 }
 
-// SetEgressTracker wires the background egress tracker that feeds the
-// session-locality resolver and /healthz's region field. Callers start the
-// tracker themselves (Tracker.Start) from the process boot path — never from
-// here — so tests that build a Server stay hermetic (no probe traffic). A nil
-// tracker clears region detection; the resolver then declares the host zone.
-func (s *Server) SetEgressTracker(t *egress.Tracker) {
-	if t == nil {
-		s.egressTracker.Store(nil)
-		return
-	}
-	s.egressTracker.Store(t)
-	if s.pool != nil {
-		s.pool.SetLocalityResolver(s.sessionTimezone)
-	}
-}
-
-// applyConfig swaps in a reloaded configuration and reports a bad
-// SESSION_TIMEZONE once: the loader accepts any text and the resolver silently
-// falls back to auto, so the warn log is the only operator-visible signal.
+// applyConfig swaps in a reloaded configuration.
 func (s *Server) applyConfig(cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
 	s.cfg.Store(cfg)
-	s.warnInvalidSessionTimezone(cfg.SessionTimezone)
-	s.applyConsistencyAds()
 }
 
-// warnInvalidSessionTimezone logs once per distinct invalid zone value. An
-// unset or resolvable value is silent.
-func (s *Server) warnInvalidSessionTimezone(zone string) {
-	zone = strings.TrimSpace(zone)
-	if zone == "" || egress.ValidZone(zone) {
-		return
-	}
-	if prev := s.warnedTimezone.Load(); prev != nil && *prev == zone {
-		return
-	}
-	s.warnedTimezone.Store(&zone)
-	s.logger.Warn("SESSION_TIMEZONE is not a valid IANA zone; falling back to auto", "value", zone)
-}
-
-// sessionLocality resolves the zone the gateway declares on session reads,
-// the rule that picked it (override|host|region|utc|us-consistency), and the
-// detected egress region ("" when unknown), all from the LIVE config plus the
-// tracker's cached country. It never probes: the tracker serves its last
-// known region. Under the US-consistency preset (US_CONSISTENCY with no
-// explicit SESSION_TIMEZONE) the preset US zone wins over host and region
-// alike, reported as source "us-consistency".
-func (s *Server) sessionLocality() (zone, source, region string) {
-	cfg := s.cfg.Load()
-	override := cfg.EffectiveSessionTimezone()
-	if t := s.egressTracker.Load(); t != nil {
-		region = t.Country()
-	}
-	// upstream.HostZone, not time.Local.String(): the Go "Local" placeholder
-	// must reach the rule as unset, never as the literal zone "Local".
-	host := upstream.HostZone()
-	if fn := s.hostZoneSource.Load(); fn != nil {
-		host = (*fn)()
-	}
-	zone, source = egress.SessionTimezone(override, host, region)
-	if cfg.USPresetActive() && source == "override" {
-		source = "us-consistency"
-	}
-	return zone, source, region
-}
-
-// applyConsistencyAds installs or clears the ads device-block pin from the
-// LIVE config (US_CONSISTENCY): under the preset the device block follows the
-// declared session zone with an en-US locale; otherwise the host-derived
-// values apply. Runs on boot (New -> applyConfig) and on every config
-// reload, so the pin tracks dashboard saves without a restart. Clearing on
-// preset-off matters: a stale pin would otherwise outlive the knob.
-func (s *Server) applyConsistencyAds() (zone, locale string, active bool) {
-	cfg := s.cfg.Load()
-	if cfg == nil || !cfg.USConsistency {
-		upstream.SetConsistencyAdsOverride("", "")
-		return "", "", false
-	}
-	zone, _, _ = s.sessionLocality()
-	locale = config.USConsistencyLocale
-	upstream.SetConsistencyAdsOverride(zone, locale)
-	return zone, locale, true
-}
-
-// SetHostZoneSource installs the source of the host's configured IANA zone for
-// the session-locality rule ("" when the host carries none, as on a container
-// whose clock reports the bare "Local" placeholder). nil restores
-// upstream.HostZone, which reads time.Local. This is a test seam of the same
-// kind as SetTransport: a test needs a deterministically boring or real host
-// zone, and mutating the process-global time.Local races with the httptest
-// server's own timestamp formatting under -race.
-func (s *Server) SetHostZoneSource(fn func() string) {
-	if fn == nil {
-		s.hostZoneSource.Store(nil)
-		return
-	}
-	s.hostZoneSource.Store(&fn)
-}
-
-// sessionTimezone is the resolver installed on every upstream client: the
-// zone to declare as x-fb-timezone. Never blocks (see sessionLocality).
-func (s *Server) sessionTimezone() string {
-	zone, _, _ := s.sessionLocality()
-	return zone
-}
-
-// Option configures optional server features (release-version badge).
+// Option configures optional server features (release-version badge,
+// history store, lane table).
 type Option func(*Server)
 
-// New builds the server over the configured pool and registry. A nil logger
+// New builds the server over the configured keyless lane table. A nil logger
 // falls back to slog.Default(). The started timestamp pins /v1/models
 // "created" and /healthz uptime. logs is the optional dashboard log viewer
 // ring (nil disables the /admin/logs page data). configPath is the -config
 // JSON path the process was started with ("" = none), used by reloads so a
 // dashboard save or /admin/reload re-applies the JSON overrides. opts
-// configure optional features (release-version badge, login wizard client).
-func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.Logger, logs *logring.Handler, configPath string, opts ...Option) *Server {
+// configure optional features (release-version badge, history store, lane
+// table).
+func New(cfg *config.Config, logger *slog.Logger, logs *logring.Handler, configPath string, opts ...Option) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	s := &Server{pool: p, reg: reg, logger: logger, started: time.Now(), configPath: configPath, logs: logs, gates: newAccessGates(), lanes: lanes.Default()}
+	s := &Server{logger: logger, started: time.Now(), configPath: configPath, logs: logs, gates: newAccessGates(), lanes: lanes.Default()}
 	s.applyConfig(cfg)
 	s.rateLimiter = ratelimit.New(cfg.RateLimitPerIP, cfg.RateLimitBurst, 10000)
 	// The token estimator shares one o200k_base codec process-wide, so
@@ -344,35 +209,16 @@ func New(cfg *config.Config, p *pool.Pool, reg *registry.Registry, logger *slog.
 		if s.hist != nil {
 			dashOpts = append(dashOpts, dashboard.WithHistory(s.hist))
 		}
-		s.dash = dashboard.New(func() *config.Config { return s.cfg.Load() }, p, reg, logger, logs, dashOpts...)
-		// Unified store: pool maturity events ride the dashboard spill (no
-		// disk on pool goroutines or admin handlers). Without a history
-		// store the dashboard runs live-only and the CLI-installed sink
-		// stays in place.
-		if s.hist != nil && p != nil {
-			p.SetHistorySink(s.dash)
-		}
+		s.dash = dashboard.New(func() *config.Config { return s.cfg.Load() }, logger, logs, dashOpts...)
 	}
 	s.admin = admin.NewHandlers(admin.Deps{
-		Logfunc:    func() *slog.Logger { return s.logger },
-		Pool:       p,
-		Reg:        reg,
-		CfgLoad:    s.cfg.Load,
-		CfgStore:   s.applyConfig,
-		ConfigPath: configPath,
-		Settings:   s.hist,
-		AuthClientFunc: func() *upstream.Client {
-			return s.authClient
-		},
+		Logfunc:     func() *slog.Logger { return s.logger },
+		CfgLoad:     s.cfg.Load,
+		CfgStore:    s.applyConfig,
+		ConfigPath:  configPath,
+		Settings:    s.hist,
 		RateLimiter: s.rateLimiter,
 		HandleChat:  s.handleChat,
-		EgressResult: func() (egress.Result, bool) {
-			t := s.egressTracker.Load()
-			if t == nil {
-				return egress.Result{}, false
-			}
-			return t.Result()
-		},
 	})
 	s.reasoningCache = reasoningcache.New(10000, 2*time.Hour)
 	return s

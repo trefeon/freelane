@@ -33,14 +33,14 @@ tasks:
       - go build -o bin/freelane{{exeExt}} ./backend/cmd/freelane
 
   test:fast:
-    desc: Fast tier — all backend pkgs except pool+server+cmd entrypoints (seconds-scale lane default)
+    desc: Fast tier — all backend pkgs except server+cmd entrypoints (seconds-scale lane default)
     cmds:
-      - env -u AUTH_TOKENS -u ADMIN_TOKEN go test $(go list ./backend/... | grep -v 'backend/internal/pool' | grep -v 'backend/internal/server' | grep -v 'backend/cmd/')
+      - env -u AUTH_TOKENS -u ADMIN_TOKEN go test $(go list ./backend/... | grep -v 'backend/internal/server' | grep -v 'backend/cmd/')
 
-  test:pool:
-    desc: Pool tier — backend/internal/pool only (slot/spill/pin ordering)
+  test:lanes:
+    desc: Lane tier — the keyless lane path (lanes + lanewire + their tests)
     cmds:
-      - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/pool/...
+      - env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/lanes/... ./backend/internal/lanewire/...
 
   test:server:
     desc: Server tier — backend/internal/server only (known Windows-host flake zone; Linux CI is authority)

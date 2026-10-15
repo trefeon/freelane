@@ -4,8 +4,6 @@ import (
 	"flag"
 	"io/fs"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +13,6 @@ import (
 	"testing"
 
 	"freelane/backend/internal/cli/setup"
-	"freelane/backend/internal/egress"
 	"freelane/backend/internal/testutil"
 )
 
@@ -24,11 +21,10 @@ import (
 var lifecycleSemver = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`)
 
 // TestLifecycleSetupDoctorVersion walks the operator-facing CLI lifecycle
-// entry points hermetically: -version, -setup, -doctor. Each path
-// os.Exit()s (or is reached via main()), so the test re-executes the test
-// binary in a helper subprocess with a controlled environment (config env
-// vars unset, HOME/USERPROFILE pointed at a temp dir, no external network
-// needed).
+// entry points hermetically: -version, -setup, -doctor. Each path os.Exit()s
+// (or is reached via main()), so the test re-executes the test binary in a
+// helper subprocess with a controlled environment (config env vars unset,
+// HOME/USERPROFILE pointed at a temp dir, no external network needed).
 //
 // The assertions document the actual, observable CLI behavior:
 //
@@ -37,11 +33,11 @@ var lifecycleSemver = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)
 //	"dev").
 //	-setup configures detected client tools (Continue / opencode / aider);
 //	it does NOT write the proxy .env (env creation is the installer /
-//	gen-token / dashboard's job, documented in docs/user-lifecycle.md).
-//	-doctor loads the config, reports mode + local availability, and
-//	fails only on the offline upstream reachability check — a fully green
-//	doctor needs a reachable upstream, which a hermetic test cannot fake on
-//	Windows (Go ignores SSL_CERT_FILE for the system pool).
+//	dashboard's job, documented in docs/user-lifecycle.md).
+//	-doctor loads the config and reports the local environment — the .env it
+//	read, the settings-DB path, and the listen address — exiting 0 when no
+//	check failed. It touches no upstream: every reachability probe died with
+//	the pooled Freebuff vendor.
 func TestLifecycleSetupDoctorVersion(t *testing.T) {
 	switch os.Getenv("GO_WANT_LIFECYCLE_HELPER") {
 	case "version":
@@ -67,16 +63,15 @@ func TestLifecycleSetupDoctorVersion(t *testing.T) {
 		return
 
 	case "doctor":
+		home := os.Getenv("GO_WANT_LIFECYCLE_HOME")
 		testutil.UnsetConfigEnv(t)
-		// Point the egress probe at a local trace server so the region line
-		// is a deterministic success (no external network).
-		probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("ip=203.0.113.7\nloc=US\n"))
-		}))
-		egress.ProbeURL = probe.URL
-		_ = os.Setenv("AUTO_DISCOVER_TOKEN", "false")
-		// LISTEN_ADDR needs a real (1-65535) port: grab a free one so the
-		// doctor's port-availability check passes, then release it.
+		// Both doctor rows are made deterministic without touching the
+		// developer's real profile: the settings DB lives in the temp home
+		// (whose directory exists), and LISTEN_ADDR names a real free port so
+		// the availability check can bind and release it.
+		_ = os.Setenv("HOME", home)
+		_ = os.Setenv("USERPROFILE", home)
+		_ = os.Setenv("DB_PATH", filepath.Join(home, "freelane.db"))
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -84,9 +79,6 @@ func TestLifecycleSetupDoctorVersion(t *testing.T) {
 		freePort := ln.Addr().(*net.TCPAddr).Port
 		_ = ln.Close()
 		_ = os.Setenv("LISTEN_ADDR", net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort)))
-		// UPSTREAM_BASE_URL on a closed loopback port: DNS resolves, TLS
-		// refused → deterministic offline reachability failure.
-		_ = os.Setenv("UPSTREAM_BASE_URL", "https://127.0.0.1:1/v1")
 		flag.CommandLine = flag.NewFlagSet("freelane", flag.ExitOnError)
 		os.Args = []string{"freelane", "-doctor"}
 		main()
@@ -146,33 +138,35 @@ func TestLifecycleSetupDoctorVersion(t *testing.T) {
 			return nil
 		})
 		if envFound {
-			t.Error("-setup unexpectedly wrote a .env; .env creation is the installer / gen-token / dashboard's job")
+			t.Error("-setup unexpectedly wrote a .env; .env creation is the installer / dashboard's job")
 		}
 	})
 
 	t.Run("doctor", func(t *testing.T) {
+		home := t.TempDir()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestLifecycleSetupDoctorVersion$")
-		cmd.Env = append(os.Environ(), "GO_WANT_LIFECYCLE_HELPER=doctor")
+		cmd.Env = append(os.Environ(),
+			"GO_WANT_LIFECYCLE_HELPER=doctor",
+			"GO_WANT_LIFECYCLE_HOME="+home,
+		)
 		out, err := cmd.CombinedOutput()
-		if err == nil {
-			t.Fatalf("-doctor exited 0, want non-zero (offline upstream reachability fails)\n%s", out)
-			return
+		if err != nil {
+			t.Fatalf("-doctor exited with error, want 0 (no upstream probes left to fail): %v\n%s", err, out)
 		}
 		s := string(out)
 		for _, want := range []string{
 			"freelane doctor diagnostic tool",
 			"[ok] Configuration loaded & validated successfully",
-			"AUTH_TOKENS is empty",
+			"[ok] Settings DB path: " + filepath.Join(home, "freelane.db"),
 			"[ok] Listen address 127.0.0.1:", // port is a dynamically-freed ephemeral
-			"[ok] DNS lookup for 127.0.0.1 resolved",
-			"[FAIL] TLS connection to 127.0.0.1:1 failed",
-			"[ok] Model registry offline fallback loaded",
-			"[ok] Egress region: US (203.0.113.7)",
 			"Summary:",
 		} {
 			if !strings.Contains(s, want) {
 				t.Errorf("-doctor output missing %q:\n%s", want, s)
 			}
+		}
+		if strings.Contains(s, "[FAIL]") {
+			t.Errorf("-doctor reported a failed check in a healthy hermetic environment:\n%s", s)
 		}
 	})
 }

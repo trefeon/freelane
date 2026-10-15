@@ -306,32 +306,30 @@ func TestPrintPortInUseHintText(t *testing.T) {
 	}
 }
 
-// TestOpenAPIWarning pins the startup warning for a pooled deployment with
-// an open /v1 surface (AUTH_TOKENS set, no API_KEYS, non-loopback listen).
-// Bridge mode (no AUTH_TOKENS), configured API_KEYS, and loopback listens
-// must stay quiet.
+// TestOpenAPIWarning pins the startup warning for a deployment whose /v1
+// surface is reachable without client credentials: no API_KEYS and a
+// non-loopback LISTEN_ADDR. Configured API_KEYS and loopback listens must
+// stay quiet.
 func TestOpenAPIWarning(t *testing.T) {
 	cases := []struct {
 		name     string
-		tokens   []string
 		keys     []string
 		listen   string
 		wantWarn bool
 	}{
-		{"pooled open remote warns", []string{"cb_x"}, nil, "0.0.0.0:3457", true},
-		{"pooled open bare-port warns", []string{"cb_x"}, nil, ":3457", true},
-		{"api keys set quiet", []string{"cb_x"}, []string{"k"}, "0.0.0.0:3457", false},
-		{"bridge mode quiet", nil, nil, "0.0.0.0:3457", false},
-		{"loopback quiet", []string{"cb_x"}, nil, "127.0.0.1:3457", false},
+		{"open remote warns", nil, "0.0.0.0:3457", true},
+		{"open bare-port warns", nil, ":3457", true},
+		{"api keys set quiet", []string{"k"}, "0.0.0.0:3457", false},
+		{"loopback quiet", nil, "127.0.0.1:3457", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := openAPIWarning(tc.tokens, tc.keys, tc.listen)
+			got := openAPIWarning(tc.keys, tc.listen)
 			if tc.wantWarn && got == "" {
-				t.Errorf("openAPIWarning(%v, %v, %q) = \"\", want a warning", tc.tokens, tc.keys, tc.listen)
+				t.Errorf("openAPIWarning(%v, %q) = \"\", want a warning", tc.keys, tc.listen)
 			}
 			if !tc.wantWarn && got != "" {
-				t.Errorf("openAPIWarning(%v, %v, %q) = %q, want empty", tc.tokens, tc.keys, tc.listen, got)
+				t.Errorf("openAPIWarning(%v, %q) = %q, want empty", tc.keys, tc.listen, got)
 			}
 			if tc.wantWarn && !strings.Contains(got, "API_KEYS") {
 				t.Errorf("warning %q does not name the missing API_KEYS", got)

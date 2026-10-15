@@ -133,7 +133,7 @@ func TestConformanceCodexResponsesTurn(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// The proxy renames client tool "bash" to the official upstream
 	// signature "run_terminal_command" (internal/convert/toolmap.go
@@ -325,7 +325,7 @@ func TestConformanceCodexFunctionCallRoundTrip(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

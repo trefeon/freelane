@@ -204,14 +204,14 @@ func TestTraceChatLogsUsageSplit(t *testing.T) {
 	var buf strings.Builder
 	s := &Server{logger: slog.New(slog.NewTextHandler(&buf, nil))}
 	st := &chatTraceState{reqID: "r-u1", usageInput: 321, usageOutput: 45, usageCached: 12, usageReasoning: 18, usageTotal: 366}
-	s.traceChat(nil, "m", 7, "ok", "", map[string]int64{}, st)
+	s.traceChat("m", 7, "ok", "", map[string]int64{}, st)
 	for _, want := range []string{"input=321", "output=45", "cached=12", "reasoning=18", "total=366"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("chat trace line missing %q: %s", want, buf.String())
 		}
 	}
 	buf.Reset()
-	s.traceChat(nil, "m", 7, "ok", "", nil, &chatTraceState{reqID: "r-u2"})
+	s.traceChat("m", 7, "ok", "", nil, &chatTraceState{reqID: "r-u2"})
 	for _, key := range []string{"input=", "output=", "cached=", "reasoning=", "total="} {
 		if strings.Contains(buf.String(), key) {
 			t.Errorf("chat trace line without usage must omit %q: %s", key, buf.String())

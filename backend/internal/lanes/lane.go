@@ -3,21 +3,20 @@
 // paths it answers, its auth mode, its probe cadence, the measured per-model
 // spec lock and the alias map.
 //
-// A lane is NOT a mode. Config.EffectiveMode() stays "pooled" (see
-// docs/decisions/pool-only-removal.md): the pool and a lane are two
-// independent ways to REACH a model, selected by the model id the client
-// sent. A lane never acquires a pool token, never admits a session and never
-// mutates pool state.
+// A lane is the gateway's only transport since the pooled Freebuff side was
+// excised (docs/decisions/freebuff-removal.md): a model id resolves to the
+// lane that owns it, or the request is refused. A lane never carries a pool
+// token, never admits a session and never mutates pool state — there is no
+// pool left to mutate.
 //
 // It is a leaf package — stdlib only, archtest row "internal/lanes": {} —
-// mirroring modelcat: it owns facts and knows nothing about the wire, the
-// pool, or the server. The transport lives in backend/internal/lanewire.
+// it owns facts and knows nothing about the wire or the server. The
+// transport lives in backend/internal/lanewire.
 //
-// The shipped table is EMPTY and that is a valid, shippable state: every
-// lookup misses, the dispatcher falls through to the pool path unchanged and
-// /v1/models is byte-identical to its pre-lane response. Iteration 0 of the
-// keyless loop (docs/decisions/keyless-lanes.md) lands this skeleton so the
-// first lane has somewhere to live.
+// The registry itself ships empty (lanes.Default()); the built-in table is
+// installed by lanes.Builtins() on the boot path, so every lookup misses
+// when no lane was ever registered and the gateway refuses every model with
+// the same copy it uses for an unknown id.
 package lanes
 
 import (

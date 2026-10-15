@@ -1,103 +1,57 @@
-// Package doctor implements the -doctor, -test-token, and -validate-tokens
-// modes: environment and configuration diagnostics plus zero-cost and
-// non-mutating token probes.
+// Package doctor implements the -doctor mode: environment and configuration
+// diagnostics for the keyless gateway. It checks what the surviving runtime
+// actually consumes — that the config/env load validates, which .env file was
+// read (or which candidates were searched), the resolved settings-DB path,
+// and whether the listen address can be bound. Upstream reachability, egress
+// region and pooled-token probes died with the Freebuff vendor
+// (docs/decisions/freebuff-removal.md).
 package doctor
 
 import (
-	"context"
-	"crypto/tls"
-	"errors"
 	"fmt"
-	"freelane/backend/internal/config"
-	"freelane/backend/internal/egress"
-	"freelane/backend/internal/registry"
-	"freelane/backend/internal/upstream"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
-	"time"
+
+	"freelane/backend/internal/config"
+
+	history "freelane/backend/internal/store"
 )
 
-// egressRegionRow renders the doctor's egress region line from the direct
-// probe cache entry: "Egress region: <country> (<ip>)" on success, an
-// "(unavailable)" warning when the probe failed or no result is cached.
-func egressRegionRow(cache *egress.Cache) (line string, warn bool) {
-	r, ok := cache.Get("direct")
-	if !ok || r.Err != nil || r.Country == "" || r.IP == "" {
-		reason := "no direct probe result"
-		if ok && r.Err != nil {
-			reason = fmt.Sprintf("direct probe failed: %v", r.Err)
-		}
-		return fmt.Sprintf("Egress region: unavailable (%s)", reason), true
+// envFileRow renders the .env line: the file the config load actually read,
+// or the ordered candidates that were searched when none existed. A missing
+// .env is a warning — an env-only deployment is legitimate, but "my settings
+// are ignored" almost always means the operator expected a .env the process
+// never read.
+func envFileRow(envFile string) (line string, warn bool) {
+	if envFile != "" {
+		return fmt.Sprintf(".env file: %s", envFile), false
 	}
-	return fmt.Sprintf("Egress region: %s (%s)", r.Country, r.IP), false
+	return fmt.Sprintf(".env file: none found (searched %s)", strings.Join(config.EnvFileCandidates(), ", ")), true
 }
 
-// sessionTimezoneRow renders the doctor's session-locality line: the IANA zone
-// the gateway declares on every session call (x-fb-timezone, the zone the
-// upstream server derives the account's daily reset zone from) and the rule
-// that picked it (override|host|region|utc|us-consistency). It reads the same
-// resolver the
-// serving path installs, so the doctor shows exactly what will be declared.
-// Under the US-consistency preset the source reads "us-consistency", matching
-// /healthz.
-func sessionTimezoneRow(cfg config.Config, country string) string {
-	zone, source := egress.SessionTimezone(cfg.EffectiveSessionTimezone(), upstream.HostZone(), country)
-	if cfg.USPresetActive() && source == "override" {
-		source = "us-consistency"
+// dbPathRow renders the settings-store line: the resolved SQLite path (DB_PATH
+// or the built-in default) plus a warning when its directory exists but
+// cannot hold the file. A directory that does not exist yet is not a warning —
+// the store creates it on first boot; a store that cannot open degrades the
+// gateway to live-only rather than failing the boot.
+func dbPathRow(path string) (line string, warn bool) {
+	dir := filepath.Dir(path)
+	if dir == "." || dir == "" {
+		return fmt.Sprintf("Settings DB path: %s", path), false
 	}
-	return fmt.Sprintf("Session timezone: %s (%s)", zone, source)
-}
-
-// doctorTargetHost derives the host the doctor's DNS/TLS reachability
-// checks probe, from the upstream base URL. An explicit port on the URL is
-// stripped: LookupHost and tls.Dial take a bare host, and "host:8443" would
-// otherwise NXDOMAIN the lookup and fail tls.Dial with "too many colons in
-// address" (S1) — failing a healthy config. Falls back to the default host
-// when the URL is unparseable or hostless.
-func doctorTargetHost(upstreamBaseURL string) string {
-	if u, err := url.Parse(upstreamBaseURL); err == nil && u.Host != "" {
-		if host, _, err := net.SplitHostPort(u.Host); err == nil {
-			return host
-		}
-		return u.Host
+	fi, err := os.Stat(dir)
+	switch {
+	case err == nil && fi.IsDir():
+		return fmt.Sprintf("Settings DB path: %s", path), false
+	case err == nil:
+		return fmt.Sprintf("Settings DB path: %s (%s exists but is not a directory)", path, dir), true
+	case os.IsNotExist(err):
+		return fmt.Sprintf("Settings DB path: %s (%s does not exist yet; created on first boot)", path, dir), false
+	default:
+		return fmt.Sprintf("Settings DB path: %s (%s is not usable: %v)", path, dir, err), true
 	}
-	return "www.codebuff.com"
-}
-
-// doctorTargetPort returns the TCP port the doctor's TLS check probes, from
-// the upstream base URL. It defaults to "443" when the URL carries no
-// explicit port (or is unparseable/hostless), keeping the default
-// codebuff.com behavior identical. A self-hosted UPSTREAM_BASE_URL with an
-// explicit port (e.g. https://host:8443) must probe that port, not 443 —
-// otherwise the TLS diagnostic fails falsely against a healthy config.
-func doctorTargetPort(upstreamBaseURL string) string {
-	if u, err := url.Parse(upstreamBaseURL); err == nil && u.Host != "" {
-		if _, port, err := net.SplitHostPort(u.Host); err == nil && port != "" {
-			return port
-		}
-	}
-	return "443"
-}
-
-// tokenFormatWarn returns the doctor's warning for a configured token, or
-// "" when its format looks valid. "Bearer " prefixes (the token value must
-// be bare in .env) and the cb_xxx/cb_yyy placeholders are flagged.
-func tokenFormatWarn(index int, token string) string {
-	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
-		return fmt.Sprintf("Token #%d starts with 'Bearer ' prefix -- remove it from .env", index+1)
-	}
-	if token == "cb_xxx" || token == "cb_yyy" {
-		return fmt.Sprintf("Token #%d is a placeholder string %q", index+1, token)
-	}
-	return ""
-}
-
-// emptyPoolWarning is the doctor warning shown when AUTH_TOKENS is empty.
-func emptyPoolWarning() string {
-	return "AUTH_TOKENS is empty. Configure at least one upstream token."
 }
 
 // doctorSummary renders the doctor's closing summary line.
@@ -105,48 +59,8 @@ func doctorSummary(passed, warnings, failed int) string {
 	return fmt.Sprintf("\nSummary: %d passed, %d warnings, %d failed", passed, warnings, failed)
 }
 
-// RunTokenTest probes the first configured token with a zero-cost GET
-// /api/v1/freebuff/session probe (no session claimed, nothing billed) and
-// exits 0 on success, 1 on failure. Exposed as -test-token for installers
-// and scripts.
-func RunTokenTest(configPath string) {
-	cfg, err := config.Load(configPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "freelane: -test-token: config load failed: %v\n", err)
-		os.Exit(1)
-	}
-	if len(cfg.AuthTokens) == 0 {
-		fmt.Fprintln(os.Stderr, "freelane: -test-token: no AUTH_TOKENS configured; nothing to probe")
-		os.Exit(1)
-	}
-	clientCfg := cfg
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "freelane: -test-token: %v\n", err)
-		os.Exit(1)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if _, err := client.ProbeAccount(ctx); err != nil {
-		if errors.Is(err, upstream.ErrNoActiveSession) {
-			fmt.Println("freelane: token OK (no active session)")
-			os.Exit(0)
-		}
-		fmt.Fprintf(os.Stderr, "freelane: -test-token: token rejected upstream: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println(tokenOKLine())
-	os.Exit(0)
-}
-
-// tokenOKLine renders the -test-token success line. The probe result is
-// accepted but never rendered: session-count copy retired (ADR-0027) —
-// the line carries no used/limit, period, or reset readout.
-func tokenOKLine() string {
-	return "freelane: token OK"
-}
-
-// Run drives the -doctor diagnostics and exits.
+// Run drives the -doctor diagnostics and exits: 1 when any check failed, 0
+// otherwise (warnings never fail the run).
 func Run(configPath string) {
 	fmt.Println("freelane doctor diagnostic tool")
 	fmt.Println("=====================================")
@@ -176,124 +90,26 @@ func Run(configPath string) {
 	}
 	ok("Configuration loaded & validated successfully")
 
-	if len(cfg.AuthTokens) == 0 {
-		warn(emptyPoolWarning())
+	if line, isWarn := envFileRow(cfg.EnvFile); isWarn {
+		warn(line)
 	} else {
-		ok(fmt.Sprintf("AUTH_TOKENS: %d token(s) configured", len(cfg.AuthTokens)))
-		for i, tok := range cfg.AuthTokens {
-			if w := tokenFormatWarn(i, tok); w != "" {
-				warn(w)
-			} else {
-				ok(fmt.Sprintf("Token #%d format valid (%d chars)", i+1, len(tok)))
-			}
-		}
+		ok(line)
 	}
 
-	// Port availability check
+	if line, isWarn := dbPathRow(history.DBPathFromEnv()); isWarn {
+		warn(line)
+	} else {
+		ok(line)
+	}
+
+	// Port availability: the one runtime resource a diagnostic run can claim
+	// and release without side effects.
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		fail(fmt.Sprintf("Listen address %s is not available: %v", cfg.ListenAddr, err))
 	} else {
 		_ = ln.Close()
 		ok(fmt.Sprintf("Listen address %s is available", cfg.ListenAddr))
-	}
-
-	// DNS & TLS reachability check
-	targetHost := doctorTargetHost(cfg.UpstreamBaseURL)
-	targetPort := doctorTargetPort(cfg.UpstreamBaseURL)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	addrs, err := net.DefaultResolver.LookupHost(ctx, targetHost)
-	if err != nil {
-		fail(fmt.Sprintf("DNS lookup for %s failed: %v", targetHost, err))
-	} else {
-		ok(fmt.Sprintf("DNS lookup for %s resolved (%s)", targetHost, strings.Join(addrs, ", ")))
-	}
-
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	tlsConn, err := tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(targetHost, targetPort), &tls.Config{ServerName: targetHost})
-	if err != nil {
-		fail(fmt.Sprintf("TLS connection to %s:%s failed: %v", targetHost, targetPort, err))
-	} else {
-		_ = tlsConn.Close()
-		ok(fmt.Sprintf("TLS connection to %s:%s succeeded", targetHost, targetPort))
-	}
-
-	// Egress region check: one live probe of the outbound path through a
-	// plain dialer, following the sanctioned exit when one is configured
-	// (UPSTREAM_EGRESS_PROXY) so the row reports the address upstream sees.
-	// The probe result lands in a doctor-local cache (the runtime no longer
-	// probes — #123); a failed probe is a warning, not a doctor failure —
-	// the proxy keeps working, only the region readout is missing.
-	egressCache := egress.NewCache()
-	probeCtx, probeCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	res := egress.ProbePath(probeCtx, egress.Path{
-		Dialer: egress.DirectDialer(5 * time.Second),
-		Proxy:  cfg.EgressProxyURL(),
-	}, 5*time.Second)
-	probeCancel()
-	egressCache.Set("direct", res)
-	if line, isWarn := egressRegionRow(egressCache); isWarn {
-		warn(line)
-	} else {
-		ok(line)
-	}
-	// Session locality: which zone the gateway declares on session calls.
-	ok(sessionTimezoneRow(cfg, res.Country))
-
-	// Registry test
-	reg := registry.New(&cfg, &http.Client{Timeout: 10 * time.Second})
-	reg.LoadFallback()
-	ok(fmt.Sprintf("Model registry offline fallback loaded (%d models, %d agents)", reg.ModelCount(), len(reg.AgentIDs())))
-
-	if err := reg.Refresh(ctx); err != nil {
-		warn(fmt.Sprintf("Registry live refresh warning: %v (offline fallback retained)", err))
-	} else {
-		ok(fmt.Sprintf("Registry live refresh succeeded (%d models)", reg.ModelCount()))
-	}
-
-	// Token validity probe: one zero-cost GET /api/v1/freebuff/session probe
-	// per configured token (no session claimed, nothing billed). This
-	// is the check that catches expired/revoked tokens before the first chat
-	// 401s. Probes always run: unlike the old session-handshake probes they
-	// never touch the session create API, so there is no session cost to
-	// opt out of.
-	if len(cfg.AuthTokens) > 0 {
-		warn(fmt.Sprintf("Probing %d token(s) (zero-cost GET probes)", len(cfg.AuthTokens)))
-		for i, tok := range cfg.AuthTokens {
-			clientCfg := cfg
-			client, err := upstream.New(tok, &clientCfg)
-			if err != nil {
-				fail(fmt.Sprintf("Token #%d: cannot build client: %v", i+1, err))
-				continue
-			}
-			probeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			_, err = client.ProbeAccount(probeCtx)
-			cancel()
-			if err != nil {
-				if errors.Is(err, upstream.ErrNoActiveSession) {
-					ok(fmt.Sprintf("Token #%d validity probe succeeded (no active session)", i+1))
-					continue
-				}
-				fail(fmt.Sprintf("Token #%d validity probe failed: %v (re-run the upstream CLI to refresh the token)", i+1, err))
-				continue
-			}
-			ok(fmt.Sprintf("Token #%d validity probe succeeded", i+1))
-		}
-
-		// Shared-network advisory (issue #140): every pooled token in
-		// this deployment shares ONE egress path (the proxy's own), so all
-		// its accounts are on one /24 by construction. Upstream's
-		// shared_signup_network cap permanently limits accounts once ~8 share
-		// a /24 (README key-hygiene section) — surface the correlation so an
-		// operator running many accounts through one box knows before
-		// upstream caps them all.
-		if n := len(cfg.AuthTokens); n >= 2 {
-			warn(fmt.Sprintf(
-				"Shared-network advisory: all %d pooled tokens egress from this machine's IP (one /24). Upstream's shared_signup_network cap permanently limits accounts once ~8 share a subnet; route distinct accounts through distinct residential exits for full-trust isolation.",
-				n))
-		}
 	}
 
 	fmt.Println(doctorSummary(passed, warnings, failed))

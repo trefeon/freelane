@@ -49,7 +49,7 @@ func seedRollupStore(t *testing.T) *store.Store {
 
 func rollupMux(st *store.Store) *httptest.Server {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil, dashboard.WithHistory(st))
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil, dashboard.WithHistory(st))
 	mux := http.NewServeMux()
 	mux.Handle("GET /admin/api/logs/rollup", http.HandlerFunc(d.APILogsRollup))
 	mux.Handle("GET /admin/api/logs/export", http.HandlerFunc(d.APILogsExport))
@@ -100,7 +100,7 @@ func TestLogsRollupEndpoint(t *testing.T) {
 
 func TestLogsRollupLiveOnly(t *testing.T) {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil)
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil)
 	rec := httptest.NewRecorder()
 	d.APILogsRollup(rec, httptest.NewRequest(http.MethodGet, "/admin/api/logs/rollup", nil))
 	if rec.Code != http.StatusOK {

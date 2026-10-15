@@ -71,7 +71,7 @@ func newLaneRegistry(t *testing.T, mockLane *testmock.Server) *lanes.Registry {
 }
 
 // newLaneServer wires the real stack with a lane registry installed.
-func newLaneServer(t *testing.T, reg *lanes.Registry, mocks ...*testutil.MockUpstream) *httptest.Server {
+func newLaneServer(t *testing.T, reg *lanes.Registry, mocks ...*testutil.MockLane) *httptest.Server {
 	t.Helper()
 	mut := func(c *config.Config) { c.AdminToken = config.DefaultAdminToken }
 	srv, _ := server.NewTestServerStack(t, nil, mocks, mut, nil, nil, server.WithLanes(reg))
@@ -84,12 +84,15 @@ func laneChatBody(model string) []byte {
 	return []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"ping"}],"stream":true}`)
 }
 
-// The empty lane set is the shipped state, so the catalog surface must be
-// exactly what it was before lanes existed: the same rows, the same envelope,
-// and no lane-derived key anywhere.
+// TestModelsSurfaceIsUnchangedWithNoLanesRegistered pins the empty-lane
+// surface: with no lane registered, /v1/models is the plain OpenAI list
+// envelope over an EMPTY data array — deterministic across two independently
+// built stacks, no lane-derived envelope key, and no row at all (the pooled
+// catalog died with the vendor, docs/decisions/freebuff-removal.md). The
+// test name is kept: the empty lane table is a valid shipped state, and this
+// pins exactly what it serves.
 func TestModelsSurfaceIsUnchangedWithNoLanesRegistered(t *testing.T) {
-	poolMock := testutil.NewMock()
-	ts := newLaneServer(t, lanes.New(), poolMock)
+	ts := newLaneServer(t, lanes.New())
 
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models", nil, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -99,7 +102,7 @@ func TestModelsSurfaceIsUnchangedWithNoLanesRegistered(t *testing.T) {
 	// Two independently built stacks — the default registry and an explicitly
 	// empty one — must agree byte for byte once the one per-process field is
 	// normalized away.
-	other := newLaneServer(t, lanes.Default(), poolMock)
+	other := newLaneServer(t, lanes.Default())
 	_, otherData := doJSON(t, http.MethodGet, other.URL+"/v1/models", nil, nil)
 	if normalizeModels(t, data) != normalizeModels(t, otherData) {
 		t.Fatalf("models surface differs between the default and an explicitly empty lane registry:\n%s\n%s", data, otherData)
@@ -111,21 +114,14 @@ func TestModelsSurfaceIsUnchangedWithNoLanesRegistered(t *testing.T) {
 		t.Fatalf("unmarshal /v1/models: %v", err)
 	}
 	if _, ok := envelope["lanes"]; ok {
-		t.Error("the empty lane table still emitted a \"lanes\" envelope key")
+		t.Error("the empty lane table emitted a \"lanes\" envelope key")
 	}
 	var rows []map[string]any
 	if err := json.Unmarshal(envelope["data"], &rows); err != nil {
 		t.Fatalf("unmarshal data: %v", err)
 	}
-	if len(rows) == 0 {
-		t.Fatal("the empty registry suppressed the pool catalog")
-	}
-	for _, row := range rows {
-		for _, laneKey := range []string{"lane", "context_length", "wire_shapes", "direct_only"} {
-			if _, ok := row[laneKey]; ok {
-				t.Errorf("a pool row carries the lane key %q with no lane registered: %v", laneKey, row)
-			}
-		}
+	if len(rows) != 0 {
+		t.Errorf("the empty lane table listed %d rows, want none: %v", len(rows), rows)
 	}
 }
 
@@ -136,9 +132,6 @@ func normalizeModels(t *testing.T, body []byte) string {
 	var envelope modelsEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		t.Fatalf("unmarshal /v1/models: %v", err)
-	}
-	if len(envelope.Data) == 0 {
-		t.Fatal("empty data")
 	}
 	raw := make([]map[string]any, 0, len(envelope.Data))
 	for _, row := range envelope.Data {
@@ -168,12 +161,11 @@ func mustJSON(t *testing.T, v any) []byte {
 // A registered lane model is advertised with the facts measured about it, and
 // never with a pool entitlement it does not have.
 func TestLaneModelIsAdvertisedWithItsMeasuredSpecLock(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
 
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models", nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
@@ -217,15 +209,13 @@ func TestLaneModelIsAdvertisedWithItsMeasuredSpecLock(t *testing.T) {
 	}
 }
 
-// A turn for a lane model reaches the lane — with no credential on the wire —
-// and never touches the pool.
+// A turn for a lane model reaches the lane — with no credential on the wire.
 func TestLaneModelChatIsRoutedToTheLane(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
 
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", laneChatBody(laneModelID), nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
@@ -233,7 +223,7 @@ func TestLaneModelChatIsRoutedToTheLane(t *testing.T) {
 	if !strings.Contains(string(data), "pong") {
 		t.Errorf("client body %q does not carry the lane's content", data)
 	}
-	if got := resp.Header.Get("X-FreeBuff-Served-Model"); got != laneModelUpstream {
+	if got := resp.Header.Get("X-Freelane-Served-Model"); got != laneModelUpstream {
 		t.Errorf("served-model header = %q, want the lane's own upstream id %q", got, laneModelUpstream)
 	}
 
@@ -247,20 +237,16 @@ func TestLaneModelChatIsRoutedToTheLane(t *testing.T) {
 	if !strings.Contains(recorded[0].Body, `"stream":true`) {
 		t.Errorf("forwarded body %q is not streamed upstream; the surface relay drains an SSE body either way", recorded[0].Body)
 	}
-	if len(poolMock.RecordedChatHeaders) != 0 {
-		t.Errorf("a lane turn also hit the pool upstream (%d calls)", len(poolMock.RecordedChatHeaders))
-	}
 }
 
 // The alias resolves to the same lane and the same upstream id — canonicalised
 // before any prefix strip, or the short id would 404 on the wire.
 func TestLaneAliasRoutesToTheSameUpstreamID(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
 
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", laneChatBody(laneModelAlias), nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("alias turn status = %d, want 200: %s", resp.StatusCode, data)
@@ -274,23 +260,25 @@ func TestLaneAliasRoutesToTheSameUpstreamID(t *testing.T) {
 	}
 }
 
-// A model no lane owns still rides the pool, exactly as before.
-func TestUnmatchedModelStillRidesThePool(t *testing.T) {
-	poolMock := testutil.NewMock()
+// TestUnmatchedModelIsRefused pins the lane-only routing contract: a model no
+// lane owns is refused with the 404 model_not_found copy and never reaches
+// any lane. (It rode the pool before the pooled transport was excised,
+// docs/decisions/freebuff-removal.md.)
+func TestUnmatchedModelIsRefused(t *testing.T) {
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
 
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", laneChatBody(modelA), nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: %s", resp.StatusCode, data)
 	}
-	if len(poolMock.RecordedChatHeaders) == 0 {
-		t.Error("a pool model stopped reaching the pool once a lane registry exists")
+	if !strings.Contains(string(data), "model_not_found") {
+		t.Errorf("body %q does not carry the model_not_found code", data)
 	}
 	if len(laneMock.Requests()) != 0 {
-		t.Errorf("a pool model was routed to the lane (%d lane requests)", len(laneMock.Requests()))
+		t.Errorf("a model no lane owns was routed to the lane (%d lane requests)", len(laneMock.Requests()))
 	}
 }
 
@@ -311,22 +299,18 @@ func TestLaneRefusalMapsToTheClientWire(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			poolMock := testutil.NewMock()
 			laneMock := testmock.New()
 			defer laneMock.Close()
 			laneMock.ScriptRefusal("/chat/completions", tc.upstream,
 				map[string]string{"Content-Type": "application/json"}, tc.body)
 
-			ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+			ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 			resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", laneChatBody(laneModelID), nil)
 			if resp.StatusCode != tc.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", resp.StatusCode, tc.wantStatus, data)
 			}
 			if !strings.Contains(string(data), tc.wantCode) {
 				t.Errorf("body %q does not carry the code %q", data, tc.wantCode)
-			}
-			if len(poolMock.RecordedChatHeaders) != 0 {
-				t.Error("a refused lane turn fell back to the pool")
 			}
 		})
 	}
@@ -335,7 +319,6 @@ func TestLaneRefusalMapsToTheClientWire(t *testing.T) {
 // MODELS_ALLOW gates lanes too: an operator allowlist that exempted a whole
 // transport would be a silent bypass.
 func TestModelsAllowGatesLanes(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
@@ -344,7 +327,7 @@ func TestModelsAllowGatesLanes(t *testing.T) {
 		c.AdminToken = config.DefaultAdminToken
 		c.ModelsAllow = []string{modelA}
 	}
-	srv, _ := server.NewTestServerStack(t, nil, []*testutil.MockUpstream{poolMock}, mut, nil, nil,
+	srv, _ := server.NewTestServerStack(t, nil, nil, mut, nil, nil,
 		server.WithLanes(newLaneRegistry(t, laneMock)))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -365,10 +348,9 @@ func TestModelsAllowGatesLanes(t *testing.T) {
 // The single-model retrieve surface must know the lane too, or a listed id
 // 404s on retrieve.
 func TestLaneModelRetrieveResolves(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models/"+laneModelID, nil, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -382,12 +364,11 @@ func TestLaneModelRetrieveResolves(t *testing.T) {
 // A non-streaming client is answered from a streamed lane turn, exactly as a
 // pooled turn is.
 func TestLaneNonStreamingClientGetsJSON(t *testing.T) {
-	poolMock := testutil.NewMock()
 	laneMock := testmock.New()
 	defer laneMock.Close()
 	laneMock.ScriptChatStream("/chat/completions", laneStreamFrames)
 
-	ts := newLaneServer(t, newLaneRegistry(t, laneMock), poolMock)
+	ts := newLaneServer(t, newLaneRegistry(t, laneMock))
 	body := []byte(`{"model":"` + laneModelID + `","messages":[{"role":"user","content":"ping"}],"stream":false}`)
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", body, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -420,12 +401,11 @@ func TestLaneNonStreamingClientGetsJSON(t *testing.T) {
 // appear on /v1/models with the measured spec lock, and the ids must resolve
 // through the same registry the dispatcher uses.
 func TestModelsSurfaceListsBuiltinLaneRows(t *testing.T) {
-	poolMock := testutil.NewMock()
 	reg, err := lanes.Builtins()
 	if err != nil {
 		t.Fatalf("lanes.Builtins() = %v", err)
 	}
-	ts := newLaneServer(t, reg, poolMock)
+	ts := newLaneServer(t, reg)
 
 	first := lanes.Kilo().Models[0]
 	wantID := lanes.Canonical("kilo", first.ID)

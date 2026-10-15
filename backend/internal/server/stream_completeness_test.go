@@ -137,7 +137,7 @@ func TestAnthropicStreamInBandErrorChunk(t *testing.T) {
 //     finish_reason, and no Anthropic envelope vocabulary leaks.
 func TestChatStreamUpstreamErrorEnvelope(t *testing.T) {
 	t.Run("pre-stream 429 is a JSON status error, not SSE", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -164,9 +164,6 @@ func TestChatStreamUpstreamErrorEnvelope(t *testing.T) {
 		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 			t.Errorf("Content-Type = %q, want application/json (the stream never started)", ct)
 		}
-		if ra := resp.Header.Get("Retry-After"); ra != "13" {
-			t.Errorf("Retry-After = %q, want 13 (ceil of retryAfterMs 13000)", ra)
-		}
 		// No SSE framing may leak: a "data:"-framed error body would parse
 		// as garbage for a client that never got a 2xx stream commitment.
 		if strings.Contains(data, "data: ") || strings.Contains(data, "[DONE]") {
@@ -184,8 +181,8 @@ func TestChatStreamUpstreamErrorEnvelope(t *testing.T) {
 		if err := json.Unmarshal(raw, &env); err != nil {
 			t.Fatalf("body is not OpenAI error JSON: %v: %s", err, truncateStr(data, 300))
 		}
-		if env.Error.Code != "rate_limited" {
-			t.Errorf("error.code = %q, want rate_limited", env.Error.Code)
+		if env.Error.Code != "rate_limit_exceeded" {
+			t.Errorf("error.code = %q, want rate_limit_exceeded", env.Error.Code)
 		}
 		if env.Error.Type != "rate_limit_error" {
 			t.Errorf("error.type = %q, want rate_limit_error", env.Error.Type)
@@ -199,7 +196,7 @@ func TestChatStreamUpstreamErrorEnvelope(t *testing.T) {
 	})
 
 	t.Run("mid-stream abort emits error frame then DONE, no synthesized turn end", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")

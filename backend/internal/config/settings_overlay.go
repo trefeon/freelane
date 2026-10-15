@@ -6,8 +6,8 @@
 //
 // Since the env-to-DB migration the overlay is the persisted home of the
 // whole knob set, secrets included: the settings table lives in the dashboard
-// DB file (0600, enforced at open), so AUTH_TOKENS, ADMIN_TOKEN, API_KEYS,
-// and WEBHOOK_URL rows are expected there. Explicit process env still wins
+// DB file (0600, enforced at open), so ADMIN_TOKEN and API_KEYS rows are
+// expected there. Explicit process env still wins
 // at runtime — a migrated row never silently overrides the environment.
 //
 // The overlay lives in the generic settings table (store package) under
@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // SettingsBlockedKeys names keys that may never live in the DB overlay
@@ -45,16 +44,9 @@ import (
 //     repoint the live file.
 //   - Process env still wins over the overlay at runtime for every key, so
 //     a migrated row can never silently override an explicit environment.
-//   - AUTO_DISCOVER_TOKEN behavior change is intended: the overlay value
-//     applied when the environment left it unset (env > overlay > true);
-//     after gating the effective value falls back to env-then-default-true
-//     and overlay rows are inert.
 var SettingsBlockedKeys = map[string]bool{
-	"SESSION_STATE_FILE":  true,
-	"SESSION_PERSIST":     true,
-	"LOG_FILE":            true,
-	"HTTP_READ_TIMEOUT":   true,
-	"AUTO_DISCOVER_TOKEN": true,
+	"LOG_FILE":          true,
+	"HTTP_READ_TIMEOUT": true,
 }
 
 // OverlayRowPrefix namespaces config overlays inside the generic settings
@@ -93,9 +85,7 @@ func OverlayRowKey(key string) string {
 // non-empty value that fails ValidateSettingValue could never take effect
 // (it would fail the POST gate), so a tampered or stale row must not poison
 // the load. Empty values are kept as no-op pins: every override*From helper
-// skips blanks, so they change nothing — except AUTH_TOKENS, where presence
-// (even empty) is the explicit empty-pool choice that suppresses CLI
-// auto-discovery, mirroring the .env tier. The migration writes one row per
+// skips blanks, so they change nothing. The migration writes one row per
 // catalog key (blanks included), so the overlay round-trips the full knob
 // set; explicit process env still wins over every row at Load.
 func OverlayFromRows(rows map[string]string) map[string]string {
@@ -131,9 +121,8 @@ func OverlayFromRows(rows map[string]string) map[string]string {
 // POST handler's double-Load would cost the operator a 400 on something the
 // gate just blessed, and a value rejected here that Load would take is a
 // 400 on something that would have worked. Parse-only is not enough: an
-// integer can parse yet fall outside its Load range (negatives, MATURITY
-// 1..28), a duration can parse yet be one Validate refuses (non-positive
-// rotation/request timeouts, negative jitter), a select can parse as text
+// integer can parse yet fall outside its Load range (negatives), a duration
+// can parse yet be one Validate refuses, a select can parse as text
 // yet name no enumerant, and a float can parse yet be NaN/Inf/negative.
 func ValidateSettingValue(key, value string) error {
 	n := NormalizeSettingKey(key)
@@ -161,32 +150,19 @@ func ValidateSettingValue(key, value string) error {
 		if !ok {
 			return fmt.Errorf("%s must be an integer, got %q", n, value)
 		}
-		// Every int knob but one rejects negatives at Load (Validate): the
-		// streak target additionally confines itself to 1..28.
-		// SLOTS_PER_ACCOUNT is the exception — the loader floors negatives
-		// to 0 (unlimited) instead of failing, the same QUEUE_WAIT parity
-		// model as the folded durations, so the gate waves them through
-		// and Load lands 0. (Validate still refuses a hand-built negative,
-		// which only direct Config literals can carry post-floor.)
-		// A direct Config with a zero MaturityTargetDays never reaches
-		// Validate from Load (the loader defaults blanks to 7), so the
-		// gate mirrors the loader: only an explicit out-of-range value is
-		// refused.
-		if n == "MATURITY_TARGET_DAYS" {
-			if *iv < 1 || *iv > 28 {
-				return fmt.Errorf("%s must be an integer in 1..28 (got %d)", n, *iv)
-			}
-		} else if n != "SLOTS_PER_ACCOUNT" && *iv < 0 {
+		// Every surviving int knob rejects negatives at Load (Validate):
+		// RATE_LIMIT_BURST cannot be negative, so the gate mirrors that
+		// exactly.
+		if *iv < 0 {
 			return fmt.Errorf("%s cannot be negative (got %d)", n, *iv)
 		}
 	}
 	// Select knobs are checked against their catalog enumerants with the
 	// same case policy Load validates with: LOG_LEVEL rides the
-	// case-insensitive slog mapping and TLS_FINGERPRINT lowercases before
-	// comparing, while LOG_FORMAT and COST_MODE compare exactly (Load
-	// rejects "JSON" and "FREE").
+	// case-insensitive slog mapping, while LOG_FORMAT compares exactly
+	// (Load rejects "JSON").
 	if def.Kind == "select" && len(def.Enum) > 0 {
-		fold := n == "LOG_LEVEL" || n == "TLS_FINGERPRINT"
+		fold := n == "LOG_LEVEL"
 		accepted := false
 		for _, e := range def.Enum {
 			if v == e || (fold && strings.EqualFold(v, e)) {
@@ -213,30 +189,9 @@ func ValidateSettingValue(key, value string) error {
 			return fmt.Errorf("%s cannot be negative (got %q)", n, value)
 		}
 	}
-	// Duration knobs parse here so a typo is a cheap 400 before any DB
-	// round trip. Sign policy mirrors the loader: rotation, request,
-	// session-call, and registry-refresh timeouts must be positive
-	// (Validate refuses zero); jitter refuses negatives but keeps 0 (the
-	// SafeMode preset fills an unset jitter). Every other duration knob
-	// folds a non-positive value to its documented default in the loader
-	// (the QUEUE_WAIT parity model: gate accepts, Load lands positive), so
-	// parse-only keeps gate and Load in agreement there.
-	if durationSettingKeys[n] {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			return fmt.Errorf("%s must be a Go duration (e.g. 30s, 1m, 30m), got %q", n, value)
-		}
-		switch n {
-		case "ROTATION_INTERVAL", "REQUEST_TIMEOUT", "SESSION_CALL_TIMEOUT", "REGISTRY_REFRESH":
-			if d <= 0 {
-				return fmt.Errorf("%s must be greater than zero (got %q)", n, value)
-			}
-		case "REQUEST_JITTER":
-			if d < 0 {
-				return fmt.Errorf("%s cannot be negative (got %q)", n, value)
-			}
-		}
-	}
+	// The remaining text knobs are free-form strings Load takes verbatim
+	// (LISTEN_ADDR is validated by Load, but rejecting a bad address here
+	// would only duplicate that check with a different message).
 	return nil
 }
 
@@ -244,11 +199,8 @@ func ValidateSettingValue(key, value string) error {
 // and the process environment (ADR-0019 precedence). It shares
 // applyMappedValues with applyDotenv, so every key the loader parses is
 // overlay-addressable by construction — no parallel key list to drift.
-// AUTH_TOKENS rides alongside with .env-tier presence semantics: the key's
-// presence (even empty) records an explicit pool choice and suppresses CLI
-// auto-discovery, so a migrated empty-pool user stays empty when
-// the environment no longer pins the pool. Explicit process env still wins:
-// Load applies the real-environment AUTH_TOKENS block after this overlay.
+// Explicit process env still wins: Load applies the real-environment
+// overrides after this overlay.
 func applySettingsOverlay(raw *rawConfig, overlay map[string]string) {
 	if len(overlay) == 0 {
 		return
@@ -270,10 +222,6 @@ func applySettingsOverlay(raw *rawConfig, overlay map[string]string) {
 		return
 	}
 	applyMappedValues(raw, func(name string) string { return filtered[name] })
-	if v, ok := filtered["AUTH_TOKENS"]; ok {
-		raw.AuthTokens = splitList(v)
-		raw.AuthTokensSet = true
-	}
 }
 
 // SettingSources reports, per catalog key, which precedence tier provides
@@ -283,29 +231,14 @@ func applySettingsOverlay(raw *rawConfig, overlay map[string]string) {
 // mutations except the explicit break-glass POST /admin/config, and never
 // re-read on the mutation path — direct file edits require a restart), or
 // "default". It mirrors LoadOpts precedence without loading: env presence
-// (AUTH_TOKENS counts even when empty, matching the loader) > overlay
-// membership > file membership.
+// (non-blank value) > overlay membership > file membership.
 func SettingSources(configPath string, overlay map[string]string) map[string]string {
 	out := make(map[string]string, len(keyCatalog))
 	dotenv := readDotenvFile()
 	jsonKeys := readJSONKeys(configPath)
 	for _, def := range keyCatalog {
 		k := def.Key
-		if k == "AUTH_TOKENS" {
-			if _, ok := os.LookupEnv(k); ok {
-				out[k] = "env"
-				continue
-			}
-		} else if k == "ACTING_USER_ID" {
-			if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
-				out[k] = "env"
-				continue
-			}
-			if v, ok := os.LookupEnv("USER_ID"); ok && strings.TrimSpace(v) != "" {
-				out[k] = "env"
-				continue
-			}
-		} else if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
+		if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
 			out[k] = "env"
 			continue
 		}
@@ -316,21 +249,7 @@ func SettingSources(configPath string, overlay map[string]string) map[string]str
 			out[k] = "db"
 			continue
 		}
-		if k == "AUTH_TOKENS" {
-			if _, ok := dotenv[k]; ok {
-				out[k] = "file"
-				continue
-			}
-		} else if k == "ACTING_USER_ID" {
-			if v, ok := dotenv[k]; ok && strings.TrimSpace(v) != "" {
-				out[k] = "file"
-				continue
-			}
-			if v, ok := dotenv["USER_ID"]; ok && strings.TrimSpace(v) != "" {
-				out[k] = "file"
-				continue
-			}
-		} else if v, ok := dotenv[k]; ok && strings.TrimSpace(v) != "" {
+		if v, ok := dotenv[k]; ok && strings.TrimSpace(v) != "" {
 			out[k] = "file"
 			continue
 		}
@@ -338,12 +257,6 @@ func SettingSources(configPath string, overlay map[string]string) map[string]str
 			if raw, ok := jsonKeys[k]; ok && !jsonRawIsEmpty(raw) {
 				out[k] = "file"
 				continue
-			}
-			if k == "ACTING_USER_ID" {
-				if raw, ok := jsonKeys["USER_ID"]; ok && !jsonRawIsEmpty(raw) {
-					out[k] = "file"
-					continue
-				}
 			}
 		}
 		out[k] = "default"
@@ -410,9 +323,8 @@ func readJSONKeys(configPath string) map[string]json.RawMessage {
 // effective knob set of base (via EffectiveOverlayMap, which captures
 // file-seed values already in force) plus the incremental set/del delta,
 // rebuilt through LoadOpts with SkipFiles (defaults + overlay + process
-// env, full validation). No JSON -config read, no .env read, no CLI
-// discovery — the pool already decided. EnvFile and the discovery receipt
-// are carried from base since no file was consulted. Blocked env-only keys
+// env, full validation). No JSON -config read, no .env read. EnvFile is
+// carried from base since no file was consulted. Blocked env-only keys
 // stay inert via the OverlayFromRows/applySettingsOverlay gate, exactly
 // like boot; the file-seed values they carry in base are preserved below
 // (the skipped file tier cannot supply them, and the process env still
@@ -420,9 +332,9 @@ func readJSONKeys(configPath string) map[string]json.RawMessage {
 func ApplyOverlay(base Config, set map[string]string, del []string) (Config, error) {
 	full := EffectiveOverlayMap(base)
 	// Knob deltas ride the full effective map (EffectiveOverlayMap
-	// captures every in-force value, pool included), so sibling paths that
-	// share a pool (e.g. the journey's live pool vs its config snapshot)
-	// cannot lose each other's tokens on an unrelated mutation.
+	// captures every in-force value), so sibling paths that share a
+	// snapshot cannot lose each other's settings on an unrelated
+	// mutation.
 	merged := make(map[string]string, len(full))
 	for k, v := range full {
 		merged[k] = v
@@ -444,10 +356,10 @@ func ApplyOverlay(base Config, set map[string]string, del []string) (Config, err
 	}
 	// Gate the derived map exactly like DB rows (OverlayFromRows): a value
 	// no Load could have produced (a hand-built snapshot carrying e.g. a
-	// zero MATURITY_TARGET_DAYS, or a render/validate skew) falls back to
+	// negative RATE_LIMIT_BURST, or a render/validate skew) falls back to
 	// its default instead of poisoning the derivation — the same healing
 	// the old loadConfig-per-mutation path got from the full Load. Empty
-	// pins and the AUTH_TOKENS presence pin survive the gate, as do all
+	// pins survive the gate, as do all
 	// canonical renders of a validated base (no-op in production).
 	rows := make(map[string]string, len(merged))
 	for k, v := range merged {
@@ -458,8 +370,6 @@ func ApplyOverlay(base Config, set map[string]string, del []string) (Config, err
 		return Config{}, err
 	}
 	newCfg.EnvFile = base.EnvFile
-	newCfg.DiscoveredSource = base.DiscoveredSource
-	newCfg.DiscoveredEmail = base.DiscoveredEmail
 	preserveBlockedFileSeed(&newCfg, base)
 	return newCfg, nil
 }
@@ -467,16 +377,8 @@ func ApplyOverlay(base Config, set map[string]string, del []string) (Config, err
 // preserveBlockedFileSeed carries the env-only (SettingsBlockedKeys) values
 // the skipped file tier cannot supply: when the process environment does not
 // pin the key, the effective value in force (base) survives the derivation
-// instead of resetting to the built-in default. AUTO_DISCOVER_TOKEN needs
-// no copy: the loader resolves it from the process environment alone, so
-// the SkipFiles rebuild is already exact.
+// instead of resetting to the built-in default.
 func preserveBlockedFileSeed(newCfg *Config, base Config) {
-	if !envPinsBlockedKey("SESSION_STATE_FILE") {
-		newCfg.SessionStateFile = base.SessionStateFile
-	}
-	if !envPinsBlockedKey("SESSION_PERSIST") {
-		newCfg.SessionPersist = base.SessionPersist
-	}
 	if !envPinsBlockedKey("LOG_FILE") {
 		newCfg.LogFile = base.LogFile
 	}
@@ -486,18 +388,9 @@ func preserveBlockedFileSeed(newCfg *Config, base Config) {
 }
 
 // envPinsBlockedKey reports whether the process environment decides an
-// env-only key's effective value: a non-blank value (for the bool
-// SESSION_PERSIST, one the loader parses — anything else is ignored at
-// Load exactly like a blank). Mirrors the loader's override*From
-// skip-blank rule.
+// env-only key's effective value: a non-blank value. Mirrors the loader's
+// override*From skip-blank rule.
 func envPinsBlockedKey(key string) bool {
 	v, ok := os.LookupEnv(key)
-	if !ok || strings.TrimSpace(v) == "" {
-		return false
-	}
-	if key == "SESSION_PERSIST" {
-		_, ok := parseBool(strings.TrimSpace(v))
-		return ok
-	}
-	return true
+	return ok && strings.TrimSpace(v) != ""
 }

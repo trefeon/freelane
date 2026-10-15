@@ -16,17 +16,14 @@ import (
 )
 
 // allowedInternal is the exact set of internal packages convert production
-// files may import: stdlib always allowed, plus these. modelcat is the
-// single current dependency (effort.go); reasoningcache and tokenestimate
-// are pre-approved for the reasoning-restore and token-count paths so a
-// future legitimate import does not trip the guard (issue #279).
+// files may import: stdlib always allowed, plus these. attrib is the shared
+// commit-attribution strip (stdlib-only leaf); convert/packs is convert's own
+// child layer. The former modelcat dependency died with the pooled catalog
+// (docs/decisions/freebuff-removal.md): the per-model effort-ladder facts it
+// served now live in this package (effort.go).
 var allowedInternal = map[string]bool{
-	"freelane/backend/internal/attrib":         true, // shared commit-attribution strip (stdlib-only leaf)
-	"freelane/backend/internal/modelcat":       true,
-	"freelane/backend/internal/reasoningcache": true,
-	"freelane/backend/internal/tokenestimate":  true,
-	// convert-owned child pack layer (stdlib-only, no cycle possible).
-	"freelane/backend/internal/convert/packs": true,
+	"freelane/backend/internal/attrib":        true, // shared commit-attribution strip (stdlib-only leaf)
+	"freelane/backend/internal/convert/packs": true, // convert-owned child pack layer (stdlib-only, no cycle possible)
 }
 
 // TestConvertDoesNotImportPackageBoundary scans the package's non-test

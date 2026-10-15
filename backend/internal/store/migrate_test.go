@@ -108,7 +108,7 @@ func TestDBPathDefault(t *testing.T) {
 	if err := os.Unsetenv("DB_PATH"); err != nil {
 		t.Fatalf("unset: %v", err)
 	}
-	if got, want := DBPathFromEnv(), filepath.Join("data", "freebuff.db"); got != want {
+	if got, want := DBPathFromEnv(), filepath.Join("data", "freelane.db"); got != want {
 		t.Fatalf("DBPathFromEnv default = %q, want %q", got, want)
 	}
 }

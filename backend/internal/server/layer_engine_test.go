@@ -22,7 +22,6 @@ func TestEngineLayerStaysBelowSurface(t *testing.T) {
 	dir := filepath.Dir(self)
 	files := []string{
 		"engine.go",
-		"engine_attempt.go",
 		"engine_helpers.go",
 		"engine_sse.go",
 		"stream_shared.go",

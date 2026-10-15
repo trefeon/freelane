@@ -5,9 +5,9 @@
   // so a custom apiBase always routes to /chat/completions.
   "models": [
     {
-      "title": "DeepSeek V4 Flash (freelane)",
+      "title": "Nemotron 3 Super (freelane)",
       "provider": "openai",
-      "model": "deepseek/deepseek-v4-flash",
+      "model": "kilo/nvidia/nemotron-3-super-120b-a12b:free",
       "apiBase": "http://127.0.0.1:3457/v1",
       "apiKey": "YOUR_KEY"
     }

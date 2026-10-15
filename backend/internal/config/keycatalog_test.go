@@ -23,52 +23,39 @@ var validCatalogKinds = map[string]bool{
 // from the settings form, and a catalog key the loader cannot apply would
 // be a phantom row.
 var dotenvKeys = map[string]bool{
-	"AUTH_TOKENS": true, "LISTEN_ADDR": true, "UPSTREAM_BASE_URL": true,
-	"ROTATION_INTERVAL": true, "REQUEST_TIMEOUT": true, "SESSION_CALL_TIMEOUT": true,
-	"API_KEYS": true, "ADMIN_TOKEN": true, "COST_MODE": true,
-	"WALLET_SPEND_LIMIT": true,
-	"HTTP_READ_TIMEOUT":  true,
-	"ACTING_USER_ID":     true, "TLS_FINGERPRINT": true, "REGISTRY_REFRESH": true,
-	"UPSTREAM_EGRESS_PROXY": true,
-	"DEBUG_DUMP":            true, "DEVTOOLS_ENABLED": true, "LOG_FILE": true,
-	"LOG_LEVEL": true, "LOG_FORMAT": true, "LOG_ACCESS": true,
-
-	"IDLE_ROTATION_TIMEOUT": true, "SAFE_MODE": true,
-	"MODELS_HIDE_UNAVAILABLE": true, "MODELS_ALLOW": true, "CORS_ALLOWED_ORIGIN": true,
-	"REQUEST_JITTER": true, "CLI_VERSION": true, "PIN_MODEL": true, "TRANSIENT_RETRIES": true,
-	"SESSION_PERSIST": true, "SESSION_STATE_FILE": true,
-	"HTTP2_UPSTREAM": true, "RUN_FINISH_QUEUE_SIZE": true,
-	"RUN_FINISH_INLINE_TIMEOUT": true, "RUNS_DRAIN_QUEUE_CAP": true,
-	"RUNS_DRAIN_TTL": true, "SESSION_RE_ADMIT_LEAD": true,
-	"SESSION_TIMEZONE":            true,
-	"US_CONSISTENCY":              true,
-	"MODEL_UNAVAILABLE_CACHE_TTL": true, "QUEUE_DEPTH": true, "QUEUE_WAIT": true,
-	"WEBHOOK_URL":       true,
-	"RATE_LIMIT_PER_IP": true, "RATE_LIMIT_BURST": true, "SLOTS_PER_ACCOUNT": true, "MAX_SPILL_ACCOUNTS": true,
-	"MODEL_TAKEOVER_IDLE": true, "IMMEDIATE_SPILL": true, "ROUTING_POLICY": true,
-	"POOL_ORDERED_PLACEMENT": true, "CONCURRENT_TURNS": true,
-	"SMART_PROBE_ENABLED": true, "SMART_PROBE_BACKOFF_MAX": true, "SMART_PROBE_BOOTSTRAP": true,
-	"MATURITY_ENABLED": true, "MATURITY_TARGET_DAYS": true, "MATURITY_TOUCH_MODEL": true,
-	"DASHBOARD_ENABLED": true, "DASHBOARD_REQUIRE_LOGIN": true,
-	"COMPRESS_PROMPT": true, "CACHE_CONTROL_INJECTION": true, "REASONING_IN_CONTENT": true,
+	"ADMIN_TOKEN":             true,
+	"API_KEYS":                true,
+	"CACHE_CONTROL_INJECTION": true,
+	"COMPRESS_PROMPT":         true,
+	"CORS_ALLOWED_ORIGIN":     true,
+	"DASHBOARD_ENABLED":       true,
+	"DASHBOARD_REQUIRE_LOGIN": true,
+	"DEVTOOLS_ENABLED":        true,
+	"HTTP_READ_TIMEOUT":       true,
+	"LISTEN_ADDR":             true,
+	"LOG_ACCESS":              true,
+	"LOG_FILE":                true,
+	"LOG_FORMAT":              true,
+	"LOG_LEVEL":               true,
+	"MODELS_ALLOW":            true,
+	"RATE_LIMIT_BURST":        true,
+	"RATE_LIMIT_PER_IP":       true,
+	"REASONING_IN_CONTENT":    true,
 }
 
 // catalogExtras are documented keys the catalog may hold beyond the
 // applyDotenv set: knobs the loader does not apply to rawConfig because
-// they are read straight from the environment at use time (AUTO_DISCOVER_TOKEN
-// never reads .env; ADMIN_FORCE_SECURE_COOKIES additionally falls back to a
-// .env line on every request in isSecureCookie).
+// they are read straight from the environment at use time
+// (ADMIN_FORCE_SECURE_COOKIES falls back to a .env line on every request
+// in isSecureCookie without a rawConfig mirror).
 var catalogExtras = map[string]bool{
-	"AUTO_DISCOVER_TOKEN":        true,
 	"ADMIN_FORCE_SECURE_COOKIES": true,
 }
 
 // secretKeys is the exact set of keys whose effective value the dashboard
-// must mask: credentials by shape, or URLs that may carry credentials.
+// must mask: credentials by shape.
 var secretKeys = map[string]bool{
-	"ADMIN_TOKEN": true, "AUTH_TOKENS": true, "API_KEYS": true, "WEBHOOK_URL": true,
-	// UPSTREAM_EGRESS_PROXY may carry user:pass userinfo in the URL.
-	"UPSTREAM_EGRESS_PROXY": true,
+	"ADMIN_TOKEN": true, "API_KEYS": true,
 }
 
 // TestCatalogSanity pins the catalog's own invariants: unique keys, known
@@ -203,19 +190,21 @@ func TestCatalogSecretFlags(t *testing.T) {
 }
 
 // configMetaFixtures are the frontend e2e mock packs that must each carry
-// Catalog() exactly: the shared dashboard pack and the real-world pack
-// (realworld.spec.ts / flows.spec.ts). A pack that drifts from the catalog
-// renders dead rows the backend cannot apply and hides live knobs, while the
-// spec consuming it stays green — which is why every pack is pinned here.
+// Catalog() exactly: the shared dashboard pack and the delta overlay pack
+// (production-shaped rows for the newer specs). A pack that drifts from the
+// catalog renders dead rows the backend cannot apply and hides live knobs,
+// while the spec consuming it stays green — which is why every pack is
+// pinned here.
 var configMetaFixtures = []struct{ name, path string }{
 	{"fixtures", filepath.Join("..", "..", "..", "frontend", "e2e", "fixtures", "config-meta.json")},
-	{"fixtures-realworld", filepath.Join("..", "..", "..", "frontend", "e2e", "fixtures-realworld", "config-meta.json")},
+	{"fixtures-delta", filepath.Join("..", "..", "..", "frontend", "e2e", "fixtures-delta", "config-meta.json")},
 }
 
 // TestConfigMetaFixtureParity asserts that every frontend e2e mock fixture in
 // configMetaFixtures decodes to exactly Catalog(). Run with FP_REGEN_FIXTURE=1
-// to regenerate the fixtures (writes the canonical Go-marshaled JSON; the
-// real-world pack is prettier-formatted, so follow it with `npm run format`).
+// to regenerate the fixtures (writes the canonical Go-marshaled JSON, which
+// HTML-escapes &, < and >; follow it with a prettier pass — `npm run format`
+// in frontend/ — to keep the checked-in style).
 //
 // Packs are compared by decoded value rather than byte-for-byte: a JSON
 // formatter may reflow them (frontend/.prettierignore covers e2e/fixtures/

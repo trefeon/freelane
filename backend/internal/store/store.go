@@ -2,7 +2,7 @@
 // holding log entries, quota snapshots, maturity events, request records,
 // and — since the env-to-DB migration — the DB settings overlay (ADR-0019),
 // the persisted home of the whole config knob set. That includes secrets
-// (AUTH_TOKENS, ADMIN_TOKEN, API_KEYS, WEBHOOK_URL rows): the file is
+// (ADMIN_TOKEN, API_KEYS rows): the file is
 // created and kept at mode 0600 on open, and operators must preserve that
 // when copying or backing the file up. Leaf package by construction: stdlib
 // + the modernc driver + pressly/goose for migrations only, zero internal
@@ -177,11 +177,12 @@ func (s *Store) MigrateStatus() MigrateStatus {
 	return out
 }
 
-// defaultDBPath is the DB file used when DB_PATH is unset: ./data/freebuff.db
+// defaultDBPath is the DB file used when DB_PATH is unset: ./data/freelane.db
 // relative to the process working directory (bind-only: the compose host dir
-// mounted at /app/state, so ./data/freebuff.db under WORKDIR; the settings
-// overlay in that DB beats .env).
-const defaultDBPath = "data/freebuff.db"
+// mounted at /app/state, so ./data/freelane.db under WORKDIR; the settings
+// overlay in that DB beats .env). Existing installs that configured DB_PATH
+// explicitly keep their file; there is no fallback read of the old default.
+const defaultDBPath = "data/freelane.db"
 
 // busyTimeoutMillis is how long every connection waits for the writer in
 // front of it before giving up. It has to be a CONNECTION property, not a
@@ -238,7 +239,7 @@ func sqliteDSN(path string) string {
 }
 
 // DBPathFromEnv resolves the SQLite file: DB_PATH wins (blank counts as
-// unset), otherwise the ./data/freebuff.db default. Callers log the resolved
+// unset), otherwise the ./data/freelane.db default. Callers log the resolved
 // value so a mis-pointed env is visible at startup.
 func DBPathFromEnv() string {
 	if v := strings.TrimSpace(os.Getenv("DB_PATH")); v != "" {
@@ -342,7 +343,7 @@ func OpenWithStatus(path string) (*Store, MigrateStatus, error) {
 		}
 	}
 	// The settings table holds secrets since the env-to-DB migration
-	// (AUTH_TOKENS, ADMIN_TOKEN, API_KEYS, WEBHOOK_URL overlay rows), so
+	// (ADMIN_TOKEN, API_KEYS overlay rows), so
 	// the file is kept at 0600: a fresh create inherits umask-loosened
 	// modes, and a pre-migration file may still be 0644. Best-effort is
 	// not enough for credential material — a chmod failure fails the open

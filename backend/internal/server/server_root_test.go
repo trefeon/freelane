@@ -31,7 +31,7 @@ func TestRootNotFoundWhenDashboardDisabled(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) {
 		c.DashboardEnabled = false
-	}, testutil.NewMock())
+	}, testutil.NewLane())
 	defer ts.Close()
 
 	resp := get(t, ts.URL+"/", "")

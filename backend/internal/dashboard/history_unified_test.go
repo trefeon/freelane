@@ -3,7 +3,6 @@ package dashboard
 import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
-	"freelane/backend/internal/pool"
 	"freelane/backend/internal/store"
 	"log/slog"
 	"net/http"
@@ -34,15 +33,14 @@ func waitSpillDrained(t *testing.T, d *Dashboard) {
 }
 
 // I1: every history mutation is visible to the next read synchronously —
-// before the background flush lands. Quota samples surface in the quota
-// history reader, maturity events in the maturity reader, pages upserts in
+// before the background flush lands. Pages upserts surface in
 // PendingPageState, log records in the logs reader.
 func TestUnifiedStoreSyncVisible(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "i1.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -50,23 +48,12 @@ func TestUnifiedStoreSyncVisible(t *testing.T) {
 	})
 
 	now := store.Millis(time.Now())
-	d.EnqueueQuota(store.QuotaSnapshot{TS: now, TokenIdx: 0, Model: "m", Limit: 75, Recent: 30})
-	d.EnqueueMaturity(store.MaturityEvent{TS: now, TokenIdx: 0, Kind: "touch", Detail: "admit ok"})
 	d.EnqueueRequest(store.RequestRecord{ReqID: "r-i1", TS: now, Endpoint: "/v1/chat/completions", Model: "m", Status: "ok"})
 	d.EnqueuePageState("overview", `{"cards":["a"]}`)
 
-	// All four visible synchronously, with the flush still pending.
-	if got := d.quotaHistoryData(unifiedReqWithQuery(t, "token=0&model=m")).Snapshots; len(got) != 1 || got[0].Recent != 30 {
-		t.Fatalf("quota snapshots = %+v, want [recent 30]", got)
-	}
-	if got := d.maturityHistoryData(unifiedReqWithQuery(t, "token=0")).Events; len(got) != 1 || got[0].Kind != "touch" {
-		t.Fatalf("maturity events = %+v, want [touch]", got)
-	}
-	// Request rows surface through the store query after flush only (the
-	// ring/console views render them via rollups), so I1 for requests is
-	// the spill staging itself: the drain below must deliver it.
-	if n := d.spillPending(); n < 4 {
-		t.Fatalf("spill backlog = %d, want >= 4 staged items", n)
+	// Visible synchronously, with the flush still pending.
+	if n := d.spillPending(); n < 2 {
+		t.Fatalf("spill backlog = %d, want >= 2 staged items", n)
 	}
 	if data, ok := d.PendingPageState("overview"); !ok || data != `{"cards":["a"]}` {
 		t.Fatalf("PendingPageState = %q,%v, want cards,true", data, ok)
@@ -79,20 +66,6 @@ func TestUnifiedStoreSyncVisible(t *testing.T) {
 
 	// And the flush delivers every row to the DB exactly once.
 	waitSpillDrained(t, d)
-	rows, err := st.QuotaHistory(0, "m", 0, 0)
-	if err != nil {
-		t.Fatalf("QuotaHistory: %v", err)
-	}
-	if len(rows) != 1 || rows[0].Recent != 30 {
-		t.Fatalf("persisted quota rows = %+v, want [30]", rows)
-	}
-	evs, err := st.MaturityHistory(0, 0, 0)
-	if err != nil {
-		t.Fatalf("MaturityHistory: %v", err)
-	}
-	if len(evs) != 1 || evs[0].Kind != "touch" {
-		t.Fatalf("persisted maturity rows = %+v, want [touch]", evs)
-	}
 	reqs, err := st.QueryRequests(0, 0)
 	if err != nil {
 		t.Fatalf("QueryRequests: %v", err)
@@ -103,48 +76,17 @@ func TestUnifiedStoreSyncVisible(t *testing.T) {
 	if data, ok, err := st.GetPageState("overview"); err != nil || !ok || data != `{"cards":["b"]}` {
 		t.Fatalf("persisted page = %q,%v,%v, want b,true,nil", data, ok, err)
 	}
-	// Re-reads after flush show no duplicates: staged rows withdrew.
-	if got := d.quotaHistoryData(unifiedReqWithQuery(t, "token=0&model=m")).Snapshots; len(got) != 1 {
-		t.Fatalf("quota snapshots after flush = %d, want 1", len(got))
-	}
-}
-
-// I1 (pool sink): the pool's HistorySink stages through the spill with no
-// disk on the emitting goroutine.
-func TestUnifiedStorePoolSinkSyncVisible(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "i1pool.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
-	t.Cleanup(func() {
-		if err := d.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-	d.RecordMaturity(pool.MaturityHistoryEvent{TS: store.Millis(time.Now()), TokenIdx: 1, Kind: "touch", Detail: "admit ok"})
-	if got := d.maturityHistoryData(unifiedReqWithQuery(t, "token=1")).Events; len(got) != 1 {
-		t.Fatalf("maturity events = %+v, want 1 staged row", got)
-	}
-	waitSpillDrained(t, d)
-	evs, err := st.MaturityHistory(1, 0, 0)
-	if err != nil {
-		t.Fatalf("MaturityHistory: %v", err)
-	}
-	if len(evs) != 1 {
-		t.Fatalf("persisted maturity rows = %d, want 1", len(evs))
-	}
 }
 
 // I2: no disk I/O on the mutation path. With write-call counting enabled,
-// staging five history writes performs zero store writes; the background
-// flush performs at most five (one batched transaction per table).
+// staging history writes performs zero store writes; the background flush
+// performs at most one batched transaction per table.
 func TestUnifiedStoreNoDiskOnMutationPath(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "i2.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -154,8 +96,6 @@ func TestUnifiedStoreNoDiskOnMutationPath(t *testing.T) {
 	store.SetHistoryWriteCounting(true)
 	defer store.SetHistoryWriteCounting(false)
 	now := store.Millis(time.Now())
-	d.EnqueueQuota(store.QuotaSnapshot{TS: now, TokenIdx: 0, Model: "m", Limit: 75, Recent: 30})
-	d.EnqueueMaturity(store.MaturityEvent{TS: now, TokenIdx: 0, Kind: "touch"})
 	d.EnqueueRequest(store.RequestRecord{ReqID: "r-i2", TS: now, Endpoint: "/v1/chat/completions", Status: "ok"})
 	d.EnqueuePageState("overview", `{"a":1}`)
 	d.enqueueSpill(logring.Entry{Level: "INFO", Message: "hello"})
@@ -163,8 +103,8 @@ func TestUnifiedStoreNoDiskOnMutationPath(t *testing.T) {
 		t.Fatalf("store writes during staging = %d, want 0 (no disk on mutation path)", got)
 	}
 	waitSpillDrained(t, d)
-	if got := store.HistoryWriteCount(); got == 0 || got > 5 {
-		t.Fatalf("store writes after flush = %d, want 1..5 (one batch per table)", got)
+	if got := store.HistoryWriteCount(); got == 0 || got > 3 {
+		t.Fatalf("store writes after flush = %d, want 1..3 (one batch per table)", got)
 	}
 }
 
@@ -175,7 +115,7 @@ func TestUnifiedStoreSpillBatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -209,7 +149,7 @@ func TestUnifiedStoreSpillDropsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -218,7 +158,7 @@ func TestUnifiedStoreSpillDropsCounted(t *testing.T) {
 	// Fill past the 1024 buffer without yielding to the consumer. Staging
 	// 2000 items guarantees drops regardless of consumer progress.
 	sent := 0
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		before := d.spillStats()
 		d.enqueueSpill(logring.Entry{Level: "INFO", Message: "flood"})
 		sent++
@@ -240,7 +180,7 @@ func TestUnifiedStoreSpillDropsCounted(t *testing.T) {
 func TestUnifiedStoreEnvUntouched(t *testing.T) {
 	dir := t.TempDir()
 	envPath := filepath.Join(dir, ".env")
-	seed := []byte("ADMIN_TOKEN=seed\nAUTH_TOKENS=x\n")
+	seed := []byte("ADMIN_TOKEN=seed\nLOG_LEVEL=debug\n")
 	if err := os.WriteFile(envPath, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -248,15 +188,13 @@ func TestUnifiedStoreEnvUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
 	})
 	now := store.Millis(time.Now())
-	d.EnqueueQuota(store.QuotaSnapshot{TS: now, TokenIdx: 0, Model: "m", Limit: 75, Recent: 30})
-	d.EnqueueMaturity(store.MaturityEvent{TS: now, TokenIdx: 0, Kind: "touch"})
 	d.EnqueueRequest(store.RequestRecord{ReqID: "r-i4", TS: now, Endpoint: "/v1/chat/completions", Status: "ok"})
 	d.EnqueuePageState("overview", `{"a":1}`)
 	d.enqueueSpill(logring.Entry{Level: "INFO", Message: "hello"})

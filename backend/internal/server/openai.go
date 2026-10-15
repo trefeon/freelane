@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"freelane/backend/internal/convert"
+	"freelane/backend/internal/lanes"
 )
 
 // completions, Responses, embeddings, model catalog) onto the mux. The
@@ -62,18 +63,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			"invalid_request_error", "model_not_found", 0)
 		return
 	}
-	model := s.reg.ResolveModel(rawModel)
+	model := lanes.ResolveModel(rawModel)
 	if !s.modelAllowed(model) {
-		if s.isUnknownModelID(rawModel, model) {
+		if s.isUnknownModelID(model) {
 			// Genuinely unknown id: 404 like GET /v1/models/{model} (and
-			// OpenAI). Known-but-refused (paused, provisioned -max
-			// variant, plan, trial, allowlist) keeps the 400 refusal.
+			// OpenAI). Known-but-refused (allowlist) keeps the 400 refusal.
 			s.writeJSONError(w, http.StatusNotFound,
 				"The model '"+rawModel+"' does not exist", "invalid_request_error", "model_not_found", 0)
 			return
 		}
 		s.writeJSONError(w, http.StatusBadRequest,
-			s.modelRefusalMessage(rawModel, model), "invalid_request_error", "model_unavailable", 0)
+			s.modelRefusalMessage(rawModel), "invalid_request_error", "model_unavailable", 0)
 		return
 	}
 	if msg := validateChatUnsupportedParams(raw); msg != "" {
@@ -202,23 +202,23 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		"unsupported_endpoint", "unsupported_endpoint", 0)
 }
 
-// handleModelRetrieve answers GET /v1/models/{model} for clients querying a single model.
+// handleModelRetrieve answers GET /v1/models/{model} for clients querying a
+// single model: the same lane row the list surface renders, keyed by the id
+// the caller asked for (the path, echoed verbatim).
 func (s *Server) handleModelRetrieve(w http.ResponseWriter, r *http.Request) {
 	modelName := r.PathValue("model")
 	if modelName == "" {
 		s.writeJSONError(w, http.StatusBadRequest, "missing model name in path", "invalid_request_error", "model_not_found", 0)
 		return
 	}
-	model := s.reg.ResolveModel(modelName)
-	if !s.modelAllowed(model) {
+	model := lanes.ResolveModel(modelName)
+	entry, ok := s.laneEntryFor(model)
+	if !ok || !s.modelAllowed(model) {
 		s.writeJSONError(w, http.StatusNotFound, "The model '"+modelName+"' does not exist", "invalid_request_error", "model_not_found", 0)
 		return
 	}
-	created := s.started.Unix()
-	snaps := s.pool.Snapshot()
-	available, status := modelAvailability(model, snaps)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(modelRow(modelName, model, created, available, status, currentAccessTier(snaps), snaps))
+	_ = json.NewEncoder(w).Encode(laneModelRow(entry, modelName, s.started.Unix()))
 }
 
 // proberUserAgents are substrings (lowercased) identifying external

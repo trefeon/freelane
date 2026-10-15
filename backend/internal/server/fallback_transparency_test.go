@@ -1,9 +1,8 @@
-// fallback_transparency_test.go — issue #164: fallback transparency.
+// fallback_transparency_test.go — issue #164: served-model transparency.
 //
 // The gateway must tell clients what model actually served a request:
-//   - x-freebuff-served-model on every successful response naming the
-//     requested model when served directly;
-//   - x-freebuff-fallback ABSENT when no fallback fired;
+//   - x-freelane-served-model on every successful response naming the lane
+//     upstream id that served the turn;
 //   - the response body's model field (chat.completion chunks/body and the
 //     Anthropic message_start/message object) reflecting the served model.
 package server_test
@@ -60,13 +59,13 @@ func parseChunkModels(t *testing.T, body string) []string {
 	return models
 }
 
-// TestFallbackTransparencyDirectOpenAI pins the direct-serving contract: no
-// fallback config, the requested model serves, so x-freebuff-served-model
-// equals the requested model, x-freebuff-fallback is ABSENT, and the body
-// model field — streaming chunks and the non-streaming body — reflects the
-// served model even when the upstream echo lies.
+// TestFallbackTransparencyDirectOpenAI pins the serving contract: no
+// fallback machinery exists, the requested model serves through its lane, so
+// x-freelane-served-model equals the lane upstream id and the body model
+// field — streaming chunks and the non-streaming body — reflects the served
+// model even when the upstream echo lies.
 func TestFallbackTransparencyDirectOpenAI(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// The upstream echoes a DIFFERENT model id than the one it was asked to
 	// serve: the relay must stamp the proxy's served model regardless.
@@ -78,11 +77,8 @@ func TestFallbackTransparencyDirectOpenAI(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("stream status = %d, want 200: %s", resp.StatusCode, data)
 	}
-	if got := resp.Header.Get("x-freebuff-served-model"); got != modelA {
-		t.Errorf("x-freebuff-served-model = %q, want %q (direct serving)", got, modelA)
-	}
-	if got := resp.Header.Get("x-freebuff-fallback"); got != "" {
-		t.Errorf("x-freebuff-fallback = %q, want absent (direct serving)", got)
+	if got := resp.Header.Get("x-freelane-served-model"); got != modelA {
+		t.Errorf("x-freelane-served-model = %q, want %q (direct serving)", got, modelA)
 	}
 	for i, m := range parseChunkModels(t, string(data)) {
 		if m != modelA {
@@ -105,11 +101,8 @@ func TestFallbackTransparencyDirectOpenAI(t *testing.T) {
 	if comp.Model != modelA {
 		t.Errorf("non-stream body model = %q, want %q (served model stamped)", comp.Model, modelA)
 	}
-	if got := resp2.Header.Get("x-freebuff-served-model"); got != modelA {
-		t.Errorf("non-stream x-freebuff-served-model = %q, want %q", got, modelA)
-	}
-	if got := resp2.Header.Get("x-freebuff-fallback"); got != "" {
-		t.Errorf("non-stream x-freebuff-fallback = %q, want absent", got)
+	if got := resp2.Header.Get("x-freelane-served-model"); got != modelA {
+		t.Errorf("non-stream x-freelane-served-model = %q, want %q", got, modelA)
 	}
 }
 
@@ -144,7 +137,7 @@ func parseAnthropicEvents(t *testing.T, body string) []anthropicMessageEvent {
 // surface: message_start (streaming) and the message object (non-streaming)
 // name the served model, and the fallback header stays absent.
 func TestFallbackTransparencyAnthropic(t *testing.T) {
-	direct := testutil.NewMock()
+	direct := testutil.NewLane()
 	defer direct.Close()
 	direct.ChatBody = chatSSE("upstream/echo-model")
 	srvDirect, _ := newTestServer(t, []string{"anthropic-key"}, direct)
@@ -156,11 +149,8 @@ func TestFallbackTransparencyAnthropic(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("direct stream status = %d, want 200: %s", resp.StatusCode, data)
 	}
-	if got := resp.Header.Get("x-freebuff-served-model"); got != modelA {
-		t.Errorf("direct x-freebuff-served-model = %q, want %q", got, modelA)
-	}
-	if got := resp.Header.Get("x-freebuff-fallback"); got != "" {
-		t.Errorf("direct x-freebuff-fallback = %q, want absent", got)
+	if got := resp.Header.Get("x-freelane-served-model"); got != modelA {
+		t.Errorf("direct x-freelane-served-model = %q, want %q", got, modelA)
 	}
 	foundStart := false
 	for _, ev := range parseAnthropicEvents(t, string(data)) {

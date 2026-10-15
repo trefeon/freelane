@@ -19,7 +19,6 @@ package dashboard
 import (
 	"encoding/json"
 	"freelane/backend/internal/config"
-	"freelane/backend/internal/pool"
 )
 
 // AdminAPIQuery is one documented query parameter.
@@ -110,36 +109,6 @@ type RequireLoginResponse struct {
 	RequireLogin bool   `json:"require_login"`
 }
 
-// LoginStartResponse is the POST /admin/login/start answer: the device-flow
-// poll key plus the browser URL.
-type LoginStartResponse struct {
-	ExpiresAt   string `json:"expires_at"`
-	Fingerprint string `json:"fingerprint"`
-	FlowID      string `json:"flow_id"`
-	LoginURL    string `json:"login_url"`
-}
-
-// LoginPendingResponse is the pending login/status answer: status alone.
-type LoginPendingResponse struct {
-	Status string `json:"status"`
-}
-
-// LoginCompletedResponse is the completed login/status answer: it always
-// carries token_index (even index 0 — no omitempty) plus the upstream user
-// name on the final poll.
-type LoginCompletedResponse struct {
-	Status     string `json:"status"`
-	TokenIndex int    `json:"token_index"`
-	User       string `json:"user,omitempty"`
-}
-
-// LoginErrorResponse is the login/status answer when persisting the new
-// token failed.
-type LoginErrorResponse struct {
-	Message string `json:"message"`
-	Status  string `json:"status"`
-}
-
 // --- settings / pages / config ---
 
 // SettingsEntry is one GET /admin/api/settings row: the effective display
@@ -221,86 +190,16 @@ type VersionResponse struct {
 	UpdateURL      string `json:"update_url"`
 }
 
-// TokenAddRequest is the POST /admin/tokens/add body (raw upstream token).
-type TokenAddRequest struct {
-	Token string `json:"token"`
-}
-
-// StreakTouchResponse is the POST /admin/tokens/streak-touch answer: the
-// per-token touch outcomes plus the total count (the handler's {ok,
-// results, total} envelope, byte-identical key order).
-type StreakTouchResponse struct {
-	OK      bool                       `json:"ok"`
-	Results []pool.MaturityTouchResult `json:"results"`
-	Total   int                        `json:"total"`
-}
-
-// TokenSwapRequest is the POST /admin/tokens/swap body: index pairs in any
-// of the accepted key shapes (i/j, from/to, index) plus the passthrough
-// action/direction strings the route handler forwards.
-type TokenSwapRequest struct {
-	Action string `json:"action,omitempty"`
-	Dir    string `json:"direction,omitempty"`
-	From   *int   `json:"from,omitempty"`
-	I      *int   `json:"i,omitempty"`
-	Idx    *int   `json:"index,omitempty"`
-	J      *int   `json:"j,omitempty"`
-	To     *int   `json:"to,omitempty"`
-}
-
-// TokenRemoveRequest is the POST /admin/tokens/remove body: the pool index
-// to drop (either key; absent removes the last token).
-type TokenRemoveRequest struct {
-	Index *int `json:"index,omitempty"`
-	Token *int `json:"token,omitempty"`
-}
-
-// SpawnSessionRequest is the POST /admin/tokens/{id}/session body.
-type SpawnSessionRequest struct {
-	Model string `json:"model,omitempty"`
-}
-
 // --- system ---
 
 // ReloadResponse is the POST /admin/reload answer.
 type ReloadResponse struct {
-	AuthTokens int    `json:"auth_tokens"`
-	Message    string `json:"message"`
-	Status     string `json:"status"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
 }
 
 // RestartResponse is the POST /admin/restart answer.
 type RestartResponse struct {
-	Message string `json:"message"`
-	OK      bool   `json:"ok"`
-}
-
-// DiagResponse is the POST /admin/diag answer.
-type DiagResponse struct {
-	Checks []DiagCheck `json:"checks"`
-}
-
-// SmokeRequest is the POST /admin/smoke body (Token names a pool token index).
-type SmokeRequest struct {
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
-	Token  string `json:"token"`
-}
-
-// SmokeResponse is the POST /admin/smoke answer (zero-cost upstream probe
-// with a bounded SSE preview).
-type SmokeResponse struct {
-	Model   string    `json:"model"`
-	Ms      int64     `json:"ms"`
-	OK      bool      `json:"ok"`
-	Phases  []PhaseKV `json:"phases"`
-	Preview string    `json:"preview"`
-	Token   string    `json:"token"`
-}
-
-// SmokeDisabledResponse is the POST /admin/smoke 404 answer when the
-// DEVTOOLS_ENABLED gate is off.
-type SmokeDisabledResponse struct {
 	Message string `json:"message"`
 	OK      bool   `json:"ok"`
 }
@@ -313,23 +212,34 @@ type PlaygroundRequest struct {
 	Stream bool   `json:"stream"`
 }
 
+// ConfigDefaultsResponse is the GET /admin/api/config/defaults answer: the
+// catalog key → shipped default plus the loader-fallback notes for the
+// queue keys the strategy badge classifies with.
+type ConfigDefaultsResponse struct {
+	Defaults map[string]string `json:"defaults"`
+}
+
+// QueueDefaults carries the loader fallbacks for the queue strategy knobs,
+// mirrored from config.Load (config_load.go): the values the gateway runs
+// with when the key is absent or unparseable.
+type QueueDefaults struct {
+	QueueWaitSecs  int `json:"queue_wait_secs"`
+	BalanceMinSecs int `json:"balance_min_secs"`
+	BalanceMaxSecs int `json:"balance_max_secs"`
+}
+
 // AdminAPIPaths is the OpenAPI registry: one row per admin_manifest.json
 // entry, in manifest order. The emitter (backend/cmd/openapi-emit) fails on
 // any manifest row missing here, so the table and the manifest ship as one
 // commit — same invariant as the server route mapper.
 func AdminAPIPaths() []AdminAPIPath {
-	liveView := []AdminAPIQuery{{Name: "view", Description: "view=live returns the hot-poll subset (live numbers only); absent returns the full shape"}}
 	return []AdminAPIPath{
 		{Method: "POST", Path: "/admin/reload", OperationID: "reload", Summary: "Reload configuration from disk and apply live (Bearer ADMIN_TOKEN)", Auth: "adminToken", Kind: AdminAPIKindJSON, Response: ReloadResponse{}},
 		{Method: "GET", Path: "/admin/login", OperationID: "loginPage", Summary: "Login page shell (HTML)", Auth: "none", Kind: AdminAPIKindPage},
 		{Method: "POST", Path: "/admin/login", OperationID: "login", Summary: "Dashboard login (sets the fb_admin session cookie; 302 to /admin on success)", Auth: "none", Kind: AdminAPIKindJSON, Request: LoginRequest{}, Response: ResultEnvelope{}},
 		{Method: "POST", Path: "/admin/logout", OperationID: "logout", Summary: "Dashboard logout (clears the fb_admin session cookie)", Auth: "none", Kind: AdminAPIKindJSON, Response: LogoutResponse{}},
 
-		{Method: "GET", Path: "/admin/api/overview", OperationID: "getOverview", Summary: "Overview view model (pool, models, quota, upstream sync)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: overviewData{}, Query: liveView},
-		{Method: "GET", Path: "/admin/api/tokens", OperationID: "getTokens", Summary: "Token cards view model", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: tokensData{}, Query: liveView},
-		{Method: "GET", Path: "/admin/api/models", OperationID: "getModels", Summary: "Full model catalog view model (tiers, withdrawal and live offer state)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: modelsData{}},
 		{Method: "GET", Path: "/admin/api/traces", OperationID: "getTraces", Summary: "Recent chat traces", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: tracesData{}},
-		{Method: "GET", Path: "/admin/api/setup", OperationID: "getSetup", Summary: "Setup wizard view model", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: setupData{}},
 		{Method: "GET", Path: "/admin/api/config", OperationID: "getConfig", Summary: "Effective config + live .env export (sensitive)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: configData{}},
 		{Method: "GET", Path: "/admin/api/config/meta", OperationID: "getConfigMeta", Summary: "Configuration catalog (the settings form schema)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: []config.KeyDef{}},
 		{Method: "GET", Path: "/admin/api/settings", OperationID: "getSettings", Summary: "DB settings overlay: effective values plus source tiers", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: SettingsListResponse{}},
@@ -338,25 +248,16 @@ func AdminAPIPaths() []AdminAPIPath {
 		{Method: "GET", Path: "/admin/api/pages/{id}", OperationID: "getPageState", Summary: "Per-page UI snapshot (absent row reads back empty, never 404)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: PageStateResponse{}},
 		{Method: "PUT", Path: "/admin/api/pages/{id}", OperationID: "putPageState", Summary: "Upsert one per-page UI snapshot (data must be a JSON object)", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: PageStateRequest{}, Response: ResultEnvelope{}},
 		{Method: "GET", Path: "/admin/api/logs", OperationID: "getLogs", Summary: "Recent log ring view model", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: logsData{}, Query: []AdminAPIQuery{{Name: "level", Description: "Log level filter"}, {Name: "msg", Description: "Message substring filter"}, {Name: "window", Description: "View window override (Go duration, clamped to 1m..168h)"}}},
-		{Method: "GET", Path: "/admin/api/quota/history", OperationID: "getQuotaHistory", Summary: "Per-model quota samples", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: quotaHistoryData{}, Query: []AdminAPIQuery{{Name: "token", Description: "Pool token index (-1 disables)", Required: true}, {Name: "model", Description: "Model id", Required: true}, {Name: "since", Description: "Unix-millis lower bound"}, {Name: "limit", Description: "Max samples (default 500)"}}},
-		{Method: "GET", Path: "/admin/api/maturity/history", OperationID: "getMaturityHistory", Summary: "Streak/standing transitions", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: maturityHistoryData{}, Query: []AdminAPIQuery{{Name: "token", Description: "Pool token index", Required: true}, {Name: "since", Description: "Unix-millis lower bound"}, {Name: "limit", Description: "Max events (default 200)"}}},
 		{Method: "GET", Path: "/admin/api/logs/history", OperationID: "getLogsHistory", Summary: "Persisted log records", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: logsHistoryData{}, Query: []AdminAPIQuery{{Name: "level", Description: "Log level filter"}, {Name: "msg", Description: "Message substring filter"}, {Name: "req_id", Description: "Request id filter"}, {Name: "since", Description: "Unix-millis lower bound"}, {Name: "until", Description: "Unix-millis upper bound"}, {Name: "limit", Description: "Max records (default 500)"}}},
 		{Method: "GET", Path: "/admin/api/logs/rollup", OperationID: "getLogsRollup", Summary: "Request-outcome rollup: counts, group-bys, error rate, TTFB percentiles, time buckets", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: logsRollupData{}, Query: []AdminAPIQuery{{Name: "since", Description: "Unix-millis lower bound (default 0, clamped to 168h)"}, {Name: "until", Description: "Unix-millis upper bound (default now)"}, {Name: "bucket_ms", Description: "Time-bucket width in millis (default 300000)"}}},
 		{Method: "GET", Path: "/admin/api/logs/export", OperationID: "exportLogs", Summary: "Streamed versioned export of request_records plus log_entries", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: logsExportDoc{}, Query: []AdminAPIQuery{{Name: "since", Description: "Unix-millis lower bound (default 0, clamped to 168h)"}, {Name: "until", Description: "Unix-millis upper bound (default now)"}}},
 		{Method: "POST", Path: "/admin/api/logs/import", OperationID: "importLogs", Summary: "Gap-fill restore of an export document (INSERT OR IGNORE, 64MB cap)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: logsImportReport{}},
 		{Method: "GET", Path: "/admin/api/activity/rollup", OperationID: "getActivityRollup", Summary: "Per-day/per-hour UTC request buckets with error counts (pre-aggregated GROUP BYs)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: activityRollupData{}, Query: []AdminAPIQuery{{Name: "since", Description: "Unix-millis lower bound (default 0, clamped to 168h)"}, {Name: "until", Description: "Unix-millis upper bound (default now)"}, {Name: "granularity", Description: "day (default) | hour"}}},
 		{Method: "GET", Path: "/admin/api/activity/top", OperationID: "getActivityTop", Summary: "TopN models or token lanes by volume (capped, ties alphabetical)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: activityTopData{}, Query: []AdminAPIQuery{{Name: "since", Description: "Unix-millis lower bound (default 0, clamped to 168h)"}, {Name: "until", Description: "Unix-millis upper bound (default now)"}, {Name: "dimension", Description: "model (default) | token"}, {Name: "limit", Description: "Max rows (default 10, clamped to 100)"}}},
-		{Method: "GET", Path: "/admin/api/metrics", OperationID: "getMetrics", Summary: "Latency and throughput view model", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: metricsData{}},
 		{Method: "GET", Path: "/admin/api/usage", OperationID: "getUsage", Summary: "Token usage log: range totals plus per-entry detail (9Router-style overview)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: usageData{}, Query: []AdminAPIQuery{{Name: "range", Description: "today (default) | 24h | 7d | 30d | 60d"}, {Name: "group_by", Description: "key returns the per-client-key aggregation (keys[] with key_id hex(sha256)[:16]) alongside the range view"}}},
 		{Method: "GET", Path: "/admin/api/version", OperationID: "getVersion", Summary: "Running version plus update check", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: VersionResponse{}, Query: []AdminAPIQuery{{Name: "force", Description: "force=true invalidates the cached update check"}}},
-		{Method: "GET", Path: "/admin/api/events", OperationID: "events", Summary: "Server-sent event stream (dashboard live updates)", Auth: "dashboard", Kind: AdminAPIKindSSE},
-		{Method: "GET", Path: "/admin/api/probe-status", OperationID: "getProbeStatus", Summary: "Smart-probe scheduler per-token due state (cheap predicate reads, no upstream traffic)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: ProbeStatusResponse{}},
+		{Method: "GET", Path: "/admin/api/events", OperationID: "events", Summary: "Server-sent event stream (dashboard keep-alive)", Auth: "dashboard", Kind: AdminAPIKindSSE},
 		{Method: "GET", Path: "/admin/api/auth/status", OperationID: "getAuthStatus", Summary: "Dashboard auth state (login mode, factory-default check)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: AuthStatusResponse{}},
-		{Method: "GET", Path: "/admin/api/notices", OperationID: "getNotices", Summary: "Upstream announcements and live broadcasts", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: NoticesResponse{}},
-		{Method: "GET", Path: "/admin/api/ads/summary", OperationID: "getAdsSummary", Summary: "Ad-leg firing totals (auction/impression/streak, credits, per-provider and per-surface)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: pool.AdSummary{}},
-		{Method: "GET", Path: "/admin/api/ads/legs", OperationID: "getAdsLegs", Summary: "Recent ad-leg firing events, newest first (titles/brands only, never URLs)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: []pool.AdLegEvent{}, Query: []AdminAPIQuery{{Name: "limit", Description: "Max events, newest first (default 50, capped at 200)"}}},
-		{Method: "GET", Path: "/admin/api/pool/next-account", OperationID: "getNextAccount", Summary: "Head-of-walk lane hint for a model (read-only spill-order eligibility; ok=false names no lane)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: NextAccountResponse{}, Query: []AdminAPIQuery{{Name: "model", Description: "Model id (empty = any-model: unanimous pins resolve, split pins name no lane)"}}},
-		{Method: "GET", Path: "/admin/api/config/defaults", OperationID: "getConfigDefaults", Summary: "Catalog key defaults plus queue loader fallbacks (the single GET defaults source)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: ConfigDefaultsResponse{}},
 
 		{Method: "GET", Path: "/admin", OperationID: "spaRoot", Summary: "SPA shell (HTML)", Auth: "dashboard", Kind: AdminAPIKindPage},
 		{Method: "GET", Path: "/admin/", OperationID: "spaRootSlash", Summary: "SPA shell (HTML)", Auth: "dashboard", Kind: AdminAPIKindPage},
@@ -370,80 +271,11 @@ func AdminAPIPaths() []AdminAPIPath {
 		{Method: "GET", Path: "/admin/metrics", OperationID: "spaMetrics", Summary: "SPA shell (HTML)", Auth: "dashboard", Kind: AdminAPIKindPage},
 
 		{Method: "POST", Path: "/admin/playground/chat", OperationID: "playgroundChat", Summary: "Prompt through the real chat handler with streaming forced (SSE answer)", Auth: "sensitive", Kind: AdminAPIKindSSE, Request: PlaygroundRequest{}},
-		{Method: "POST", Path: "/admin/login/start", OperationID: "loginStart", Summary: "Start a device-login browser flow (?isolated=false for the stable fingerprint)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: LoginStartResponse{}, Query: []AdminAPIQuery{{Name: "isolated", Description: "isolated=false requests the stable machine fingerprint"}}},
-		{Method: "GET", Path: "/admin/login/status", OperationID: "loginStatus", Summary: "Poll one device-login flow (pending: status alone; completed: token_index plus user)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: LoginCompletedResponse{}, Query: []AdminAPIQuery{{Name: "fingerprint", Description: "Full fingerprint id from login/start", Required: true}}},
 		{Method: "POST", Path: "/admin/config", OperationID: "saveConfig", Summary: "Write the raw .env text, reload and report restart-only/overridden keys", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: "", Response: ConfigSaveResponse{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/unlock", OperationID: "tokenUnlock", Summary: "Return one token to rotation", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/lock", OperationID: "tokenLock", Summary: "Take one token out of rotation", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/unlock-lock", OperationID: "tokenUnlockLock", Summary: "Unlock then immediately re-lock (cooldown reset)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/finish", OperationID: "tokenFinish", Summary: "FINISH one token's upstream runs", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/drop-session", OperationID: "tokenDropSession", Summary: "Drop one token's upstream session", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/refund-refresh", OperationID: "tokenRefundRefresh", Summary: "Replay one token's parked pending-refund DELETE (same instance; drops the result if the account changed)", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/test", OperationID: "tokenTest", Summary: "Zero-cost upstream probe of one token", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/test-all", OperationID: "tokensTestAll", Summary: "Zero-cost upstream probe of all tokens", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: []pool.ProbeTokenOutcome{}},
-		{Method: "POST", Path: "/admin/tokens/streak-touch", OperationID: "tokensStreakTouch", Summary: "Run on-demand streak touches for eligible accounts", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: StreakTouchResponse{}},
-		{Method: "POST", Path: "/admin/tokens/{id}/session", OperationID: "tokenSpawnSession", Summary: "Ensure one token's upstream session for a model", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: SpawnSessionRequest{}, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/add", OperationID: "tokenAdd", Summary: "Add one upstream token to the pool and persist to .env", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: TokenAddRequest{}, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/remove", OperationID: "tokenRemove", Summary: "Remove one pool token (absent index removes the last)", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: TokenRemoveRequest{}, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/tokens/swap", OperationID: "tokenSwap", Summary: "Swap two pool positions", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: TokenSwapRequest{}, Response: ResultEnvelope{}},
-		{Method: "POST", Path: "/admin/diag", OperationID: "diag", Summary: "Configuration and upstream reachability checks", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: DiagResponse{}},
 		{Method: "POST", Path: "/admin/api/change-password", OperationID: "changePassword", Summary: "Rotate the admin dashboard password", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: ChangePasswordRequest{}, Response: ChangePasswordResponse{}},
 		{Method: "POST", Path: "/admin/api/require-login", OperationID: "requireLogin", Summary: "Enable/disable dashboard login (open mode is loopback-only)", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: RequireLoginRequest{}, Response: RequireLoginResponse{}},
-		{Method: "POST", Path: "/admin/smoke", OperationID: "smoke", Summary: "Zero-cost upstream probe with SSE preview (DEVTOOLS_ENABLED gate)", Auth: "sensitive", Kind: AdminAPIKindJSON, Request: SmokeRequest{}, Response: SmokeResponse{}},
 		{Method: "POST", Path: "/admin/restart", OperationID: "restart", Summary: "Validate config and restart the gateway process", Auth: "sensitive", Kind: AdminAPIKindJSON, Response: RestartResponse{}},
+		{Method: "GET", Path: "/admin/api/config/defaults", OperationID: "getConfigDefaults", Summary: "Catalog key defaults plus queue loader fallbacks (the single GET defaults source)", Auth: "dashboard", Kind: AdminAPIKindJSON, Response: ConfigDefaultsResponse{}},
 		{Method: "GET", Path: "/admin/assets/", OperationID: "assets", Summary: "Static dashboard assets", Auth: "none", Kind: AdminAPIKindPage},
 	}
-}
-
-// --- contract-sweep additive surface (Track S, merged from the retired
-// dashboard_contract.go): backend-hint replacements for the frontend
-// ponytail mirrors. All three are pure reads over the live
-// snapshot/config — no pool/session/convert/relay behavior change.
-//
-//  1. GET /admin/api/pool/next-account?model= — the head-of-walk hint that
-//     replaces frontend predictNextAccount (which reimplemented
-//     spill_order eligibility minus Freebucks caps).
-//  2. pins/pins_error on the tokens payloads — the canonical PIN_MODEL
-//     view that replaces the frontend parsePinEntries/distinctPinModels
-//     mirror (Go owns the parse via config.ParsePinModel).
-//  3. GET /admin/api/config/defaults — the single GET config/defaults
-//     source (Go owns the values; the frontend deletes its loader-mirror
-//     constants).
-
-// NextAccountResponse is the GET /admin/api/pool/next-account answer: the
-// head-of-walk lane, or ok=false with no lane (never a guess — the caller
-// renders the rule text without a name).
-type NextAccountResponse struct {
-	OK          bool   `json:"ok"`
-	Index       int    `json:"index,omitempty"`
-	Email       string `json:"email,omitempty"`
-	AccountID   string `json:"account_id,omitempty"`
-	Warm        bool   `json:"warm,omitempty"`
-	PinnedModel string `json:"pinned_model,omitempty"`
-	Model       string `json:"model,omitempty"`
-}
-
-// PinEntry is one canonical PIN_MODEL entry: stable account key → model.
-type PinEntry struct {
-	Key   string `json:"key"`
-	Model string `json:"model"`
-}
-
-// ConfigDefaultsResponse is the GET /admin/api/config/defaults answer: the
-// catalog key → shipped default plus the loader-fallback notes for the
-// queue keys the strategy badge classifies with.
-type ConfigDefaultsResponse struct {
-	Defaults map[string]string `json:"defaults"`
-}
-
-// QueueDefaults carries the loader fallbacks for the four strategy knobs,
-// mirrored from config.Load (config_load.go): the values the gateway runs
-// with when the key is absent or unparseable.
-type QueueDefaults struct {
-	QueueWaitSecs    int `json:"queue_wait_secs"`
-	QueueDepth       int `json:"queue_depth"`
-	SlotsPerAccount  int `json:"slots_per_account"`
-	MaxSpillAccounts int `json:"max_spill_accounts"`
-	BalanceMinSecs   int `json:"balance_min_secs"`
-	BalanceMaxSecs   int `json:"balance_max_secs"`
 }

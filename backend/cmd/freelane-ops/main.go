@@ -1,15 +1,14 @@
 // Command freelane-ops is the operator one-off companion to the
-// freelane serve binary: interactive client setup, self-update,
-// OS service registration, and single-token re-authentication. These
-// modes never serve traffic; the default serve path (gateway + dashboard)
-// lives in backend/cmd/freelane and does not link these packages.
+// freelane serve binary: interactive client setup, self-update, and OS
+// service registration. These modes never serve traffic; the default serve
+// path (gateway + dashboard) lives in backend/cmd/freelane and does not link
+// these packages.
 package main
 
 import (
 	"flag"
 	"fmt"
 	"freelane/backend/internal/cli"
-	"freelane/backend/internal/cli/refreshtoken"
 	"freelane/backend/internal/cli/service"
 	"freelane/backend/internal/cli/setup"
 	"freelane/backend/internal/cli/update"
@@ -21,27 +20,22 @@ import (
 var version = "dev"
 
 func main() {
-	configPath := flag.String("config", "", "path to an optional JSON config file (keys mirror env names)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	showUpdate := flag.Bool("update", false, "check for and download the latest release update")
 	showSetup := flag.Bool("setup", false, "run interactive client configuration helper (writes client files)")
 	installService := flag.Bool("install-service", false, "register the current binary as a background service and start it (Task Scheduler / systemd --user / launchd)")
 	uninstallService := flag.Bool("uninstall-service", false, "stop and unregister the background service")
 	serviceStatus := flag.Bool("service-status", false, "check whether the background service is registered and running (exit 0 registered, 1 not)")
-	autoYes := flag.Bool("yes", false, "auto-confirm prompts during setup (headless-only modifier for -setup and -refresh-token)")
-	refreshToken := flag.Int("refresh-token", -1, "re-authenticate token #N in .env via the headless login flow and exit (interactive: start, print login URL, poll; with -yes and GITHUB_USER/GITHUB_PASSWORD/GITHUB_TOTP set: protocol login)")
+	autoYes := flag.Bool("yes", false, "auto-confirm prompts during setup (headless-only modifier for -setup)")
 	flag.Parse()
 
-	if w := cli.ModeFlagsExclusiveWarning(*showUpdate, *showSetup, *installService, *uninstallService, *serviceStatus, *refreshToken >= 0); w != "" {
+	if w := cli.ModeFlagsExclusiveWarning(*showUpdate, *showSetup, *installService, *uninstallService, *serviceStatus); w != "" {
 		fmt.Fprintln(os.Stderr, w)
 	}
 
 	if *showVersion {
 		fmt.Println("freelane-ops", version)
 		os.Exit(0)
-	}
-	if *refreshToken >= 0 {
-		refreshtoken.Run(*configPath, *refreshToken, *autoYes)
 	}
 	if *showUpdate {
 		update.Run(version)

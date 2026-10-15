@@ -9,18 +9,12 @@ import (
 	"testing"
 )
 
-// Phase 3 client surfaces, second half: the OMP floor-capability reminder
-// rides the shared envelope on every surface (§3.1), Codex apply_patch
-// strictness (§3.3), OpenClaw transport fit (§3.5), Hermes + Claude Code
-// baselines (§3.6). Streaming reshape/fan-out/fallback parity lives in
+// Phase 3 client surfaces, second half: the OMP floor-only wire holds on
+// every surface (§3.1), Codex apply_patch strictness (§3.3), OpenClaw
+// transport fit (§3.5), Hermes + Claude Code baselines (§3.6). Streaming
+// reshape/fan-out/fallback parity lives in
 // conformance_phase3_streaming_test.go +
 // conformance_phase3_responses_test.go.
-
-// floorReminderSentinel guards the prompt nudge appended for OMP-floor-only
-// turns (upstream/chat.go ompFloorReminderSentinel). Schema stays
-// authoritative; the prompt is advisory — this pins the nudge is present,
-// never that the model obeyed it.
-const floorReminderSentinel = "callable by name with these exact arguments though absent from tools"
 
 // phase3ContentTurn serves one upstream text turn for non-streaming relays.
 func phase3ContentTurn(w http.ResponseWriter, id string) {
@@ -33,16 +27,16 @@ func phase3ContentTurn(w http.ResponseWriter, id string) {
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
-// TestPhase3FloorReminderAllSurfaces pins the §3.1 reminder equivalent: an
-// OMP-family turn carries the harness-only capability nudge in its upstream
-// system message on chat, Anthropic, AND Responses — while the wire keeps
-// the 16 canonical defs with zero riders.
-func TestPhase3FloorReminderAllSurfaces(t *testing.T) {
+// TestPhase3FloorOnlyWireAllSurfaces pins §3.1 on the lane path: an
+// OMP-family turn goes floor-only on chat, Anthropic, AND Responses — the
+// client's rider defs are replaced by the canonical floor schemas with no
+// virtualized names on the wire.
+func TestPhase3FloorOnlyWireAllSurfaces(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
 	t.Run("chat", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r1") }
 		ts, _ := newTestServer(t, nil, mock)
@@ -52,12 +46,9 @@ func TestPhase3FloorReminderAllSurfaces(t *testing.T) {
 			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
 		}
 		assertFloorOnlyWire(t, mock)
-		if recorded := mock.LastChatBody(); !strings.Contains(recorded, floorReminderSentinel) {
-			t.Errorf("upstream chat body missing floor reminder: %s", truncate(recorded, 400))
-		}
 	})
 	t.Run("anthropic", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r2") }
 		ts, _ := newTestServer(t, nil, mock)
@@ -68,12 +59,9 @@ func TestPhase3FloorReminderAllSurfaces(t *testing.T) {
 			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
 		}
 		assertFloorOnlyWire(t, mock)
-		if recorded := mock.LastChatBody(); !strings.Contains(recorded, floorReminderSentinel) {
-			t.Errorf("upstream body (via Anthropic) missing floor reminder: %s", truncate(recorded, 400))
-		}
 	})
 	t.Run("responses", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r3") }
 		ts, _ := newTestServer(t, nil, mock)
@@ -83,31 +71,7 @@ func TestPhase3FloorReminderAllSurfaces(t *testing.T) {
 			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
 		}
 		assertFloorOnlyWire(t, mock)
-		if recorded := mock.LastChatBody(); !strings.Contains(recorded, floorReminderSentinel) {
-			t.Errorf("upstream body (via Responses) missing floor reminder: %s", truncate(recorded, 400))
-		}
 	})
-}
-
-// TestPhase3NonFamilyNoReminder pins the negative: a generic turn never
-// carries the OMP nudge on any surface (byte-identical envelope).
-func TestPhase3NonFamilyNoReminder(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short mode")
-	}
-	mock := testutil.NewMock()
-	defer mock.Close()
-	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3r4") }
-	ts, _ := newTestServer(t, nil, mock)
-	body := `{"model":"` + modelA + `","messages":[{"role":"user","content":"go"}],"stream":false,` +
-		`"tools":[{"type":"function","function":{"name":"bash","description":"b","parameters":{"type":"object","properties":{"command":{"type":"string"}}}}}]}`
-	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", []byte(body), nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, truncate(string(data), 300))
-	}
-	if recorded := mock.LastChatBody(); strings.Contains(recorded, floorReminderSentinel) {
-		t.Errorf("generic turn carries the OMP reminder: %s", truncate(recorded, 300))
-	}
 }
 
 // TestPhase3CodexApplyPatchStrictness pins §3.3 Responses-only strictness
@@ -131,7 +95,7 @@ func TestPhase3CodexApplyPatchStrictness(t *testing.T) {
 			`"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"}}`
 	}
 	t.Run("turn", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -179,7 +143,7 @@ func TestPhase3CodexApplyPatchStrictness(t *testing.T) {
 		}
 	})
 	t.Run("auth", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) { phase3ContentTurn(w, "cmpl-p3cx") }
 		ts, _ := newTestServer(t, []string{"sk-codex"}, mock)
@@ -210,7 +174,7 @@ func TestPhase3OpenClawTransportFit(t *testing.T) {
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}
 	t.Run("chat", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = ocTurn
 		ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -232,7 +196,7 @@ func TestPhase3OpenClawTransportFit(t *testing.T) {
 		}
 	})
 	t.Run("responses", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = ocTurn
 		ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -271,7 +235,7 @@ func TestPhase3OpenClawTransportFit(t *testing.T) {
 		}
 	})
 	t.Run("anthropic", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = ocTurn
 		ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -313,7 +277,7 @@ func TestPhase3HermesChatBaseline(t *testing.T) {
 		t.Skip("short mode")
 	}
 	t.Run("models", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		ts, _ := newTestServer(t, []string{"h-key"}, mock)
 		resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models", nil,
@@ -326,7 +290,7 @@ func TestPhase3HermesChatBaseline(t *testing.T) {
 		}
 	})
 	t.Run("chat", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -367,7 +331,7 @@ func TestPhase3ClaudeCodeMappedBaseline(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

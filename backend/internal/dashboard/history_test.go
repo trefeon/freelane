@@ -13,7 +13,7 @@ import (
 
 func testHistoryDashboard(t *testing.T, logs *logring.Handler, st *store.Store) *Dashboard {
 	t.Helper()
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), logs, WithHistory(st))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), logs, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -75,7 +75,7 @@ func TestHistorySpillRoundTrip(t *testing.T) {
 
 // Close without WithHistory is a safe no-op; the dashboard runs live-only.
 func TestHistoryCloseWithoutStore(t *testing.T) {
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil)
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), nil)
 	if err := d.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestHistoryCloseWithoutStore(t *testing.T) {
 // A nil store option keeps every history path dark: no consumer, no tap.
 func TestHistoryNilStoreOption(t *testing.T) {
 	logs := logring.NewHandler(slog.NewTextHandler(io.Discard, nil), 4)
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), logs, WithHistory(nil))
+	d := New(func() *config.Config { return &config.Config{} }, slog.Default(), logs, WithHistory(nil))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -96,38 +96,5 @@ func TestHistoryNilStoreOption(t *testing.T) {
 	slog.New(logs).Info("live only")
 	if got := logs.Recent(1); len(got) != 1 {
 		t.Fatalf("ring holds %d, want 1", len(got))
-	}
-}
-
-// The full-view sampler persists change points, not per-poll duplicates:
-// same state twice writes once; a moved counter writes again.
-func TestSampleQuotaDedupes(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	d := New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil, WithHistory(st))
-	t.Cleanup(func() {
-		if err := d.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-	reset := time.Date(2026, 9, 7, 7, 0, 0, 0, time.UTC)
-	d.sampleQuota(0, "m", 75, 30, reset, "")
-	d.sampleQuota(0, "m", 75, 30, reset, "")
-	d.sampleQuota(0, "m", 75, 31, reset, "")
-	// The mem-swap is synchronous (two distinct change points staged, the
-	// duplicate deduped), but the DB write rides the spill: only the two
-	// staged rows are visible before the flush. Poll the drain, never sleep.
-	deadline := time.Now().Add(10 * time.Second)
-	for d.spillPending() > 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	rows, err := st.QuotaHistory(0, "m", 0, 0)
-	if err != nil {
-		t.Fatalf("QuotaHistory: %v", err)
-	}
-	if len(rows) != 2 || rows[0].Recent != 30 || rows[1].Recent != 31 {
-		t.Fatalf("rows = %+v, want [30 31]", rows)
 	}
 }

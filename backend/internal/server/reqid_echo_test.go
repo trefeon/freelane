@@ -19,7 +19,7 @@ var reqIDEchoUUIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-
 // X-Request-Id, and the header equals the access line's req_id. The inbound
 // X-Request-Id is still only logged as client_request_id, never adopted.
 func TestAccessResponseEchoesMintedReqID(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	_, ring, logger := debugRing(t)
@@ -76,59 +76,8 @@ func TestAccessResponseEchoesMintedReqID(t *testing.T) {
 	}
 }
 
-// TestChatAccessLineCarriesTokenLabel verifies the access-log field addition:
-// a served chat's access line carries token=<label> matching the chat
-// routing line's label (1-based index), never the raw key.
-func TestChatAccessLineCarriesTokenLabel(t *testing.T) {
-	const rawKey = "sk-test-access-label-key"
-	mock := testutil.NewMock()
-	defer mock.Close()
-	mock.ChatBody = responsesChunks()
-	_, ring, logger := debugRing(t)
-	ts, _ := newTestServerWithLogger(t, []string{rawKey}, logger, ring, mock)
-
-	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA),
-		map[string]string{"Authorization": "Bearer " + rawKey})
-	if !strings.Contains(string(data), "Hello") {
-		t.Fatalf("chat stream unexpected: %s", truncate(string(data), 200))
-	}
-	hdr := resp.Header.Get("X-Request-Id")
-	if hdr == "" {
-		t.Fatal("response missing X-Request-Id header")
-	}
-	entries := ring.Recent(100)
-	var accessTok, routingTok string
-	foundAccess, foundRouting := false, false
-	for i := range entries {
-		e := &entries[i]
-		if entryField(*e, "req_id") != hdr {
-			continue
-		}
-		switch e.Message {
-		case "access":
-			foundAccess = true
-			accessTok = entryField(*e, "token")
-		case "chat routing":
-			foundRouting = true
-			routingTok = entryField(*e, "token")
-		}
-	}
-	if !foundAccess {
-		t.Fatalf("no access entry for req_id %q", hdr)
-	}
-	if !foundRouting {
-		t.Fatalf("no chat routing entry for req_id %q", hdr)
-	}
-	if accessTok == "" {
-		t.Fatal("access entry missing token field (want the serving lease label)")
-	}
-	if accessTok != routingTok {
-		t.Errorf("access token = %q, routing token = %q: want the same label", accessTok, routingTok)
-	}
-	if strings.Contains(accessTok, rawKey) {
-		t.Errorf("access token = %q: raw key leaked into the access line", accessTok)
-	}
-	if ok, _ := regexp.MatchString(`^[1-9][0-9]*$`, accessTok); !ok {
-		t.Errorf("access token = %q, want 1-based index", accessTok)
-	}
-}
+// TestChatAccessLineCarriesTokenLabel is retired with the pooled token
+// label: the access line's token=<1-based pool index> field was stashed from
+// the acquired lease (stashAccessToken) and lane turns hold no lease and no
+// account index (docs/decisions/freebuff-removal.md). The req-id echo on the
+// same access path stays pinned by TestAccessResponseEchoesMintedReqID.

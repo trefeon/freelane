@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -661,15 +660,7 @@ func truncate(s string, n int) string {
 	return string(r[:n]) + "..."
 }
 
-// ModelUnavailableSkips counts session admissions short-circuited by the
-// per-model model_unavailable window cache (issue #158): requests for a
-// model known to be outside its upstream availability window are routed
-// straight to the fallback model without the 409 admission roundtrip.
-// Package-level (not per-token) like the logger/ring counters; surfaced on
-// /metrics as freebuff_proxy_model_unavailable_skips_total.
-var ModelUnavailableSkips atomic.Int64
-
-// RecordModelUnavailableSkip increments the skip counter.
-func RecordModelUnavailableSkip() {
-	ModelUnavailableSkips.Add(1)
-}
+// (Retired with the pooled side: the ModelUnavailableSkips counter and its
+// freebuff_proxy_model_unavailable_skips_total series described the
+// per-model model_unavailable admission window cache, which died with the
+// pooled transport — docs/decisions/freebuff-removal.md.)

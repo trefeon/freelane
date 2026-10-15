@@ -767,17 +767,17 @@ func TestInstallUnixRollback(t *testing.T) {
 	}
 }
 
-// TestGithubReleasesURLOverride pins the FREEBUFF_UPDATE_API_URL injection:
+// TestGithubReleasesURLOverride pins the FREELANE_UPDATE_API_URL injection:
 // the override must win, the default must be unchanged when unset.
 func TestGithubReleasesURLOverride(t *testing.T) {
 	if got := githubReleasesURL(); got != defaultReleasesURL {
 		t.Errorf("githubReleasesURL() default = %q, want %q", got, defaultReleasesURL)
 	}
-	t.Setenv("FREEBUFF_UPDATE_API_URL", "http://127.0.0.1:9999/releases/latest")
+	t.Setenv("FREELANE_UPDATE_API_URL", "http://127.0.0.1:9999/releases/latest")
 	if got := githubReleasesURL(); got != "http://127.0.0.1:9999/releases/latest" {
 		t.Errorf("githubReleasesURL() with override = %q, want the override", got)
 	}
-	t.Setenv("FREEBUFF_UPDATE_API_URL", "  ")
+	t.Setenv("FREELANE_UPDATE_API_URL", "  ")
 	if got := githubReleasesURL(); got != defaultReleasesURL {
 		t.Errorf("githubReleasesURL() with blank override = %q, want default", got)
 	}

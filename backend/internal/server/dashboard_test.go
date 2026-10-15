@@ -3,32 +3,22 @@ package server_test
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
-	"freelane/backend/internal/egress"
-	"freelane/backend/internal/pool"
-	"freelane/backend/internal/registry"
-	"freelane/backend/internal/server"
-	"freelane/backend/internal/session"
-	"freelane/backend/internal/store"
 	"freelane/backend/internal/testutil"
-	"freelane/backend/internal/upstream"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
-// dashboardURL returns the base URL of a test server with AdminToken set.
+// dashboardServer returns an httptest server with AdminToken set (plus an
+// optional config mutation hook), backed by one harness lane.
 func dashboardServer(t *testing.T, adminToken string, mut func(*config.Config)) *httptest.Server {
 	t.Helper()
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) {
@@ -36,7 +26,7 @@ func dashboardServer(t *testing.T, adminToken string, mut func(*config.Config)) 
 		if mut != nil {
 			mut(c)
 		}
-	}, testutil.NewMock())
+	}, testutil.NewLane())
 	return ts
 }
 
@@ -235,7 +225,7 @@ func TestDashboardAssetsPublic(t *testing.T) {
 // are loopback-only (SEC-2): a remote client gets 403, not 200, even when
 // its Host header is loopback-named.
 func TestDashboardConfigRemoteForbiddenWhenUnset(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 	req := httptest.NewRequest(http.MethodGet, "/admin/config", nil)
 	req.RemoteAddr = "203.0.113.9:1234"
 	req.Host = "127.0.0.1:3457"
@@ -249,7 +239,7 @@ func TestDashboardConfigRemoteForbiddenWhenUnset(t *testing.T) {
 // TestDashboardConfigLoopbackAllowedWhenUnset: a genuine loopback client can
 // read the config page and API and save a new .env when ADMIN_TOKEN is unset.
 func TestDashboardConfigLoopbackAllowedWhenUnset(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 
 	// The SPA config editor page.
 	page := httptest.NewRequest(http.MethodGet, "/admin/config", nil)
@@ -293,7 +283,7 @@ func TestDashboardConfigLoopbackAllowedWhenUnset(t *testing.T) {
 // attacker domain to 127.0.0.1, so it arrives with a loopback RemoteAddr —
 // the loopback-named Host check must still reject it (SEC-2).
 func TestDashboardConfigDNSRebindForbidden(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 	req := httptest.NewRequest(http.MethodGet, "/admin/config", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
 	req.Host = "evil.example"
@@ -307,7 +297,7 @@ func TestDashboardConfigDNSRebindForbidden(t *testing.T) {
 // TestDashboardConfigIPv6LoopbackAllowed: the IPv6 loopback form
 // ([::1]:port) passes the gate on both RemoteAddr and Host.
 func TestDashboardConfigIPv6LoopbackAllowed(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 	req := httptest.NewRequest(http.MethodGet, "/admin/config", nil)
 	req.RemoteAddr = "[::1]:1234"
 	req.Host = "[::1]:3457"
@@ -321,7 +311,7 @@ func TestDashboardConfigIPv6LoopbackAllowed(t *testing.T) {
 // TestDashboardLogsRemoteForbiddenWhenUnset: the logs API carries the same
 // loopback-only gate as config when ADMIN_TOKEN is unset.
 func TestDashboardLogsRemoteForbiddenWhenUnset(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 	req := httptest.NewRequest(http.MethodGet, "/admin/api/logs", nil)
 	req.RemoteAddr = "203.0.113.9:1234"
 	req.Host = "127.0.0.1:3457"
@@ -338,10 +328,10 @@ func TestDashboardLogsRemoteForbiddenWhenUnset(t *testing.T) {
 // ok:false with the overridden key names instead of a green all-clear.
 func TestDashboardConfigSaveEnvOverrideReported(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("AUTH_TOKENS", "env-token")
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewMock())
+	t.Setenv("API_KEYS", "env-key")
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 
-	body := "AUTH_TOKENS=file-token\nSAFE_MODE=false\n"
+	body := "API_KEYS=file-key\nSAFE_MODE=false\n"
 	req := httptest.NewRequest(http.MethodPost, "/admin/config", strings.NewReader(body))
 	req.Header.Set("Content-Type", "text/plain")
 	req.RemoteAddr = "127.0.0.1:1234" // loopback client: the open-mode gate
@@ -359,10 +349,10 @@ func TestDashboardConfigSaveEnvOverrideReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.OK {
-		t.Fatalf("save reported ok:true, want ok:false (AUTH_TOKENS env override): %q", out.Message)
+		t.Fatalf("save reported ok:true, want ok:false (API_KEYS env override): %q", out.Message)
 	}
-	if !strings.Contains(out.Message, "AUTH_TOKENS") {
-		t.Errorf("override message = %q, want it to list AUTH_TOKENS", out.Message)
+	if !strings.Contains(out.Message, "API_KEYS") {
+		t.Errorf("override message = %q, want it to list API_KEYS", out.Message)
 	}
 	if strings.Contains(out.Message, "SAFE_MODE") {
 		t.Errorf("override message = %q, must not list SAFE_MODE (no env var set for it)", out.Message)
@@ -510,70 +500,6 @@ func authedCookie(t *testing.T, ts *httptest.Server) string {
 	return ""
 }
 
-// Token actions: unlock/finish/test endpoints work with a session cookie.
-func TestDashboardTokenActions(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	// Unlock a token that has no lock — the action is idempotent success.
-	resp := doTokenAction(t, ts.URL, cookie, "/admin/tokens/0/unlock")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Token 0 unlocked") {
-		t.Errorf("unlock response = %q, want success message", body)
-	}
-
-	// Out-of-range token fails cleanly.
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/9/unlock")
-	if !strings.Contains(bodyOf(t, resp), "out of range") {
-		t.Error("out-of-range unlock did not report failure")
-	}
-
-	// Finish runs: succeeds (mock has no runs to finish).
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/0/finish")
-	if !strings.Contains(bodyOf(t, resp), "runs finished") {
-		t.Error("finish action did not report success")
-	}
-
-	// Test: zero-cost upstream probe against the mock (no session claim).
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/0/test")
-	if !strings.Contains(bodyOf(t, resp), "zero-cost probe succeeded") {
-		t.Error("test action did not report success")
-	}
-}
-
-func doTokenAction(t *testing.T, url, cookie, path string) *http.Response {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, url+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Cookie", cookie)
-	resp, err := noRedirectClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp
-}
-
-// Runtime token management endpoints: add, remove, mode switch, persisted to
-// the overlay (unified-store; isolated via t.Chdir).
-func TestDashboardTokenAddRemoveMode(t *testing.T) {
-	ts, _, srv, st := newStoreBackedServer(t, nil, func(c *config.Config) { c.AdminToken = "secret" },
-		testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	// Add a token: pool grows, overlay row converges.
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_newtoken123"}`)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added") {
-		t.Errorf("add response = %q, want success", body)
-	}
-	srv.FlushSettingsSpill()
-	row, ok, err := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS"))
-	if err != nil || !ok || !strings.Contains(row, "cb_newtoken123") {
-		t.Errorf("overlay AUTH_TOKENS = %q,%v,%v, want the added token", row, ok, err)
-	}
-}
-
 func postJSON(t *testing.T, url, cookie, path, body string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url+path, strings.NewReader(body))
@@ -703,124 +629,10 @@ func TestDashboardConfigPage(t *testing.T) {
 		t.Fatalf("config api status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"has_env_file"`, `"effective"`, `"LISTEN_ADDR"`, `"AUTH_TOKENS"`, `"env_content"`} {
+	for _, want := range []string{`"has_env_file"`, `"effective"`, `"LISTEN_ADDR"`, `"API_KEYS"`, `"env_content"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("config api missing %q in: %s", want, body)
 		}
-	}
-}
-
-// A CRLF .env stays byte-identical after a token add (unified-store I4):
-// mutations never rewrite the seed file, so a Windows-edited file keeps
-// its line endings trivially — while the added token lands in the overlay.
-func TestDashboardTokenAddPreservesCRLF(t *testing.T) {
-	ts, _, srv, st := newStoreBackedServer(t, nil, func(c *config.Config) { c.AdminToken = "secret" },
-		testutil.NewMock())
-	cookie := authedCookie(t, ts)
-	seed := "SAFE_MODE=true\r\nTRANSIENT_RETRIES=3\r\n"
-	if err := os.WriteFile(".env", []byte(seed), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_crlf_token"}`)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added") {
-		t.Errorf("add response = %q, want success", body)
-	}
-
-	env, err := os.ReadFile(".env")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(env) != seed {
-		t.Errorf("token add rewrote the seed file:\n%q\nwant byte-identical %q", env, seed)
-	}
-	srv.FlushSettingsSpill()
-	row, ok, err := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS"))
-	if err != nil || !ok || !strings.Contains(row, "cb_crlf_token") {
-		t.Errorf("overlay AUTH_TOKENS = %q,%v,%v, want the added token", row, ok, err)
-	}
-}
-
-// Concurrent token adds must not lose updates: adminSaveMu serializes the
-// cfg read + overlay persist + swap, so every added token lands in the
-// overlay, the live pool, and the swapped config — a lost pool token with
-// a correct overlay (or vice versa) must fail here.
-func TestDashboardConcurrentTokenAdds(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
-	defer mock.Close()
-	st, err := store.Open(filepath.Join(t.TempDir(), "conc.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-
-	cfg := &config.Config{
-		AuthTokens:         []string{"tok-0"},
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         "secret",
-		DashboardEnabled:   true,
-	}
-	clientCfg := *cfg
-	clientCfg.UpstreamBaseURL = mock.URL()
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := []*session.Manager{session.NewManager(client)}
-	reg := registry.New(cfg, nil)
-	reg.LoadFallback()
-	p, err := pool.New(cfg, []*upstream.Client{client}, sessions, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, p, reg, nil, nil, "", server.WithHistory(st))
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
-	defer func() { _ = srv.Close() }()
-	defer func() { _ = st.Close() }()
-	cookie := authedCookie(t, ts)
-
-	const n = 8
-	var wg sync.WaitGroup
-	for i := range n {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			token := fmt.Sprintf("cb_conc_%d", i)
-			resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"`+token+`"}`)
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
-		}(i)
-	}
-	wg.Wait()
-
-	// All 1+8 tokens must be in the live pool (synchronously swapped)...
-	if got := p.TokenCount(); got != n+1 {
-		t.Errorf("pool TokenCount = %d, want %d", got, n+1)
-	}
-	// ...and, after the spill drains, the overlay must agree with both
-	// (the overlay is the source of truth for cfg after each add's swap).
-	srv.FlushSettingsSpill()
-	rows, err := st.ListSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range n {
-		want := fmt.Sprintf("cb_conc_%d", i)
-		if !strings.Contains(rows[config.OverlayRowKey("AUTH_TOKENS")], want) {
-			t.Errorf("token %q lost from overlay after concurrent adds: %q", want, rows[config.OverlayRowKey("AUTH_TOKENS")])
-		}
-	}
-	rebooted, err := config.LoadOpts("", config.LoadOptions{Overlay: config.OverlayFromRows(rows)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := len(rebooted.AuthTokens); got != n+1 {
-		t.Errorf("rebooted AUTH_TOKENS = %d, want %d", got, n+1)
 	}
 }
 
@@ -868,84 +680,20 @@ func TestDashboardConfigSaveURLEncoded(t *testing.T) {
 	}
 }
 
-// TestDashboardConfigSaveSyncsPerDayToLiveTokens proves that saving a live
-// knob via POST /admin/config immediately updates both the full
-// /admin/api/tokens and the hot-poll /admin/api/tokens?view=live endpoints
-// with the per-day display.
-func TestDashboardConfigSaveSyncsPerDayToLiveTokens(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts := dashboardServer(t, "secret", func(c *config.Config) {
-		c.AuthTokens = []string{"tok-0"}
-	})
-	cookie := authedCookie(t, ts)
-	respPre := get(t, ts.URL+"/admin/api/tokens?view=live", cookie)
-	if respPre.StatusCode != http.StatusOK {
-		t.Fatalf("pre-save status = %d", respPre.StatusCode)
-	}
-	_ = respPre.Body.Close()
-
-	content := "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secret\nSLOTS_PER_ACCOUNT=1\n"
-	saveResp := postForm(t, ts.URL, cookie, "/admin/config", url.Values{"content": {content}})
-	if saveResp.StatusCode != http.StatusOK {
-		t.Fatalf("save status = %d", saveResp.StatusCode)
-	}
-	_ = saveResp.Body.Close()
-
-	respLive := get(t, ts.URL+"/admin/api/tokens?view=live", cookie)
-	if respLive.StatusCode != http.StatusOK {
-		t.Fatalf("live status = %d", respLive.StatusCode)
-	}
-	var live map[string]any
-	if err := json.Unmarshal([]byte(bodyOf(t, respLive)), &live); err != nil {
-		t.Fatal(err)
-	}
-	liveToks := live["tokens"].([]any)
-	if len(liveToks) != 1 {
-		t.Fatalf("live tokens len = %d, want 1", len(liveToks))
-	}
-	if _, ok := liveToks[0].(map[string]any)["requests_per_day"]; !ok {
-		t.Error("live card missing requests_per_day")
-	}
-}
-
-// The smoke form posts urlencoded model=&prompt=; the handler must read the
-func TestDashboardSmokeFormAndJSON(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	resp := postForm(t, ts.URL, cookie, "/admin/smoke", url.Values{"model": {modelA}, "prompt": {"ping"}})
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("smoke form status = %d, want 200", resp.StatusCode)
-	}
-	if body := bodyOf(t, resp); !strings.Contains(body, `"ok":true`) && !strings.Contains(body, `"ok": true`) {
-		t.Errorf("smoke form response = %q, want JSON ok:true", body)
-	}
-
-	resp = postJSON(t, ts.URL, cookie, "/admin/smoke", `{"model":"`+modelA+`","prompt":"ping"}`)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("smoke JSON status = %d, want 200", resp.StatusCode)
-	}
-	if body := bodyOf(t, resp); !strings.Contains(body, `"ok":true`) && !strings.Contains(body, `"ok": true`) {
-		t.Errorf("smoke JSON response = %q, want JSON ok:true", body)
-	}
-}
-
 // Cross-origin admin POSTs must be rejected (CSRF): a browser on another
 // origin sends Origin (and/or Sec-Fetch-Site) on every request, while curl
 // and API clients send neither. Matching Origin and no-header requests pass.
+// /admin/logout is the state-changing POST target (the token routes died
+// with the pooled transport): it answers JSON ok:true on the pass paths.
 func TestDashboardCSRF(t *testing.T) {
-	t.Chdir(t.TempDir())
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 
 	// Cross-origin Origin → 403 with the rejection fragment.
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/tokens/add", strings.NewReader("token=cb_csrf_evil"))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Origin", "http://evil.example")
 	resp, err := noRedirectClient().Do(req)
@@ -961,11 +709,10 @@ func TestDashboardCSRF(t *testing.T) {
 	}
 
 	// Cross-site Sec-Fetch-Site (no Origin) → 403.
-	req, err = http.NewRequest(http.MethodPost, ts.URL+"/admin/tokens/add", strings.NewReader("token=cb_csrf_evil2"))
+	req, err = http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	resp, err = noRedirectClient().Do(req)
@@ -977,277 +724,23 @@ func TestDashboardCSRF(t *testing.T) {
 	}
 
 	// Matching Origin (the proxy's own authority) → passes.
-	req, err = http.NewRequest(http.MethodPost, ts.URL+"/admin/tokens/add", strings.NewReader("token=cb_csrf_same"))
+	req, err = http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Origin", ts.URL)
 	resp, err = noRedirectClient().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added") {
-		t.Errorf("same-origin POST body = %q, want success (matching Origin must pass)", body)
+	if body := bodyOf(t, resp); !strings.Contains(body, `"ok":true`) && !strings.Contains(body, `"ok": true`) {
+		t.Errorf("same-origin POST body = %q, want ok:true (matching Origin must pass)", body)
 	}
 
 	// No Origin/Sec-Fetch-Site headers (curl, API clients) → passes.
-	resp = postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_csrf_curl"}`)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added") {
-		t.Errorf("no-header POST body = %q, want success (header-less clients must pass)", body)
-	}
-}
-
-// TestDashboardTokenRemoveRejectsShorterDivergence pins the divergence guard
-// on the direction the pool cannot reconcile: SetConfig adopts tokens ADDED
-// to AUTH_TOKENS (a config-editor save extends the pool), but it never
-// REMOVES entries — removal belongs to RemoveLastToken/RemoveAllTokens. So
-// when a config-editor save shrinks AUTH_TOKENS below the live pool, removing
-// "the last token" from the stale list must be rejected instead of persisting
-// a wrong .env.
-func TestDashboardTokenRemoveRejectsShorterDivergence(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts := dashboardServer(t, "secret", nil) // 1 pooled token
-	cookie := authedCookie(t, ts)
-
-	// Grow the live pool to two entries through the token-add path.
-	if resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb-extra"}`); resp.StatusCode != http.StatusOK {
-		t.Fatalf("token add status = %d, want 200", resp.StatusCode)
-	}
-
-	// Config editor lists one token while the pool holds two.
-	resp := postConfig(t, ts.URL, cookie, "AUTH_TOKENS=tok-0\nSAFE_MODE=true\n")
-	if body := bodyOf(t, resp); !strings.Contains(body, "Saved and reloaded") {
-		t.Fatalf("config save failed: %s", body)
-	}
-
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/remove")
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("remove status = %d, want 400 with rejection message", resp.StatusCode)
-	}
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "differs from the live pool") {
-		t.Errorf("remove response = %q, want divergence rejection", body)
-	}
-	env, err := os.ReadFile(".env")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(env), "AUTH_TOKENS=") && !strings.Contains(string(env), "AUTH_TOKENS=tok-0\n") {
-		t.Errorf("diverged .env content = %q, want untouched AUTH_TOKENS=tok-0", env)
-	}
-}
-
-// TestDashboardTokenRemoveAfterEditorExtends pins the adopted-token
-// direction: SetConfig reconciles appended AUTH_TOKENS entries into the
-// pool, so after a config-editor save with two tokens the remove legitimately
-// succeeds and persists only the remainder.
-func TestDashboardTokenRemoveAfterEditorExtends(t *testing.T) {
-	ts, _, srv, st := newStoreBackedServer(t, nil, func(c *config.Config) { c.AdminToken = "secret" },
-		testutil.NewMock()) // 1 pooled token
-	cookie := authedCookie(t, ts)
-
-	// Config editor adopts an extra token (SetConfig appends the entry).
-	editorContent := "AUTH_TOKENS=tok-0,extra-token\nSAFE_MODE=true\n"
-	resp := postConfig(t, ts.URL, cookie, editorContent)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Saved and reloaded") {
-		t.Fatalf("config save failed: %s", body)
-	}
-
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/remove")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("remove status = %d, want 200 (pool adopted the editor list)", resp.StatusCode)
-	}
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "removed and persisted") {
-		t.Errorf("remove response = %q, want success message", body)
-	}
-	// The remainder persists to the overlay; the editor's seed file is
-	// untouched by the remove (unified-store: no export leg).
-	srv.FlushSettingsSpill()
-	row, ok, err := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS"))
-	if err != nil || !ok || row != "tok-0" {
-		t.Errorf("overlay AUTH_TOKENS = %q,%v,%v, want tok-0 only", row, ok, err)
-	}
-	if env, err := os.ReadFile(".env"); err != nil {
-		t.Fatal(err)
-	} else if string(env) != editorContent {
-		t.Errorf(".env after remove = %q, want the editor bytes untouched", env)
-	}
-}
-
-// A rejected overlay write after removal must roll the pool back
-// (mirroring handleTokenAdd): with AUTH_TOKENS pinned by the process
-// environment the verify guard rejects the derived config, nothing is
-// enqueued or swapped, and the token is re-added so pool/overlay/cfg stay
-// consistent.
-func TestDashboardTokenRemoveRollsBackOnPersistFailure(t *testing.T) {
-	t.Chdir(t.TempDir())
-	// Env-pinned pool: the post-removal derive cannot move the effective
-	// list, so overlayWrite's verify rejects.
-	t.Setenv("AUTH_TOKENS", "env-pinned-token")
-
-	mock := testutil.NewMock()
-	defer mock.Close()
-	st, err := store.Open(filepath.Join(t.TempDir(), "rollback.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-
-	cfg := &config.Config{
-		AuthTokens:         []string{"tok-0"},
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         "secret",
-		DashboardEnabled:   true,
-	}
-	clientCfg := *cfg
-	clientCfg.UpstreamBaseURL = mock.URL()
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := []*session.Manager{session.NewManager(client)}
-	reg := registry.New(cfg, nil)
-	reg.LoadFallback()
-	p, err := pool.New(cfg, []*upstream.Client{client}, sessions, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, p, reg, nil, nil, "", server.WithHistory(st))
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	defer func() { _ = srv.Close() }()
-	defer func() { _ = st.Close() }()
-	cookie := authedCookie(t, ts)
-
-	resp := doTokenAction(t, ts.URL, cookie, "/admin/tokens/remove")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "overridden by environment") {
-		t.Errorf("remove response = %q, want the env-divergence rejection", body)
-	}
-	if got := p.TokenCount(); got != 1 {
-		t.Errorf("pool TokenCount after rejected remove = %d, want 1 (rollback re-added the token)", got)
-	}
-	// Nothing was enqueued: the overlay holds no pool row.
-	srv.FlushSettingsSpill()
-	if v, ok, _ := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS")); ok {
-		t.Errorf("overlay AUTH_TOKENS = %q after rejected remove, want absent", v)
-	}
-}
-
-// handleDiag surfaces the gateway egress exit-IP (same readout as the CLI
-// doctor's egressRegionRow): seeded tracker result renders "IP (country)".
-func TestDashboardDiagEgressExitIP(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
-	defer mock.Close()
-
-	cfg := &config.Config{
-		AuthTokens:         []string{"tok-0"},
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         "secret",
-		DashboardEnabled:   true,
-	}
-	clientCfg := *cfg
-	clientCfg.UpstreamBaseURL = mock.URL()
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := []*session.Manager{session.NewManager(client)}
-	reg := registry.New(cfg, nil)
-	reg.LoadFallback()
-	pp, err := pool.New(cfg, []*upstream.Client{client}, sessions, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, pp, reg, nil, nil, "")
-	cache := egress.NewCache()
-	cache.Set("direct", egress.Result{IP: "203.0.113.7", Country: "US"})
-	srv.SetEgressTracker(egress.NewTracker(cache, egress.Path{Key: "direct"}, time.Minute))
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("diag status = %d, want 200", resp.StatusCode)
-	}
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "203.0.113.7") {
-		t.Errorf("diag missing egress exit-IP 203.0.113.7:\n%s", body)
-	}
-}
-
-// handleDiag must not append ":443" to an UpstreamBaseURL that already
-// carries a port: the mock URL (http://127.0.0.1:PORT) is dialed as-is and
-// reported reachable (a host that already has a port must never become
-// "host:PORT:443"). The DNS row must also strip the port: LookupHost of
-// "127.0.0.1:PORT" would treat the whole string as a DNS name and NXDOMAIN,
-// a false red row next to a green TCP row (regression).
-func TestDashboardDiagPortHandling(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
-	defer mock.Close()
-
-	cfg := &config.Config{
-		AuthTokens:         []string{"tok-0"},
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         "secret",
-		DashboardEnabled:   true,
-	}
-	clientCfg := *cfg
-	clientCfg.UpstreamBaseURL = mock.URL()
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := []*session.Manager{session.NewManager(client)}
-	reg := registry.New(cfg, nil)
-	reg.LoadFallback()
-	p, err := pool.New(cfg, []*upstream.Client{client}, sessions, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, p, reg, nil, nil, "")
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("diag status = %d, want 200", resp.StatusCode)
-	}
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "TCP reachable 127.0.0.1:") {
-		t.Errorf("diag did not dial the ported mock host:\n%s", body)
-	}
-	if !strings.Contains(body, "DNS resolves 127.0.0.1") {
-		t.Errorf("diag DNS row used the host:port as a DNS name:\n%s", body)
-	}
-	if strings.Contains(body, "DNS lookup failed") {
-		t.Errorf("diag DNS row failed for a host with an explicit port:\n%s", body)
-	}
-	// The dial target must be the ported mock host as-is — never
-	// "host:PORT:443". (A bare ":443" substring check would be unsound: the
-	// mock's ephemeral port can itself contain ":443", e.g. 44375.)
-	mockHost := strings.TrimPrefix(mock.URL(), "http://")
-	if !strings.Contains(body, "TCP reachable "+mockHost) {
-		t.Errorf("diag did not dial the ported mock host as-is (want %q):\n%s", "TCP reachable "+mockHost, body)
+	resp = postJSON(t, ts.URL, cookie, "/admin/logout", "")
+	if body := bodyOf(t, resp); !strings.Contains(body, `"ok":true`) && !strings.Contains(body, `"ok": true`) {
+		t.Errorf("no-header POST body = %q, want ok:true (header-less clients must pass)", body)
 	}
 }

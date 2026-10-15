@@ -57,17 +57,17 @@ if [ "$RUNNING" = "true" ] && [ "$LIVE_OK" != "1" ]; then
 fi
 
 # Resolve the live DB path from the container's process env (DB_PATH wins,
-# else the ./data/freebuff.db default under the working dir). DB_PATH is
+# else the ./data/freelane.db default under the working dir). DB_PATH is
 # process-env-only by construction, so inspect the container env — never a
 # .env file or overlay row.
 DB_PATH="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" | grep -E '^DB_PATH=' | cut -d= -f2- || true)"
 if [ -z "$DB_PATH" ]; then
   WORKDIR="$(docker inspect -f '{{.Config.WorkingDir}}' "$CONTAINER")"
   [ -z "$WORKDIR" ] && WORKDIR="/app"
-  # The default is cwd-relative (data/freebuff.db); resolve against workdir.
+  # The default is cwd-relative (data/freelane.db); resolve against workdir.
   case "$WORKDIR" in
-    /app/state) DB_PATH="/app/state/data/freebuff.db" ;;
-    *) DB_PATH="$WORKDIR/data/freebuff.db" ;;
+    /app/state) DB_PATH="/app/state/data/freelane.db" ;;
+    *) DB_PATH="$WORKDIR/data/freelane.db" ;;
   esac
 fi
 
@@ -79,15 +79,15 @@ mkdir -p "$OUT_DIR"
 chmod 700 "$OUT_DIR"
 
 # Copy the main file (hard fail) plus WAL sidecars when present (soft).
-if ! docker cp "${CONTAINER}:${DB_PATH}" "$OUT_DIR/freebuff.db" >/dev/null 2>&1; then
+if ! docker cp "${CONTAINER}:${DB_PATH}" "$OUT_DIR/freelane.db" >/dev/null 2>&1; then
   echo "ERROR: copy of ${CONTAINER}:${DB_PATH} failed (lock/permission?)" >&2
   echo "  Resolve the container access and re-run — no manifest written." >&2
   exit 1
 fi
-chmod 600 "$OUT_DIR/freebuff.db"
+chmod 600 "$OUT_DIR/freelane.db"
 for suffix in "-wal" "-shm"; do
-  docker cp "${CONTAINER}:${DB_PATH}${suffix}" "$OUT_DIR/freebuff.db${suffix}" >/dev/null 2>&1 || true
-  [ -f "$OUT_DIR/freebuff.db${suffix}" ] && chmod 600 "$OUT_DIR/freebuff.db${suffix}" || true
+  docker cp "${CONTAINER}:${DB_PATH}${suffix}" "$OUT_DIR/freelane.db${suffix}" >/dev/null 2>&1 || true
+  [ -f "$OUT_DIR/freelane.db${suffix}" ] && chmod 600 "$OUT_DIR/freelane.db${suffix}" || true
 done
 
 # SQL runner for COUNT(*)-only inspection of the recovery COPY (never the
@@ -104,7 +104,7 @@ sqlite_count() { # $1=db $2=sql -> prints the count
   fi
 }
 
-DB="$OUT_DIR/freebuff.db"
+DB="$OUT_DIR/freelane.db"
 # Integrity first: a torn copy must never become the blessed manifest.
 INTEGRITY="$(sqlite_count "$DB" 'PRAGMA integrity_check;')"
 if [ "$INTEGRITY" != "ok" ]; then

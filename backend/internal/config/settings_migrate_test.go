@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"reflect"
 	"testing"
 )
@@ -35,24 +34,12 @@ func TestEffectiveOverlayCoversCatalog(t *testing.T) {
 func TestEffectiveOverlayRoundTrip(t *testing.T) {
 	clearEnv(t)
 	t.Chdir(t.TempDir())
-	// clearEnv pins AUTO_DISCOVER_TOKEN=false in the environment; the export
-	// below must resolve the default tier (the key is env-only and its row
-	// is inert), so unset it. AUTO_DISCOVER_TOKEN stays out of envSet for
-	// the same reason: a migrated row can never reproduce an env value.
-	if err := os.Unsetenv("AUTO_DISCOVER_TOKEN"); err != nil {
-		t.Fatal(err)
-	}
 	envSet := map[string]string{
-		"AUTH_TOKENS":          "fb-test-fake-token-1,fb-test-fake-token-2",
 		"ADMIN_TOKEN":          "fb-test-fake-admin-1",
 		"API_KEYS":             "fb-test-fake-client-1",
-		"WEBHOOK_URL":          "https://example.invalid/hook",
-		"UPSTREAM_BASE_URL":    "https://example.invalid",
 		"LOG_LEVEL":            "debug",
 		"RATE_LIMIT_BURST":     "7",
-		"SAFE_MODE":            "false",
 		"MODELS_ALLOW":         "deepseek/deepseek-v4-flash",
-		"PIN_MODEL":            "0:z-ai/glm-5.2",
 		"REASONING_IN_CONTENT": "thinking",
 		"RATE_LIMIT_PER_IP":    "2.5",
 	}
@@ -80,7 +67,7 @@ func TestEffectiveOverlayRoundTrip(t *testing.T) {
 	}
 	// Env-only rows are inert by design: the export still snapshots every
 	// catalog key (docs/introspection), but OverlayFromRows drops the
-	// blocked five before they could shadow.
+	// blocked ones before they could shadow.
 	wantKept := 0
 	for k := range exported {
 		if !IsSettingsBlocked(k) {
@@ -93,9 +80,7 @@ func TestEffectiveOverlayRoundTrip(t *testing.T) {
 
 	// DB-alone boot: the environment no longer pins anything.
 	for k := range envSet {
-		if err := os.Unsetenv(k); err != nil {
-			t.Fatal(err)
-		}
+		t.Setenv(k, "")
 	}
 	cfgDB, err := LoadOpts("", LoadOptions{Overlay: ov})
 	if err != nil {
@@ -106,78 +91,26 @@ func TestEffectiveOverlayRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEffectiveOverlayEmptyPoolPinsPresence pins the empty-pool export: an
-// explicitly-empty AUTH_TOKENS must survive as an empty overlay row whose
-// presence suppresses CLI auto-discovery.
-func TestEffectiveOverlayEmptyPoolPinsPresence(t *testing.T) {
-	clearEnv(t)
-	t.Chdir(t.TempDir())
-	if err := os.Unsetenv("AUTO_DISCOVER_TOKEN"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("AUTH_TOKENS", "")
-	cfgEnv, err := LoadOpts("", LoadOptions{})
-	if err != nil {
-		t.Fatalf("LoadOpts: %v", err)
-	}
-	if len(cfgEnv.AuthTokens) != 0 {
-		t.Fatalf("env-loaded AuthTokens = %v, want empty pool", cfgEnv.AuthTokens)
-	}
-	exported := EffectiveOverlayMap(cfgEnv)
-	v, ok := exported["AUTH_TOKENS"]
-	if !ok {
-		t.Fatal("EffectiveOverlayMap dropped empty AUTH_TOKENS, want the presence pin")
-	}
-	if v != "" {
-		t.Errorf("AUTH_TOKENS export = %q, want empty (presence pin)", v)
-	}
-	rows := map[string]string{OverlayRowKey("AUTH_TOKENS"): v}
-	ov := OverlayFromRows(rows)
-	if _, ok := ov["AUTH_TOKENS"]; !ok {
-		t.Fatalf("OverlayFromRows dropped the empty AUTH_TOKENS pin: %v", ov)
-	}
-	if err := os.Unsetenv("AUTH_TOKENS"); err != nil {
-		t.Fatal(err)
-	}
-	fakeDiscover := func() (string, string, string, bool) { return "fb-test-fake-discovered-1", "", "", true }
-	cfgDB, err := LoadOpts("", LoadOptions{DiscoverCLIToken: fakeDiscover, Overlay: ov})
-	if err != nil {
-		t.Fatalf("LoadOpts DB-alone: %v", err)
-	}
-	if len(cfgDB.AuthTokens) != 0 {
-		t.Errorf("DB-alone AuthTokens = %v, want empty (discovery suppressed by the pin)", cfgDB.AuthTokens)
-	}
-}
-
 // TestMigratedKeysReportDB pins the dashboard tier tags: every migrated
 // overlay-addressable key reports source=db once its row exists (env still
-// wins when set). The env-only AUTO_DISCOVER_TOKEN row is inert and never
-// reports db.
+// wins when set). The env-only LOG_FILE row is inert and never reports db.
 func TestMigratedKeysReportDB(t *testing.T) {
 	clearEnv(t)
 	t.Chdir(t.TempDir())
-	// clearEnv pins AUTO_DISCOVER_TOKEN=false in the environment (which
-	// correctly wins); unset it so the overlay tier reports below.
-	if err := os.Unsetenv("AUTO_DISCOVER_TOKEN"); err != nil {
-		t.Fatal(err)
-	}
 	overlay := map[string]string{
-		"AUTH_TOKENS":         "fb-test-fake-token-1",
-		"ADMIN_TOKEN":         "fb-test-fake-admin-1",
-		"API_KEYS":            "fb-test-fake-client-1",
-		"WEBHOOK_URL":         "https://example.invalid/hook",
-		"UPSTREAM_BASE_URL":   "https://example.invalid",
-		"AUTO_DISCOVER_TOKEN": "false",
-		"LOG_LEVEL":           "debug",
+		"ADMIN_TOKEN": "fb-test-fake-admin-1",
+		"API_KEYS":    "fb-test-fake-client-1",
+		"LOG_LEVEL":   "debug",
+		"LOG_FILE":    "proxy.log",
 	}
 	sources := SettingSources("", overlay)
-	for _, k := range []string{"AUTH_TOKENS", "ADMIN_TOKEN", "API_KEYS", "WEBHOOK_URL", "UPSTREAM_BASE_URL", "LOG_LEVEL"} {
+	for _, k := range []string{"ADMIN_TOKEN", "API_KEYS", "LOG_LEVEL"} {
 		if sources[k] != "db" {
 			t.Errorf("%s source = %q, want db", k, sources[k])
 		}
 	}
-	if sources["AUTO_DISCOVER_TOKEN"] == "db" {
-		t.Errorf("AUTO_DISCOVER_TOKEN source = db for an inert env-only row, want env/file/default")
+	if sources["LOG_FILE"] == "db" {
+		t.Errorf("LOG_FILE source = db for an inert env-only row, want env/file/default")
 	}
 	t.Setenv("ADMIN_TOKEN", "fb-test-fake-env-admin-1")
 	if sources := SettingSources("", overlay); sources["ADMIN_TOKEN"] != "env" {

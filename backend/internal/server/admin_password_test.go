@@ -14,7 +14,7 @@ import (
 )
 
 func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	ts, _, srv, st := newStoreBackedServer(t, nil, nil, mock)
@@ -32,19 +32,19 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 		t.Fatalf("expected default admin token %q, got %q", config.DefaultAdminToken, cfg.AdminToken)
 	}
 
-	// 1. Unauthenticated request to /admin/api/overview redirects to /admin/login (302)
+	// 1. Unauthenticated request to /admin/api/auth/status redirects to /admin/login (302)
 	httpClient := &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	resp, err := httpClient.Get(ts.URL + "/admin/api/overview")
+	resp, err := httpClient.Get(ts.URL + "/admin/api/auth/status")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("unauthenticated /admin/api/overview status = %d, want 302", resp.StatusCode)
+		t.Fatalf("unauthenticated /admin/api/auth/status status = %d, want 302", resp.StatusCode)
 	}
 
 	// 2. Login with wrong password fails
@@ -81,36 +81,16 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 		return
 	}
 
-	// 4. Authenticated request to /admin/api/overview shows is_default_admin_token = true
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/admin/api/overview", nil)
+	// 4. Authenticated request to /admin/api/auth/status reports the live
+	// session and the factory-credential flag (the old JSON overview that
+	// also carried is_default_admin_token died with the pooled transport).
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/admin/api/auth/status", nil)
 	req.AddCookie(cookie)
 	resp, err = httpClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("/admin/api/overview status = %d, want 200: %s", resp.StatusCode, data)
-	}
-	var overview struct {
-		IsDefaultAdminToken bool `json:"is_default_admin_token"`
-	}
-	if err := json.Unmarshal(data, &overview); err != nil {
-		t.Fatalf("overview JSON unmarshal: %v", err)
-	}
-	if !overview.IsDefaultAdminToken {
-		t.Errorf("overview is_default_admin_token = false, want true")
-	}
-
-	// 5. Check /admin/api/auth/status
-	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/admin/api/auth/status", nil)
-	req.AddCookie(cookie)
-	resp, err = httpClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("/admin/api/auth/status status = %d, want 200: %s", resp.StatusCode, data)
@@ -126,7 +106,7 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 		t.Errorf("authStatus = %+v, want authenticated=true, is_default_admin_token=true", authStatus)
 	}
 
-	// 6. Test change password validations
+	// 5. Test change password validations
 	// 6a. Wrong current password
 	changeReq := func(curr, next string) *http.Response {
 		payload := `{"current_password":` + strconvQuote(curr) + `,"new_password":` + strconvQuote(next) + `}`
@@ -203,8 +183,8 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 		t.Errorf(".env carries the new password (must stay seed-only): %s", envBytes)
 	}
 
-	// 8. Verify overview now reports is_default_admin_token = false
-	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/admin/api/overview", nil)
+	// 8. Verify auth/status now reports is_default_admin_token = false
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/admin/api/auth/status", nil)
 	req.AddCookie(cookie)
 	resp, err = httpClient.Do(req)
 	if err != nil {
@@ -213,13 +193,13 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 	data, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("/admin/api/overview after change status = %d, want 200", resp.StatusCode)
+		t.Fatalf("/admin/api/auth/status after change status = %d, want 200", resp.StatusCode)
 	}
-	if err := json.Unmarshal(data, &overview); err != nil {
-		t.Fatalf("overview JSON unmarshal: %v", err)
+	if err := json.Unmarshal(data, &authStatus); err != nil {
+		t.Fatalf("authStatus JSON unmarshal: %v", err)
 	}
-	if overview.IsDefaultAdminToken {
-		t.Errorf("overview is_default_admin_token after change = true, want false")
+	if authStatus.IsDefaultAdminToken {
+		t.Errorf("authStatus is_default_admin_token after change = true, want false")
 	}
 
 	// 9. Verify subsequent login requires new password
@@ -247,13 +227,14 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 
 // TestAdminChangePasswordEnvShadowed covers the divergence guard in
 // handleAdminChangePassword: when ADMIN_TOKEN is set in the real process
-// environment, config.Load keeps resolving it from there even after the
-// handler writes the new password into ./.env. The handler must detect
-// that the reload did not move the effective credential, roll the .env
-// write back byte-exact, and answer 409 instead of reporting success.
+// environment, the overlay write cannot move the effective credential
+// (explicit env wins over the DB overlay). The handler must detect the
+// divergence, reject the overlay write, and answer 409 instead of
+// reporting success — the .env seed file is boot-only now and must stay
+// byte-identical.
 func TestAdminChangePasswordEnvShadowed(t *testing.T) {
 	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok-0\n"), 0o644); err != nil {
@@ -346,7 +327,7 @@ func TestAdminChangePasswordEnvShadowed(t *testing.T) {
 // guard with a misleading environment-shadowing error.
 func TestAdminChangePasswordUnsafeCharset(t *testing.T) {
 	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok-0\n"), 0o644); err != nil {

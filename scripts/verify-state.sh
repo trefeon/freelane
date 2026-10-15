@@ -98,8 +98,8 @@ if [ -z "$DB_PATH" ]; then
   WORKDIR="$(docker inspect -f '{{.Config.WorkingDir}}' "$CONTAINER" 2>/dev/null || echo /app)"
   [ -z "$WORKDIR" ] && WORKDIR="/app"
   case "$WORKDIR" in
-    /app/state) DB_PATH="/app/state/data/freebuff.db" ;;
-    *) DB_PATH="$WORKDIR/data/freebuff.db" ;;
+    /app/state) DB_PATH="/app/state/data/freelane.db" ;;
+    *) DB_PATH="$WORKDIR/data/freelane.db" ;;
   esac
 fi
 TMPD="$(mktemp -d)"

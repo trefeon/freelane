@@ -7,20 +7,18 @@ import (
 	"testing"
 )
 
-// The canonical fixture is a copy of backend/internal/upstream/testdata/
-// cli-tools.json (convert may not import upstream per the archtest matrix).
-// This guard fails on any drift so the copy is refreshed deliberately.
-func TestCanonicalFixtureMatchesUpstream(t *testing.T) {
+// TestCanonicalFixturePinsFloorSet pins the fixture itself: convert's
+// testdata copy parses into the canonical 16-tool floor set, and the
+// embedded copy (canonicalToolDefs) agrees with it. The cross-package
+// comparison against upstream/testdata/cli-tools.json died with the upstream
+// package (docs/decisions/freebuff-removal.md).
+func TestCanonicalFixturePinsFloorSet(t *testing.T) {
 	local, err := os.ReadFile(filepath.Join("testdata", "cli-tools.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	up, err := os.ReadFile(filepath.Join("..", "upstream", "testdata", "cli-tools.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(local, up) {
-		t.Error("convert/testdata/cli-tools.json drifted from upstream/testdata/cli-tools.json: copy it over")
+	if len(bytes.TrimSpace(local)) == 0 {
+		t.Fatal("convert/testdata/cli-tools.json is empty")
 	}
 	if len(canonicalTools) == 0 {
 		if _, err := canonicalToolDefs(); err != nil {

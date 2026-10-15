@@ -6,12 +6,12 @@
   //                                  the Anthropic SDK appends /v1/messages)
   // Re-read by /model each time; no restart needed.
   "providers": {
-    "freebuff": {
+    "freelane": {
       "baseUrl": "http://127.0.0.1:3457/v1",
       "api": "openai-completions",
       "apiKey": "YOUR_KEY",
       "models": [
-        { "id": "deepseek/deepseek-v4-flash", "name": "DeepSeek V4 Flash" }
+        { "id": "kilo/nvidia/nemotron-3-super-120b-a12b:free", "name": "Nemotron 3 Super" }
       ]
     }
   }

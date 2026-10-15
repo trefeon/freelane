@@ -23,7 +23,7 @@ func logWindowDashboard(t *testing.T, cfg *config.Config, ring *logring.Handler)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	d := New(func() *config.Config { return cfg }, nil, nil, slog.Default(), ring, WithHistory(st))
+	d := New(func() *config.Config { return cfg }, slog.Default(), ring, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)

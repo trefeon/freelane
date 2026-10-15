@@ -17,12 +17,10 @@ import (
 )
 
 // migrateTestConfig loads an env-pinned effective config in an isolated
-// directory (no repo .env leaks in) with CLI discovery disabled.
+// directory (no repo .env leaks in).
 func migrateTestConfig(t *testing.T) config.Config {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	t.Setenv("AUTO_DISCOVER_TOKEN", "false")
-	t.Setenv("AUTH_TOKENS", "fb-test-fake-token-1")
 	t.Setenv("ADMIN_TOKEN", "fb-test-fake-admin-1")
 	t.Setenv("LOG_LEVEL", "debug")
 	cfg, err := config.LoadOpts("", config.LoadOptions{})
@@ -68,9 +66,6 @@ func TestMigrateEnvToDBFreshImport(t *testing.T) {
 		t.Errorf("marker row = %q, want %q", rows[config.MigrationMarkerRow], config.MigrationMarkerValue)
 	}
 	// The migrated secret rows carry the env-pinned values (fake only).
-	if rows[config.OverlayRowKey("AUTH_TOKENS")] != "fb-test-fake-token-1" {
-		t.Errorf("AUTH_TOKENS row = %q, want the migrated pool", rows[config.OverlayRowKey("AUTH_TOKENS")])
-	}
 	if rows[config.OverlayRowKey("ADMIN_TOKEN")] != "fb-test-fake-admin-1" {
 		t.Error("ADMIN_TOKEN row missing the migrated credential")
 	}
@@ -226,8 +221,8 @@ func TestSmartMigrateMarkedLatestZeroWrites(t *testing.T) {
 	if n, err := migrateEnvToDB(second, cfg); err != nil || n != 0 {
 		t.Errorf("re-boot migrateEnvToDB = %d, %v; want 0, nil (marker no-op)", n, err)
 	}
-	if v, ok, err := second.GetSetting(config.OverlayRowKey("AUTH_TOKENS")); err != nil || !ok || v != "fb-test-fake-token-1" {
-		t.Errorf("migrated AUTH_TOKENS row = %q %v %v, want the fake pool intact", v, ok, err)
+	if v, ok, err := second.GetSetting(config.OverlayRowKey("ADMIN_TOKEN")); err != nil || !ok || v != "fb-test-fake-admin-1" {
+		t.Errorf("migrated ADMIN_TOKEN row = %q %v %v, want the fake credential intact", v, ok, err)
 	}
 	if err := second.Close(); err != nil {
 		t.Fatalf("close: %v", err)
@@ -247,7 +242,6 @@ func TestSmartMigrateMarkedLatestZeroWrites(t *testing.T) {
 // the DB row carries the effective value once the environment is cleared.
 func TestSmartMigrateEnvWinsAfterMigrate(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("AUTO_DISCOVER_TOKEN", "false")
 	t.Setenv("LOG_LEVEL", "debug")
 	cfg, err := config.LoadOpts("", config.LoadOptions{})
 	if err != nil {

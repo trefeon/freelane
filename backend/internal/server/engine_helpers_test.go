@@ -9,10 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"testing"
-
-	"freelane/backend/internal/upstream"
 )
 
 func TestChatErrClass(t *testing.T) {
@@ -23,8 +20,6 @@ func TestChatErrClass(t *testing.T) {
 	}{
 		{"canceled", context.Canceled, "client_canceled"},
 		{"wrapped canceled", fmt.Errorf("chat attempt: %w", context.Canceled), "client_canceled"},
-		{"turn spend limited", &upstream.TurnSpendLimitError{Status: http.StatusTooManyRequests, Body: "x"}, "turn_spend_limited"},
-		{"superseded", &upstream.SessionSupersededError{Status: http.StatusConflict}, "session_superseded"},
 		{"generic", errors.New("boom"), "error"},
 	}
 	for _, tc := range cases {

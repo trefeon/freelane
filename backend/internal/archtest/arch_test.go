@@ -4,24 +4,23 @@
 // declares the exact set of internal packages its non-test files may import;
 // stdlib is always allowed, everything else is forbidden until the matrix is
 // deliberately extended. The matrix below was derived from the actual import
-// graph on 2026-09-06 (verified via `go list`) and matches the committed
-// layer rules in docs/architecture/BOUNDARIES.md (bottom: leaves, top: server).
+// graph (verified via `go list`) and is the single committed copy of the
+// layer rules (bottom: leaves, top: server).
 //
 // Why allowlists and not "forbidden edges": a permissive rule set lets a new
 // package or a new edge slip through as "not yet forbidden". An allowlist
 // fails loudly on ANY unknown edge or package, forcing a conscious decision.
 //
-//   - Leaves (config, modelcat, lanes, clicreds, egress, notify, phasetiming,
-//     ratelimit, reasoningcache, stealth, tokenestimate,
-//     updatecheck): zero internal imports. They own facts; they do not know
-//     about the rest of the system.
-//   - convert: pure JSON transformation. Only modelcat (+ pre-approved
-//     reasoningcache/tokenestimate for the reasoning-restore and token-count
-//     paths, issue #279).
-//   - Middle layers (registry, telemetry, logring, testutil, upstream,
-//     lanewire, session, runs, pool, dashboard, admin): exactly the edges
-//     below. Never upward into server.
-
+//   - Leaves (attrib, config, lanes, notify, phasetiming, ratelimit,
+//     reasoningcache, store, tokenestimate, updatecheck, cli/port,
+//     cli/update, cli/service, convert/packs, lanewire/testmock): zero
+//     internal imports. They own facts; they do not know about the rest of
+//     the system. lanes also owns the model-id resolver (lanes.ResolveModel).
+//     cli/setup reads lanes' built-in table only.
+//   - convert: pure JSON transformation. Only attrib (the shared
+//     commit-attribution strip) and its own packs child layer.
+//   - Middle layers (telemetry, logring, testutil, lanewire, dashboard,
+//     admin, cli/doctor): exactly the edges below. Never upward into server.
 //   - server: top of the internal stack, imports everything (including
 //     admin, which owns the /admin surface moved out of server).
 //   - cmd/*: entrypoints, imports everything.
@@ -50,150 +49,80 @@ const modulePrefix = "freelane/backend/"
 // Keys must match the actual package dirs; unknown dirs fail the test.
 var allowed = map[string][]string{
 	// ---- bottom layer: own facts, know nothing ----
-	"internal/clicreds":       {},
 	"internal/attrib":         {}, // shared commit-attribution strip, stdlib only (both wire layers may import it)
 	"internal/config":         {}, // bottom layer; see config/layer_imports_test.go
-	"internal/modelcat":       {}, // owns per-model truth, stdlib only
-	"internal/egress":         {},
 	"internal/notify":         {},
 	"internal/phasetiming":    {},
 	"internal/ratelimit":      {},
 	"internal/reasoningcache": {},
 	"internal/tokenestimate":  {}, // o200k_base BPE, stdlib only
 	"internal/store":          {}, // history backend (ADR-0016); stdlib + sqlite driver only
-	"internal/wirefacts":      {}, // Wave D codegen foundation: verbatim upstream snapshots, stdlib only
-	"internal/lanes":          {}, // keyless lane table (ADR keyless-lanes): endpoint + spec-lock facts, stdlib only, zero lanes registered is shippable
+	"internal/lanes":          {}, // keyless lane table + the model-id resolver (ADR keyless-lanes): endpoint + spec-lock facts, stdlib only, zero lanes registered is shippable
 
 	// ---- layer 1: small dependents of config/leaves ----
 	"internal/telemetry": {"internal/config"},
 	"internal/logring":   {"internal/telemetry"},
-	"internal/registry":  {"internal/config", "internal/modelcat"},
 	"internal/testutil":  {"internal/config"},
 
 	// ---- layer 2: protocol/wire ----
 	"internal/convert": { // pure JSON transforms; see convert/layer_reviewfix_test.go
-		"internal/attrib", // shared commit-attribution strip (stdlib-only leaf; see attrib/commit.go)
-		"internal/modelcat",
-		"internal/reasoningcache", // pre-approved, issue #279
-		"internal/convert/packs",  // remake: packs are convert's own subpackage (family manifests)
-	},
-	"internal/upstream": {
-		"internal/attrib", // shared commit-attribution strip; upstream may not import convert per the matrix
-		"internal/config", //
-		"internal/modelcat",
-		"internal/stealth",
-		"internal/telemetry",
-		// Deliberate extension (2026-09-24): the ads request UA must claim the
-		// CLI version whose wire this client speaks, and wirefacts.VendorVersion
-		// is the generated pin for exactly that (ads.go freebuffCliUA). The
-		// wirefacts leaf imports nothing internal, so the edge is downward and
-		// acyclic.
-		"internal/wirefacts",
-		"internal/upstream/login",
-	},
-	"internal/upstream/login": {},
-	"internal/upstream/testmock": { // mock codebuff server for tests
-		"internal/modelcat",
-		"internal/upstream",
+		"internal/attrib",        // shared commit-attribution strip (stdlib-only leaf; see attrib/commit.go)
+		"internal/convert/packs", // convert-owned child layer (stdlib-only, no cycle possible)
 	},
 	"internal/lanewire": { // keyless lane transport (ADR keyless-lanes)
 		"internal/lanes", // the lane table it speaks; downward, acyclic
 	},
-	"internal/lanewire/testmock": { // mock keyless lane server for tests
-		"internal/lanewire",
-	},
+	"internal/lanewire/testmock": {}, // mock keyless lane server for tests
 
-	// ---- layer 3: stateful middle ----
-	"internal/session": {"internal/modelcat", "internal/telemetry", "internal/upstream"},
-	"internal/runs":    {"internal/session", "internal/upstream"},
-
-	// ---- layer 4: orchestration ----
-	"internal/pool": {
-		"internal/config",
-		"internal/modelcat",
-		"internal/notify",
-		"internal/phasetiming",
-		"internal/registry",
-		"internal/runs",
-		"internal/session",
-		"internal/upstream",
-	},
+	// ---- layer 3: operator surfaces ----
 	"internal/dashboard": { // embedded admin API; must never import server
 		"internal/config",
 		"internal/logring",
-		"internal/modelcat",
 		"internal/phasetiming",
-		"internal/pool",
-		"internal/registry",
-		"internal/updatecheck",
-		"internal/upstream",
 		"internal/store", // history query service (ADR-0016)
+		"internal/updatecheck",
 	},
 	"internal/admin": { // admin/dashboard surface moved out of server (gateway purge)
 		"internal/config",
 		"internal/dashboard",
-		"internal/egress",      // diag + region result plumbing
-		"internal/modelcat",    // smoke probe-model selection
-		"internal/phasetiming", // smoke/playground chat phase timing
-		"internal/pool",
 		"internal/ratelimit",
-		"internal/registry",
 		"internal/store", // settings overlay + page state
-		"internal/upstream",
 	},
 
-	// ---- layer 5+: top of the stack ----
+	// ---- layer 4: top of the stack ----
 	"internal/server": { // orchestration point; imports everything below
 		"internal/admin",
 		"internal/config",
 		"internal/convert",
 		"internal/dashboard",
-		"internal/egress",   // session-locality rule + region tracker
 		"internal/lanes",    // keyless lane table: dispatch + catalog rows (ADR keyless-lanes)
 		"internal/lanewire", // keyless lane transport (ADR keyless-lanes)
 		"internal/logring",
-		"internal/modelcat",
 		"internal/phasetiming",
-		"internal/pool",
 		"internal/ratelimit",
 		"internal/reasoningcache",
-		"internal/registry",
-		"internal/runs",
-		"internal/session",
-		"internal/telemetry",
+		"internal/store", // lifecycle wiring (open/spill/retention)
 		"internal/tokenestimate",
 		"internal/updatecheck",
-		"internal/upstream",
-		"internal/store", // lifecycle wiring (open/spill/retention)
 	},
 	"internal/cli": {
 		"internal/cli/port",
-		"internal/clicreds",
 		"internal/config",
-		"internal/egress", // serve path starts the region tracker
-		"internal/lanes",  // serve wires the built-in keyless lane table (ADR keyless-lanes)
+		"internal/lanes", // serve wires the built-in keyless lane table (ADR keyless-lanes)
 		"internal/logring",
-		"internal/notify",
-		"internal/pool",
-		"internal/registry",
 		"internal/server",
-		"internal/session",
 		"internal/store", // history store open (ADR-0016)
 		"internal/telemetry",
 		"internal/updatecheck",
-		"internal/upstream",
 	},
 	"internal/cli/port":    {},
-	"internal/cli/setup":   {},
+	"internal/cli/setup":   {"internal/lanes"}, // -setup points generated client configs at the built-in lane table
 	"internal/cli/update":  {},
 	"internal/cli/service": {},
-	"internal/cli/doctor": { // -doctor/-test-token/-validate-tokens diagnostics
+	"internal/cli/doctor": { // -doctor diagnostics: config/.env/DB/listen checks
 		"internal/config",
-		"internal/egress",
-		"internal/registry",
-		"internal/upstream",
+		"internal/store", // resolved settings-DB path
 	},
-	"internal/cli/refreshtoken": {"internal/config", "internal/upstream"},
 }
 
 func normalize(p string) string {
@@ -312,12 +241,12 @@ func TestKnownForbiddenEdges(t *testing.T) {
 		why      string
 	}{
 		{"internal/convert", "internal/server", "convert is a pure JSON transformation layer"},
-		{"internal/pool", "internal/dashboard", "pool must not know about the admin surface"},
-		{"internal/modelcat", "internal/upstream", "modelcat owns model facts and must not depend on the wire"},
-		{"internal/registry", "internal/server", "registry resolves models; it is not an orchestration point"},
-		{"internal/upstream", "internal/session", "upstream is the wire client; session manages state on top of it"},
-		{"internal/session", "internal/pool", "pool consumes sessions; reverse would be a cycle"},
+		{"internal/lanes", "internal/lanewire", "lanes owns facts; the transport depends on it, never the reverse"},
+		{"internal/lanes", "internal/server", "lanes is a facts leaf; server consumes it, not the reverse"},
+		{"internal/lanewire", "internal/server", "the lane transport must not know the gateway surfaces"},
 		{"internal/dashboard", "internal/server", "server mounts dashboard; dashboard must not call back"},
+		{"internal/admin", "internal/server", "server mounts the admin surface; admin must not call back"},
+		{"internal/cli/doctor", "internal/server", "doctor checks the environment; it must stay usable without the server"},
 	}
 	for _, tc := range cases {
 		for _, a := range allowed[tc.from] {

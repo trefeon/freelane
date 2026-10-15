@@ -2,19 +2,19 @@
 # Wire surface: OpenAI Responses ONLY. There is no wire_api knob anymore;
 # "wire_api" defaults to Responses and "wire_api = chat" is a config error.
 
-model_provider = "freebuff"
-model          = "deepseek/deepseek-v4-flash"
+model_provider = "freelane"
+model          = "kilo/nvidia/nemotron-3-super-120b-a12b:free"
 
-[model_providers.freebuff]
+[model_providers.freelane]
 name     = "freelane"
 base_url = "http://127.0.0.1:3457/v1"
-env_key  = "FREEBUFF_API_KEY"
+env_key  = "FREELANE_API_KEY"
 
 # --- Flag/env alternative -----------------------------------------------------
 # codex reads the token from the env var named by env_key:
 #
-#   export FREEBUFF_API_KEY=YOUR_KEY
-#   codex --model deepseek/deepseek-v4-flash
+#   export FREELANE_API_KEY=YOUR_KEY
+#   codex --model kilo/nvidia/nemotron-3-super-120b-a12b:free
 #
 # -----------------------------------------------------------------------------
 # Notes:

@@ -42,7 +42,7 @@ func TestConsoleViewsRestoreAfterRestart(t *testing.T) {
 		t.Fatalf("Reopen: %v", err)
 	}
 	// Nil ring = fresh boot: nothing live retained.
-	d := New(restartTestConfig(), nil, nil, slog.Default(), nil, WithHistory(st))
+	d := New(restartTestConfig(), slog.Default(), nil, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -121,7 +121,7 @@ func TestConsoleViewsMergeDedupes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d := New(restartTestConfig(), nil, nil, slog.Default(), ring, WithHistory(st))
+	d := New(restartTestConfig(), slog.Default(), ring, WithHistory(st))
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Errorf("Close: %v", err)

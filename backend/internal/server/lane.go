@@ -10,58 +10,61 @@ import (
 	"freelane/backend/internal/convert"
 	"freelane/backend/internal/lanes"
 	"freelane/backend/internal/lanewire"
+	"freelane/backend/internal/phasetiming"
 )
 
 // Keyless lanes (ADR docs/decisions/keyless-lanes.md).
 //
-// A lane is a sibling TRANSPORT, not a mode: no pool token, no session, no
-// run, no credit meter. A turn either goes to the lane the client's model id
-// names, or it goes to the pool exactly as it did before lanes existed. The
-// shipped lane table is EMPTY, so nothing here fires in production until an
-// iteration registers its first lane — and then the change stays confined to
-// this file plus the registry that feeds it.
+// A lane is a TRANSPORT, not a mode: no pool token, no session, no run, no
+// credit meter. The pooled Freebuff side was excised with the
+// Freebuff-removal workstream (docs/decisions/freebuff-removal.md): a turn
+// is served by the lane the client's model id names, or it is refused. The
+// shipped lane table is installed by the boot path (lanes.Builtins).
 
-// laneModelRows renders the /v1/models rows for every registered lane model.
-//
-// A lane row deliberately carries no tier, offer or access-tier field: those
-// describe a pool entitlement and a lane has none. It carries what is true of
-// it — the measured spec-lock numbers and the wire shapes a live probe
-// confirmed — so a picker can render an honest row instead of guessing from
-// the id.
-//
-// MODELS_ALLOW still applies: an operator allowlist that exempted a whole
-// transport would be a silent bypass.
+// laneModelRows renders the /v1/models rows for every registered lane model,
+// MODELS_ALLOW already applied (laneEntries).
 func (s *Server) laneModelRows(created int64) []map[string]any {
-	entries := s.lanes.Models()
+	entries := s.laneEntries()
 	if len(entries) == 0 {
 		return nil
 	}
-	allow := s.cfg.Load().ModelsAllow
 	rows := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		if !allowedByList(e.ID, allow) && (e.Alias == "" || !allowedByList(e.Alias, allow)) {
-			continue
-		}
-		rows = append(rows, map[string]any{
-			"id":                 e.ID,
-			"object":             "model",
-			"created":            created,
-			"owned_by":           e.Lane.ID,
-			"available":          true,
-			"status":             "lane",
-			"lane":               e.Lane.ID,
-			"context_length":     e.Model.ContextTokens,
-			"max_output_tokens":  e.Model.MaxOutputTokens,
-			"supports_streaming": e.Model.Streaming,
-			"supports_tools":     e.Model.Tools,
-			"supports_reasoning": e.Model.Reasoning,
-			"supports_vision":    e.Model.Vision,
-			"reasoning_efforts":  e.Model.Efforts,
-			"wire_shapes":        e.Model.Shapes,
-			"direct_only":        e.Lane.DirectOnly,
-		})
+		rows = append(rows, laneModelRow(e, e.ID, created))
 	}
 	return rows
+}
+
+// laneModelRow renders one lane model as a /v1/models row. id is the id the
+// caller asked for (the list echoes the canonical id; retrieve echoes its
+// path). A lane row deliberately carries no tier, offer or access-tier
+// field: those describe a pool entitlement and a lane has none. It carries
+// what is true of it — the measured spec-lock numbers and the wire shapes a
+// live probe confirmed — so a picker can render an honest row instead of
+// guessing from the id.
+func laneModelRow(e lanes.Entry, id string, created int64) map[string]any {
+	row := map[string]any{
+		"id":                 id,
+		"object":             "model",
+		"created":            created,
+		"owned_by":           e.Lane.ID,
+		"available":          true,
+		"status":             "lane",
+		"lane":               e.Lane.ID,
+		"context_length":     e.Model.ContextTokens,
+		"max_output_tokens":  e.Model.MaxOutputTokens,
+		"supports_streaming": e.Model.Streaming,
+		"supports_tools":     e.Model.Tools,
+		"supports_reasoning": e.Model.Reasoning,
+		"supports_vision":    e.Model.Vision,
+		"reasoning_efforts":  e.Model.Efforts,
+		"wire_shapes":        e.Model.Shapes,
+		"direct_only":        e.Lane.DirectOnly,
+	}
+	if e.Alias != "" {
+		row["alias"] = e.Alias
+	}
+	return row
 }
 
 // laneClient returns the cached transport for a lane, building it on first
@@ -101,14 +104,19 @@ func (s *Server) versionLabel() string {
 // convert IR is reused end to end. A lane that needed its own converter would
 // be a lane that is translating, not forwarding.
 //
-// What it deliberately does NOT do is touch pool state. There is no lease to
-// release, no run to FINISH and no spend to record — those belong to the
-// account-bound path, and inventing lane equivalents would make an operator's
-// credit meter lie.
-func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Request, lane lanes.Lane, model lanes.ModelDef, requested string, normalized []byte, toolMap convert.ToolMapper, kind string, relay relayFunc) {
+// What it deliberately does NOT do is fake a pool accounting: there is no
+// lease to release, no run to FINISH and no spend to record — the pooled
+// transport that owned those died with the vendor
+// (docs/decisions/freebuff-removal.md). It does finish the request's own
+// observability: the chat trace line and the dashboard usage record, exactly
+// as the pooled path left them.
+func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Request, lane lanes.Lane, model lanes.ModelDef, requested string, normalized []byte, toolMap convert.ToolMapper, kind string, relay relayFunc, st *chatTraceState) {
 	start := time.Now()
+	phases := phasetiming.FromContext(ctx)
 	client, err := s.laneClient(lane)
 	if err != nil {
+		phases.Since(phasetiming.TotalMS, start)
+		s.traceChat(model.ID, time.Since(start).Milliseconds(), "error", "lane_unavailable", phases.All(), st)
 		s.logger.Error(kind+" lane transport unavailable", "lane", lane.ID, "model", model.ID, "err", err)
 		s.writeClientError(w, r, http.StatusBadGateway, "keyless lane unavailable", "lane_unavailable", 0)
 		return
@@ -120,11 +128,18 @@ func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Re
 	body := forceStreaming(normalized)
 	up, err := client.ChatCompletions(ctx, lanewire.Request{Model: model.ID, Body: body, Stream: true})
 	if err != nil {
+		refusalClass := "lane_error"
+		var refusal *lanewire.Error
+		if errors.As(err, &refusal) {
+			refusalClass = refusal.Kind.Error()
+		}
+		phases.Since(phasetiming.TotalMS, start)
+		s.traceChat(model.ID, time.Since(start).Milliseconds(), "error", refusalClass, phases.All(), st)
 		s.writeLaneError(w, r, err, lane, model)
 		return
 	}
 	defer func() { _ = up.Close() }()
-	w.Header().Set("X-FreeBuff-Served-Model", model.ID)
+	w.Header().Set("X-Freelane-Served-Model", model.ID)
 	s.logger.Info(kind+" lane routing",
 		"req_id", reqIDFrom(r.Context()),
 		"lane", lane.ID,
@@ -137,16 +152,26 @@ func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Re
 	chatStart := time.Now()
 	stats := &relayStats{servedModel: model.ID, toolMap: toolMap}
 	relay(ctx, w, up, stats, chatStart)
+	// Usage log: persist the completion's token split into the dashboard ring
+	// from the stats the relay filled.
 	s.recordUsage(ctx, stats, model.ID)
+	// Traces enrichment: carry the split onto the "chat trace" line below
+	// (traceChat omits the keys when no usage block was observed).
+	if st != nil {
+		st.usageInput, st.usageOutput, st.usageCached, st.usageReasoning, st.usageTotal = stats.usageInput, stats.usageOutput, stats.usageCached, stats.usageReasoning, stats.usageTokens
+	}
+	phases.Since(phasetiming.TotalMS, start)
+	ms := time.Since(start).Milliseconds()
 	s.logger.Info(kind+" lane done",
 		"req_id", reqIDFrom(r.Context()),
 		"lane", lane.ID,
 		"model", model.ID,
-		"ms", time.Since(start).Milliseconds(),
+		"ms", ms,
 		"chunks", stats.chunks,
 		"bytes", stats.bytes,
 		"aborted", stats.aborted,
 	)
+	s.traceChat(model.ID, ms, "ok", "", phases.All(), st)
 }
 
 // forceStreaming rewrites the normalized body to stream, mirroring the

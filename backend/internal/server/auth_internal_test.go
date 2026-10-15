@@ -1,21 +1,13 @@
 package server
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/testutil"
-	"freelane/backend/internal/upstream"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Internal (package server) auth tests: these exercise adminAuth with the
@@ -50,350 +42,8 @@ func TestExtractBearerToken(t *testing.T) {
 	}
 }
 
-// errorResponse decodes the OpenAI error shape writeError produces.
-func errorResponse(t *testing.T, err error) (status int, hdr http.Header, body struct {
-	Error struct {
-		Message string `json:"message"`
-		Type    string `json:"type"`
-		Code    string `json:"code"`
-		Hint    string `json:"hint"`
-	} `json:"error"`
-},
-) {
-	t.Helper()
-	s := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	s.writeError(w, r, err, "", nil)
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("writeError response is not JSON: %v: %s", err, w.Body.Bytes())
-	}
-	return w.Code, w.Header(), body
-}
-
-// TestWriteErrorNewMappings pins the self-healing error matrix additions:
-// country block → 403, free-mode CLI gate → 403, credits → 402 (upstream body
-// passed through verbatim), upstream deadline → 504.
-func TestWriteErrorNewMappings(t *testing.T) {
-	t.Run("country blocked 403", func(t *testing.T) {
-		err := &upstream.CountryBlockedError{CountryCode: "CN", CountryBlockReason: "region_restricted", IpPrivacySignals: []string{"vpn"}}
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", status)
-		}
-		if body.Error.Code != "country_blocked" {
-			t.Errorf("code = %q, want country_blocked", body.Error.Code)
-		}
-		if body.Error.Hint == "" || !strings.Contains(body.Error.Hint, "Route traffic through an allowed country") {
-			t.Errorf("hint = %q, want actionable egress hint", body.Error.Hint)
-		}
-	})
-
-	t.Run("free mode cli required 403", func(t *testing.T) {
-		err := fmt.Errorf("free tier gate: %w", upstream.ErrFreeModeCLIRequired)
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", status)
-		}
-		if body.Error.Code != "free_mode_cli_required" {
-			t.Errorf("code = %q, want free_mode_cli_required", body.Error.Code)
-		}
-		if !strings.Contains(errors.Unwrap(err).Error(), "CLI") && !strings.Contains(body.Error.Hint, "CLI") {
-			t.Errorf("hint = %q, want CLI envelope hint", body.Error.Hint)
-		}
-	})
-
-	t.Run("credits 402 with body passthrough", func(t *testing.T) {
-		const upstreamBody = `{"error":"out of credits","model":"deepseek/deepseek-v4-flash"}`
-		err := &upstream.CreditsError{Status: http.StatusPaymentRequired, Body: upstreamBody}
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusPaymentRequired {
-			t.Errorf("status = %d, want 402", status)
-		}
-		if body.Error.Code != "out_of_credits" {
-			t.Errorf("code = %q, want out_of_credits", body.Error.Code)
-		}
-		if body.Error.Message != upstreamBody {
-			t.Errorf("message = %q, want upstream body verbatim (no passthrough loss)", body.Error.Message)
-		}
-		if body.Error.Hint == "" || !strings.Contains(body.Error.Hint, "COST_MODE") {
-			t.Errorf("hint = %q, want COST_MODE hint", body.Error.Hint)
-		}
-	})
-
-	t.Run("free_mode_unavailable 403 terminal", func(t *testing.T) {
-		// Landed P0-era region/egress gate — terminal 403,
-		// never the generic 502, never a Retry-After.
-		err := &upstream.FreeModeUnavailableError{Status: http.StatusForbidden, CountryBlockReason: "anonymous_network"}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", status)
-		}
-		if body.Error.Code != "free_mode_unavailable" {
-			t.Errorf("code = %q, want free_mode_unavailable", body.Error.Code)
-		}
-		if body.Error.Message == "" {
-			t.Error("message is empty, want egress-actionable copy")
-		}
-		if ra := hdr.Get("Retry-After"); ra != "" {
-			t.Errorf("Retry-After = %q, want empty (terminal gate)", ra)
-		}
-	})
-
-	t.Run("provider_usage_exhausted 402 verbatim", func(t *testing.T) {
-		// Landed P0-era operator billing gate — 402 with a
-		// distinct code, upstream body verbatim, never out_of_credits.
-		const upstreamBody = `{"error":"insufficient credits"}`
-		err := &upstream.ProviderUsageError{Status: http.StatusPaymentRequired, Body: upstreamBody}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusPaymentRequired {
-			t.Errorf("status = %d, want 402", status)
-		}
-		if body.Error.Code != "provider_usage_exhausted" {
-			t.Errorf("code = %q, want provider_usage_exhausted", body.Error.Code)
-		}
-		if body.Error.Message != upstreamBody {
-			t.Errorf("message = %q, want upstream body verbatim", body.Error.Message)
-		}
-		if ra := hdr.Get("Retry-After"); ra != "" {
-			t.Errorf("Retry-After = %q, want empty", ra)
-		}
-	})
-
-	t.Run("consent_required 409 re-confirm", func(t *testing.T) {
-		err := &upstream.ConsentRequiredError{Status: http.StatusConflict, WalletSpend: 5}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusConflict {
-			t.Errorf("status = %d, want 409", status)
-		}
-		if body.Error.Code != "consent_required" {
-			t.Errorf("code = %q, want consent_required", body.Error.Code)
-		}
-		if !strings.Contains(body.Error.Message, "5") {
-			t.Errorf("message = %q, want re-confirm amount", body.Error.Message)
-		}
-		if ra := hdr.Get("Retry-After"); ra != "" {
-			t.Errorf("Retry-After = %q, want empty (terminal)", ra)
-		}
-	})
-
-	t.Run("first_tab_discount_changed 409 no-charge", func(t *testing.T) {
-		err := &upstream.FirstTabChangedError{Status: http.StatusConflict, Body: `{"status":"first_tab_discount_changed"}`}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusConflict {
-			t.Errorf("status = %d, want 409", status)
-		}
-		if body.Error.Code != "first_tab_discount_changed" {
-			t.Errorf("code = %q, want first_tab_discount_changed", body.Error.Code)
-		}
-		if !strings.Contains(body.Error.Message, "No Freebucks were charged") {
-			t.Errorf("message = %q, want no-charge copy", body.Error.Message)
-		}
-		if ra := hdr.Get("Retry-After"); ra != "" {
-			t.Errorf("Retry-After = %q, want empty (terminal)", ra)
-		}
-	})
-
-	t.Run("waiting room required 503 with retry-after", func(t *testing.T) {
-		// #116: 428 waiting_room_required surfaces as 503 waiting_room_required
-		// + Retry-After — NEVER a bare 502.
-		err := &upstream.WaitingRoomRequiredError{RetryAfter: 45 * time.Second, Detail: `{"error":"waiting_room_required"}`}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusServiceUnavailable {
-			t.Errorf("status = %d, want 503", status)
-		}
-		if body.Error.Code != "waiting_room_required" {
-			t.Errorf("code = %q, want waiting_room_required", body.Error.Code)
-		}
-		if got := hdr.Get("Retry-After"); got != "45" {
-			t.Errorf("Retry-After = %q, want 45 (the refusal's retryAfter, ceil seconds)", got)
-		}
-	})
-
-	t.Run("session superseded 409 terminal", func(t *testing.T) {
-		// 409 session_superseded — terminal for the turn: honest 409 with
-		// NO Retry-After (a 503 + Retry-After:1s invites harness retry
-		// storms against the superseding instance). Refund and takeover
-		// wordings share this arm: the gate match is error code + HTTP
-		// status, never message prose.
-		const upstreamBody = `{"error":"session_superseded","message":"another CLI took over"}`
-		err := &upstream.SessionSupersededError{Status: http.StatusConflict, Body: upstreamBody}
-		status, hdr, body := errorResponse(t, err)
-		if status != http.StatusConflict {
-			t.Errorf("status = %d, want 409", status)
-		}
-		if body.Error.Code != "session_superseded" {
-			t.Errorf("code = %q, want session_superseded", body.Error.Code)
-		}
-		if body.Error.Message != upstreamBody {
-			t.Errorf("message = %q, want upstream body verbatim", body.Error.Message)
-		}
-		if got := hdr.Get("Retry-After"); got != "" {
-			t.Errorf("Retry-After = %q, want empty (terminal 409 invites no retry)", got)
-		}
-	})
-
-	t.Run("upstream deadline 504", func(t *testing.T) {
-		err := fmt.Errorf("chat: %w", context.DeadlineExceeded)
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusGatewayTimeout {
-			t.Errorf("status = %d, want 504", status)
-		}
-		if body.Error.Code != "upstream_timeout" {
-			t.Errorf("code = %q, want upstream_timeout", body.Error.Code)
-		}
-		if body.Error.Hint == "" {
-			t.Error("hint empty, want retry/REQUEST_TIMEOUT hint")
-		}
-	})
-}
-
-// TestWriteErrorExistingMappingsUnchanged guards the PRD §6 matrix: ban stays
-// 403 account_banned, rate limit 429, waiting room 503 — the new mappings
-// must not shadow them.
-func TestWriteErrorExistingMappingsUnchanged(t *testing.T) {
-	status, _, body := errorResponse(t, &upstream.BanError{ResumesAt: time.Now().Add(time.Hour), Body: `{"status":"banned"}`})
-	if status != http.StatusForbidden || body.Error.Code != "account_banned" {
-		t.Errorf("ban: status=%d code=%q, want 403 account_banned", status, body.Error.Code)
-	}
-
-	status, _, body = errorResponse(t, &upstream.RateLimitError{RetryAfter: time.Minute})
-	if status != http.StatusTooManyRequests || body.Error.Code != "rate_limited" {
-		t.Errorf("rate limit: status=%d code=%q, want 429 rate_limited", status, body.Error.Code)
-	}
-
-	status, _, body = errorResponse(t, &upstream.WaitingRoomError{RetryAfter: time.Minute})
-	if status != http.StatusServiceUnavailable || body.Error.Code != "waiting_room_queued" {
-		t.Errorf("waiting room: status=%d code=%q, want 503 waiting_room_queued", status, body.Error.Code)
-	}
-}
-
-// TestRestoreEnvFileUnreadable and TestUpdateEnvKeys (the .env writer +
-// rollback guards) are removed with the dual-write .env leg
-// (unified-store): files are boot seed only, never written. Overlay
-// durability is covered by the spill drain plus the unified invariant
-// tests (I1–I4); the break-glass POST /admin/config keeps its own
-// rejected-save-restores-bytes coverage in lifecycle_test.go.
-
-// ── Wave 1 issue tests (#81, #82, #76) ───────────────────────────────────
-
-// TestWriteErrorIpCappedAndSessionLimit verifies the writeError mappings for
-// the wave-1 typed errors: ip_capped surfaces 429 with code "ip_capped"
-// (never the quota "rate_limited"), and session_limit_reached surfaces 409
-// with its code (never session-invalid).
-func TestWriteErrorIpCappedAndSessionLimit(t *testing.T) {
-	t.Run("ip capped 429", func(t *testing.T) {
-		err := &upstream.IpCappedError{ActiveUsersForIP: 5, Limit: 4, RetryAfter: 45 * time.Second, Body: `{"status":"ip_capped"}`}
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusTooManyRequests {
-			t.Errorf("status = %d, want 429", status)
-		}
-		if body.Error.Code != "ip_capped" {
-			t.Errorf("code = %q, want ip_capped (not rate_limited)", body.Error.Code)
-		}
-		if !strings.Contains(body.Error.Message, "retry after 45s") {
-			t.Errorf("message = %q, want bounded Retry-After detail", body.Error.Message)
-		}
-	})
-	t.Run("session limit reached 409", func(t *testing.T) {
-		err := &upstream.SessionLimitError{Status: http.StatusConflict, Body: `{"error":{"code":"session_limit_reached"}}`}
-		status, _, body := errorResponse(t, err)
-		if status != http.StatusConflict {
-			t.Errorf("status = %d, want 409", status)
-		}
-		if body.Error.Code != "session_limit_reached" {
-			t.Errorf("code = %q, want session_limit_reached", body.Error.Code)
-		}
-		if body.Error.Message != `{"error":{"code":"session_limit_reached"}}` {
-			t.Errorf("message = %q, want upstream body verbatim", body.Error.Message)
-		}
-	})
-}
-
-// TestQuotaSummaryGlmPromo verifies #76: quotaSummary surfaces glmPromo from
-// a probe response carrying the unused rate limits, and still returns ""
-// when the response has no quota data.
-func TestQuotaSummaryGlmPromo(t *testing.T) {
-	if got := quotaSummary(nil); got != "" {
-		t.Errorf("quotaSummary(nil) = %q, want empty", got)
-	}
-	if got := quotaSummary(&upstream.SessionState{}); got != "" {
-		t.Errorf("quotaSummary(no data) = %q, want empty", got)
-	}
-	st := &upstream.SessionState{
-		GlmPromo: `{"dailySessions":2,"endsAt":"2026-08-20T07:00:00.000Z"}`,
-		RateLimitsByModel: map[string]upstream.ModelQuota{
-			"deepseek/deepseek-v4-flash": {Model: "deepseek/deepseek-v4-flash", Limit: 6, RecentCount: 2, Period: "pacific_day", ResetAt: time.Date(2026, 8, 18, 7, 0, 0, 0, time.UTC)},
-		},
-	}
-	got := quotaSummary(st)
-	for _, want := range []string{"deepseek/deepseek-v4-flash 6/2 pacific_day", "glmPromo", "dailySessions"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("quotaSummary = %q, missing %q", got, want)
-		}
-	}
-}
-
-// TestWriteErrorModelIPLimited pins the Issue #74 writeError mapping:
-// *upstream.LimitedIpError → 409, code model_ip_limited, Retry-After = ceil
-// seconds of lie.RetryAfter (only when > 0 — the body window is surfaced but
-// never sets the unfit registry TTL).
-func TestWriteErrorModelIPLimited(t *testing.T) {
-	err := &upstream.LimitedIpError{
-		RetryAfter: 5 * time.Minute,
-		Body:       `{"status":"session_model_mismatch","message":"model z-ai/glm-5.2 is limited on this IP"}`,
-	}
-	status, _, body := errorResponse(t, err)
-	if status != http.StatusConflict {
-		t.Errorf("status = %d, want 409", status)
-	}
-	if body.Error.Code != "model_ip_limited" {
-		t.Errorf("code = %q, want model_ip_limited", body.Error.Code)
-	}
-	if !strings.Contains(body.Error.Message, "model limited on this egress IP") {
-		t.Errorf("message = %q, want limited-egress phrasing", body.Error.Message)
-	}
-
-	// Retry-After header: ceil seconds of RetryAfter, only when > 0.
-	s := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	s.writeError(w, r, err, "", nil)
-	if got := w.Header().Get("Retry-After"); got != "300" {
-		t.Errorf("Retry-After = %q, want 300", got)
-	}
-
-	// A zero RetryAfter must not emit the header.
-	w2 := httptest.NewRecorder()
-	r2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	s.writeError(w2, r2, &upstream.LimitedIpError{Body: "no window"}, "", nil)
-	if got := w2.Header().Get("Retry-After"); got != "" {
-		t.Errorf("Retry-After with zero RetryAfter = %q, want empty", got)
-	}
-}
-
-// TestWriteErrorBareModelIPLimitedSentinel pins the #74 contract for the
-// bare sentinel (a registry entry stored without refusal detail): 409 +
-// code model_ip_limited, no Retry-After header.
-func TestWriteErrorBareModelIPLimitedSentinel(t *testing.T) {
-	status, _, body := errorResponse(t, upstream.ErrModelIPLimited)
-	if status != http.StatusConflict {
-		t.Errorf("status = %d, want 409", status)
-	}
-	if body.Error.Code != "model_ip_limited" {
-		t.Errorf("code = %q, want model_ip_limited", body.Error.Code)
-	}
-	s := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	s.writeError(w, r, upstream.ErrModelIPLimited, "", nil)
-	if got := w.Header().Get("Retry-After"); got != "" {
-		t.Errorf("Retry-After = %q, want none for bare sentinel", got)
-	}
-}
-
-// TestNewReqIDUUIDv4 pins the correlation-id mint (D1): RFC 4122 §4.4
-// shape — version nibble 4, variant bits 10 — and a fresh value per mint.
+// TestNewReqIDUUIDv4 pins the correlation-id mint shape — version nibble 4,
+// variant bits 10 — and a fresh value per mint.
 func TestNewReqIDUUIDv4(t *testing.T) {
 	id := newReqID()
 	re := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -433,45 +83,9 @@ func TestClientRequestIDSanitize(t *testing.T) {
 	}
 }
 
-// TestWriteErrorLoadSheddingAndPeakHours pins issue #133: load-saturation
-// and peak-hours 429s surface with honest codes and bounded Retry-After, so
-// routers show the right hint instead of "daily message cap or rate limit
-// reached".
-func TestWriteErrorLoadSheddingAndPeakHours(t *testing.T) {
-	tests := []struct {
-		name         string
-		err          error
-		wantCode     string
-		wantRetryMin time.Duration
-		wantRetryMax time.Duration
-	}{
-		{"load_shedding", &upstream.RateLimitError{Status: "load_shedding", RetryAfter: 90 * time.Second, Body: "load saturated"}, "load_shedding", 60 * time.Second, 120 * time.Second},
-		{"peak_hours", &upstream.RateLimitError{Status: "peak_hours", RetryAfter: 30 * time.Minute, Body: "peak hours"}, "peak_hours", 25 * time.Minute, 35 * time.Minute},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			status, _, body := errorResponse(t, tt.err)
-			if status != http.StatusTooManyRequests {
-				t.Errorf("status = %d, want 429", status)
-			}
-			if body.Error.Code != tt.wantCode {
-				t.Errorf("code = %q, want %q", body.Error.Code, tt.wantCode)
-			}
-			s := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-			s.writeError(w, r, tt.err, "", nil)
-			got, _ := time.ParseDuration(w.Header().Get("Retry-After") + "s")
-			if got < tt.wantRetryMin || got > tt.wantRetryMax {
-				t.Errorf("Retry-After = %v, want within [%v, %v] (bounded)", got, tt.wantRetryMin, tt.wantRetryMax)
-			}
-		})
-	}
-}
-
 // TestAdminReloadAdminSensitiveGate pins the auth boundary on POST
 // /admin/reload: reload is a state-changing admin action (re-reads .env +
-// JSON, atomically swaps config, resets pool/registry/rate-limiter), so with
+// JSON, atomically swaps config, resets the rate limiter), so with
 // ADMIN_TOKEN unset it must require a loopback client (adminSensitive),
 // mirroring the /admin/config wiring. With ADMIN_TOKEN set the bearer-token
 // gate still applies and keeps working from non-loopback clients.
@@ -494,7 +108,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	}
 
 	t.Run("open mode non-loopback forbidden", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, nil) // no ADMIN_TOKEN, no API keys
 		if got := reload(t, srv, "198.51.100.7:1234", "proxy.example.com", ""); got != http.StatusForbidden {
@@ -503,7 +117,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	})
 
 	t.Run("open mode loopback allowed", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, nil)
 		if got := reload(t, srv, "127.0.0.1:1234", "127.0.0.1:3457", ""); got != http.StatusOK {
@@ -512,7 +126,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	})
 
 	t.Run("admin token bearer gate", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, func(c *config.Config) { c.AdminToken = "admin-secret" })
 		if got := reload(t, srv, "198.51.100.7:1234", "proxy.example.com", ""); got != http.StatusUnauthorized {
@@ -524,7 +138,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	})
 
 	t.Run("factory default token remote forbidden", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, func(c *config.Config) { c.AdminToken = config.DefaultAdminToken })
 		if got := reload(t, srv, "198.51.100.7:1234", "proxy.example.com", config.DefaultAdminToken); got != http.StatusForbidden {
@@ -533,7 +147,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	})
 
 	t.Run("factory default token loopback allowed", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, func(c *config.Config) { c.AdminToken = config.DefaultAdminToken })
 		if got := reload(t, srv, "127.0.0.1:1234", "127.0.0.1:3457", config.DefaultAdminToken); got != http.StatusOK {
@@ -542,7 +156,7 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	})
 
 	t.Run("admin bearer works even with API_KEYS configured", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		srv := newServerOpts(t, mock, func(c *config.Config) {
 			c.AdminToken = "admin-secret"
@@ -556,99 +170,4 @@ func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 			t.Errorf("reload with admin bearer while API_KEYS set = %d, want 200", got)
 		}
 	})
-}
-
-// TestWriteErrorLegacyLunaAgent verifies that free_mode_legacy_luna_agent
-// surfaces as 502 with the dedicated code (not generic session_invalid).
-func TestWriteErrorLegacyLunaAgent(t *testing.T) {
-	body := `{"error":"free_mode_legacy_luna_agent","message":"This conversation uses a retired Luna agent."}`
-	err := fmt.Errorf("%w: %s", upstream.ErrSessionInvalid, body)
-	status, _, writeBody := errorResponse(t, err)
-	if status != http.StatusBadGateway {
-		t.Errorf("status = %d, want 502", status)
-	}
-	if writeBody.Error.Code != "free_mode_legacy_luna_agent" {
-		t.Errorf("code = %q, want free_mode_legacy_luna_agent", writeBody.Error.Code)
-	}
-	if !strings.Contains(string(writeBody.Error.Message), "Retired Luna agent") {
-		t.Errorf("message = %q, want Retired Luna agent hint", writeBody.Error.Message)
-	}
-}
-
-// TestWriteErrorSessionInvalid verifies that generic session-invalid errors
-// surface as 502 with code "session_invalid".
-func TestWriteErrorSessionInvalid(t *testing.T) {
-	err := fmt.Errorf("%w: session expired", upstream.ErrSessionInvalid)
-	status, _, writeBody := errorResponse(t, err)
-	if status != http.StatusBadGateway {
-		t.Errorf("status = %d, want 502", status)
-	}
-	if writeBody.Error.Code != "session_invalid" {
-		t.Errorf("code = %q, want session_invalid", writeBody.Error.Code)
-	}
-	if !strings.Contains(writeBody.Error.Message, "retry immediately") {
-		t.Errorf("message = %q, want retry-immediately hint", writeBody.Error.Message)
-	}
-}
-
-// TestWriteErrorNoEndpoints verifies issue #630's routing refusal surfaces
-// as 502 with code "model_no_endpoints" — never the opaque
-// upstream_unavailable — plus the shape-to-change hint.
-func TestWriteErrorNoEndpoints(t *testing.T) {
-	err := &upstream.NoEndpointsError{Status: http.StatusNotFound, Model: "deepseek/deepseek-v4-flash", Body: "No endpoints found for deepseek/deepseek-v4-flash."}
-	status, _, writeBody := errorResponse(t, err)
-	if status != http.StatusBadGateway {
-		t.Errorf("status = %d, want 502", status)
-	}
-	if writeBody.Error.Code != "model_no_endpoints" {
-		t.Errorf("code = %q, want model_no_endpoints", writeBody.Error.Code)
-	}
-	if !strings.Contains(writeBody.Error.Message, "retry without tools") {
-		t.Errorf("message = %q, want without-tools hint", writeBody.Error.Message)
-	}
-}
-
-// TestWriteErrorWaitingRoomFallbackFloor: a bare ErrWaitingRoom wrap (no
-// concrete *WaitingRoomError window — unreachable from the classifiers
-// today, which always build the concrete type) must still surface 503
-// waiting_room_queued WITH the 10s honor window, never a retry-now 503.
-func TestWriteErrorWaitingRoomFallbackFloor(t *testing.T) {
-	err := fmt.Errorf("queue race: %w", upstream.ErrWaitingRoom)
-	status, hdr, body := errorResponse(t, err)
-	if status != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want 503", status)
-	}
-	if body.Error.Code != "waiting_room_queued" {
-		t.Errorf("code = %q, want waiting_room_queued", body.Error.Code)
-	}
-	if got := hdr.Get("Retry-After"); got != "10" {
-		t.Errorf("Retry-After = %q, want 10 (honor floor on the windowless fallback)", got)
-	}
-}
-
-// TestWriteErrorAdmissionSocksEOFHint pins the operator hint for a 502
-// upstream_unavailable raised by a session-admission SOCKS transport EOF
-// (live shape: unable to acquire run ... socks connect ... EOF). The hint
-// must name transient egress plus safe retry — hint text only, no
-// retry-policy change (transport-no-replay / 428 fail-fast stay pinned by
-// the session-admission policy tests).
-func TestWriteErrorAdmissionSocksEOFHint(t *testing.T) {
-	err := errors.New("unable to acquire run from any token: token-1: upstream: POST https://api.freebuff.com/v1/admission failed: socks connect tcp 10.0.0.1:1080->api.freebuff.com:443: EOF")
-	status, _, body := errorResponse(t, err)
-	if status != http.StatusBadGateway {
-		t.Errorf("status = %d, want 502", status)
-	}
-	if body.Error.Code != "upstream_unavailable" {
-		t.Errorf("code = %q, want upstream_unavailable", body.Error.Code)
-	}
-	for _, want := range []string{"ransient", "egress", "retry"} {
-		if !strings.Contains(body.Error.Hint, want) {
-			t.Errorf("hint = %q, want it to name %q", body.Error.Hint, want)
-		}
-	}
-	for _, banned := range []string{"fresh token", "gen-token"} {
-		if strings.Contains(body.Error.Hint, banned) {
-			t.Errorf("hint = %q, must never suggest key rotation for a transport EOF", body.Error.Hint)
-		}
-	}
 }

@@ -10,12 +10,8 @@ import (
 	"encoding/json"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
-	"freelane/backend/internal/egress"
-	"freelane/backend/internal/pool"
 	"freelane/backend/internal/ratelimit"
-	"freelane/backend/internal/registry"
 	"freelane/backend/internal/store"
-	"freelane/backend/internal/upstream"
 	"log/slog"
 	"net"
 	"net/http"
@@ -29,24 +25,20 @@ import (
 type Handlers = adminHandlers
 
 type adminHandlers struct {
+	// dash renders admin responses through the server's embedded dashboard.
+	// Every method the handlers call on it (RenderResult and friends) is
+	// receiver-safe, so a nil dashboard (dashboard disabled) still answers.
 	dash *dashboard.Dashboard
 	// logfunc reads the Server's CURRENT logger: tests replace it after
 	// New (logging_wave2_test.newLoggingServer), so the admin surface must
 	// follow it.
 	logfunc    func() *slog.Logger
-	pool       *pool.Pool
-	reg        *registry.Registry
 	cfgLoad    func() *config.Config
 	cfgStore   func(*config.Config)
 	configPath string
 
 	adminAuth   *adminAuth
 	adminSaveMu sync.Mutex
-	loginMu     sync.Mutex
-	loginFlows  map[string]*loginFlow
-	// authClientFunc reads the Server's current login-wizard client: options
-	// may install it after construction.
-	authClientFunc func() *upstream.Client
 	// settings is the DB settings overlay store (ADR-0019): the same handle
 	// as Server.hist (one SQLite file). Nil keeps the settings endpoints on
 	// file/env/default with mutations 503.
@@ -66,12 +58,8 @@ type adminHandlers struct {
 	pages       *pageStateMem
 	rateLimiter *ratelimit.Limiter
 	// handleChat forwards the playground's synthetic chat request to the
-	// normal chat pipeline (admin.go:176).
+	// normal chat pipeline (admin.go:handlePlaygroundChat).
 	handleChat func(w http.ResponseWriter, r *http.Request)
-	// egressResult reports the last known direct-egress probe result
-	// without touching the network (nil = region detection off). Wired
-	// from Server.egressTracker so diag stays hermetic in tests.
-	egressResult func() (egress.Result, bool)
 }
 
 func (a *adminHandlers) handleAdminRestart(w http.ResponseWriter, r *http.Request) {
@@ -109,41 +97,29 @@ func (a *adminHandlers) handleAdminRestart(w http.ResponseWriter, r *http.Reques
 
 // Deps wires one Handlers set. Every field mirrors the adminHandlers field
 // of the same name; the server fills them from its live objects in New and
-// the login-flow registry plus the admin cookie signer are built inside
-// NewHandlers so no caller assembles auth state by hand.
+// the admin cookie signer is built inside NewHandlers so no caller
+// assembles auth state by hand.
 type Deps struct {
-	Dash           *dashboard.Dashboard
-	Logfunc        func() *slog.Logger
-	Pool           *pool.Pool
-	Reg            *registry.Registry
-	CfgLoad        func() *config.Config
-	CfgStore       func(*config.Config)
-	ConfigPath     string
-	AuthClientFunc func() *upstream.Client
-	Settings       *store.Store
-	RateLimiter    *ratelimit.Limiter
-	HandleChat     func(w http.ResponseWriter, r *http.Request)
-	EgressResult   func() (egress.Result, bool)
+	Logfunc     func() *slog.Logger
+	CfgLoad     func() *config.Config
+	CfgStore    func(*config.Config)
+	ConfigPath  string
+	Settings    *store.Store
+	RateLimiter *ratelimit.Limiter
+	HandleChat  func(w http.ResponseWriter, r *http.Request)
 }
 
-// NewHandlers builds the admin surface over d. Dash is accepted but
-// deliberately unwired (the server never wired it either — handlers render
-// through their own dash only in tests that set it explicitly).
+// NewHandlers builds the admin surface over d.
 func NewHandlers(d Deps) *adminHandlers {
 	return &adminHandlers{
-		logfunc:        d.Logfunc,
-		pool:           d.Pool,
-		reg:            d.Reg,
-		cfgLoad:        d.CfgLoad,
-		cfgStore:       d.CfgStore,
-		configPath:     d.ConfigPath,
-		settings:       d.Settings,
-		adminAuth:      newAdminAuth(),
-		loginFlows:     make(map[string]*loginFlow),
-		authClientFunc: d.AuthClientFunc,
-		rateLimiter:    d.RateLimiter,
-		handleChat:     d.HandleChat,
-		egressResult:   d.EgressResult,
+		logfunc:     d.Logfunc,
+		cfgLoad:     d.CfgLoad,
+		cfgStore:    d.CfgStore,
+		configPath:  d.ConfigPath,
+		settings:    d.Settings,
+		adminAuth:   newAdminAuth(),
+		rateLimiter: d.RateLimiter,
+		handleChat:  d.HandleChat,
 	}
 }
 

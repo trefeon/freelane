@@ -20,7 +20,7 @@ import (
 // handler with an absent max_tokens and asserts the upstream envelope
 // carries the 8192 default.
 func TestAnthropic_MaxTokensDefaultEndToEnd(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -58,7 +58,7 @@ func TestChatUnsupportedParamsRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -80,7 +80,7 @@ func TestChatUnsupportedParamsRejected(t *testing.T) {
 // TestChatNAccepted verifies n=1 (the default value) is accepted and the
 // gateway still serves the request.
 func TestChatNAccepted(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -95,7 +95,7 @@ func TestChatNAccepted(t *testing.T) {
 // tools and a named function choice through (only the new non-function
 // shapes are rejected).
 func TestChatFunctionToolsAccepted(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -162,7 +162,7 @@ func TestResponsesUnsupportedParamsRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -191,7 +191,7 @@ func TestResponsesUnsupportedParamsRejected(t *testing.T) {
 func TestResponsesToolChoiceStrings(t *testing.T) {
 	for _, choice := range []string{"required", "none", "auto"} {
 		t.Run(choice, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -210,7 +210,7 @@ func TestResponsesToolChoiceStrings(t *testing.T) {
 // TestResponsesReasoningDisabled verifies reasoning.enabled:false suppresses
 // reasoning_effort instead of silently shipping the effort anyway.
 func TestResponsesReasoningDisabled(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -227,7 +227,7 @@ func TestResponsesReasoningDisabled(t *testing.T) {
 // TestResponsesReasoningEnabled verifies the enabled (or omitted) path still
 // maps effort (clamped per model by NormalizeRequest).
 func TestResponsesReasoningEnabled(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -244,7 +244,7 @@ func TestResponsesReasoningEnabled(t *testing.T) {
 // TestResponsesInputImageMapped verifies input_image parts translate to chat
 // image_url parts instead of being silently dropped.
 func TestResponsesInputImageMapped(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -261,7 +261,7 @@ func TestResponsesInputImageMapped(t *testing.T) {
 // TestResponsesFunctionCallOutputReplay verifies function_call_output items
 // become role-"tool" messages with the matching tool_call_id.
 func TestResponsesFunctionCallOutputReplay(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -294,7 +294,7 @@ func TestAnthropicServerToolsRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -315,7 +315,7 @@ func TestAnthropicServerToolsRejected(t *testing.T) {
 	}
 
 	// Plain client function tools are unaffected by the server-tool gate.
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -337,7 +337,7 @@ func TestAnthropicServerToolsRejected(t *testing.T) {
 // custom endpoints, SillyTavern all vary here): a 404 on a trailing slash
 // is a pure client-config artifact, never a missing route.
 func TestTrailingSlashTolerance(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)

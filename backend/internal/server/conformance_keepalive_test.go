@@ -49,7 +49,7 @@ func TestConformanceKeepaliveDuringUpstreamSilence(t *testing.T) {
 	keepaliveInterval = 50 * time.Millisecond
 	t.Cleanup(func() { keepaliveInterval = old })
 
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	// The mock streams ONE text frame, then stays SILENT for ~10x

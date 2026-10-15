@@ -2,11 +2,7 @@ package server
 
 import (
 	"freelane/backend/internal/config"
-	"freelane/backend/internal/pool"
-	"freelane/backend/internal/registry"
-	"freelane/backend/internal/session"
 	"freelane/backend/internal/testutil"
-	"freelane/backend/internal/upstream"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,10 +12,10 @@ import (
 	"testing"
 )
 
-// newReviewFixServer builds a full single-token server over a fresh temp
-// working directory seeded with the given .env content, mirroring the
-// external newTestServerCfg wiring so these regression tests exercise the
-// real pool/registry/dashboard stack.
+// newReviewFixServer builds a full server over a fresh temp working
+// directory seeded with the given .env content, mirroring the external
+// newTestServerCfg wiring so these regression tests exercise the real
+// lane/dashboard stack.
 func newReviewFixServer(t *testing.T, envContent string, mut func(*config.Config)) *Server {
 	t.Helper()
 	t.Chdir(t.TempDir())
@@ -30,25 +26,15 @@ func newReviewFixServer(t *testing.T, envContent string, mut func(*config.Config
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfgPtr := &cfg
-	if mut != nil {
-		mut(cfgPtr)
-	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	t.Cleanup(mock.Close)
-	clientCfg := *cfgPtr
-	clientCfg.UpstreamBaseURL = mock.URL()
-	client, err := upstream.New(cfg.AuthTokens[0], &clientCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := registry.New(cfgPtr, nil)
-	reg.LoadFallback()
-	p, err := pool.New(cfgPtr, []*upstream.Client{client}, []*session.Manager{session.NewManager(client)}, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return New(cfgPtr, p, reg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")
+	srv, _ := newTestServerStack(t, nil, []*testutil.MockLane{mock}, func(c *config.Config) {
+		*c = cfg
+		if mut != nil {
+			mut(c)
+		}
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	return srv
 }
 
 // TestAdminDashboardOpenModeRemote403 pins the open-mode dashboard gate:
@@ -57,7 +43,7 @@ func newReviewFixServer(t *testing.T, envContent string, mut func(*config.Config
 // served, the AuthNone routes (login page) stay reachable remotely, and
 // setting ADMIN_TOKEN restores the previous remote behavior.
 func TestAdminDashboardOpenModeRemote403(t *testing.T) {
-	s := newReviewFixServer(t, "AUTH_TOKENS=tok-0\n", func(c *config.Config) { c.AdminToken = "" })
+	s := newReviewFixServer(t, "", func(c *config.Config) { c.AdminToken = "" })
 	h := s.Handler()
 
 	remoteReq := func(path string) *http.Request {
@@ -92,7 +78,7 @@ func TestAdminDashboardOpenModeRemote403(t *testing.T) {
 
 	// Setting ADMIN_TOKEN restores the current remote behavior: an
 	// unauthenticated remote request is redirected to login, not 403'd.
-	secured := newReviewFixServer(t, "AUTH_TOKENS=tok-0\nADMIN_TOKEN=secret123\n", nil)
+	secured := newReviewFixServer(t, "ADMIN_TOKEN=secret123\n", nil)
 	rec = httptest.NewRecorder()
 	secured.Handler().ServeHTTP(rec, remoteReq("/admin/api/overview"))
 	if rec.Code != http.StatusFound {
@@ -100,25 +86,8 @@ func TestAdminDashboardOpenModeRemote403(t *testing.T) {
 	}
 }
 
-// TestAdminSmokeOversizedFormBodyCapped pins the form-path body cap: an
-// oversized urlencoded body must be refused by the MaxBytesReader before
-// ParseForm slurps it, surfacing the "request body too large" read failure
-// instead of the prompt-length rejection that would prove the body had
-// been fully read into memory.
-func TestAdminSmokeOversizedFormBodyCapped(t *testing.T) {
-	s := newReviewFixServer(t, "AUTH_TOKENS=tok-0\nDEVTOOLS_ENABLED=true\n", nil)
-	body := "prompt=" + strings.Repeat("a", 16<<10)
-	req := httptest.NewRequest(http.MethodPost, "/admin/smoke", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	s.admin.HandleSmoke(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("oversized smoke form status = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-	if msg := rec.Body.String(); !strings.Contains(msg, "Failed to read request") || !strings.Contains(msg, "request body too large") {
-		t.Fatalf("oversized smoke form response = %q, want MaxBytesError surfaced (request body too large)", msg)
-	}
-}
+// TestAdminSmokeOversizedFormBodyCapped is retired with the pooled smoke
+// endpoint: /admin/smoke probed a pooled token and died with the pooled side.
 
 // TestAdminChangePasswordApplierPropagatesRateLimit pins the sync-applier
 // seam (unified-store): every mutation swaps mem through applyReloadedConfig,
@@ -127,8 +96,7 @@ func TestAdminSmokeOversizedFormBodyCapped(t *testing.T) {
 // via the settings overlay (no file read on the mutation path); an
 // out-of-band .env edit stays invisible to mutations (boot seed only, I4).
 func TestAdminChangePasswordApplierPropagatesRateLimit(t *testing.T) {
-	s := newReviewFixServer(t,
-		"AUTH_TOKENS=tok-0\nADMIN_TOKEN=secret123\nRATE_LIMIT_PER_IP=1\n", nil)
+	s := newReviewFixServer(t, "ADMIN_TOKEN=secret123\nRATE_LIMIT_PER_IP=1\n", nil)
 	st := attachShadowStore(t, s)
 	if got, burst := s.rateLimiter.Rate(); got != 1 || burst != 2 {
 		t.Fatalf("boot limiter rate = (%v, %d), want (1, 2)", got, burst)

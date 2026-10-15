@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"freelane/backend/internal/modelcat"
+	"freelane/backend/internal/lanes"
 	"freelane/backend/internal/tokenestimate"
 	"io"
 	"net/http"
@@ -55,14 +55,10 @@ func (s *Server) handleMessagesCountTokens(w http.ResponseWriter, r *http.Reques
 			"model_not_found", 0)
 		return
 	}
-	model := s.reg.ResolveModel(rawModel)
-	// Paused ids stay RECOGNIZED here (issue #140 drift): count_tokens is a
-	// local estimate with no upstream admission, so a released client probing
-	// its still-listed picker id gets a number, not a refusal. Only the chat
-	// surfaces refuse paused models.
-	if !s.modelAllowed(model) && !modelcat.IsPaused(model) {
+	model := lanes.ResolveModel(rawModel)
+	if !s.modelAllowed(model) {
 		s.writeAnthropicError(w, r, http.StatusBadRequest,
-			s.modelRefusalMessage(rawModel, model), "invalid_request_error", 0)
+			s.modelRefusalMessage(rawModel), "invalid_request_error", 0)
 		return
 	}
 	if s.tokenEstimator == nil {

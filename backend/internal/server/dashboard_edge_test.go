@@ -1,17 +1,13 @@
 package server_test
 
-// Dashboard HTTP edge tests for token add / remove / action-id
-// edges, the mode-switch branch matrix, config-save guards (incl. the
-// empty-content regression), reload failure, smoke/diag edges, CSRF combos,
-// cookie edges, assets, and login-without-token.
+// Dashboard HTTP edge tests for config-save guards (incl. the
+// empty-content regression), reload failure, CSRF combos, cookie edges,
+// assets, and login-without-token.
 // Split from dashboard_test.go because that file is already ~1000 lines.
 
 import (
 	"encoding/json"
 	"freelane/backend/internal/config"
-	"freelane/backend/internal/pool"
-	"freelane/backend/internal/registry"
-	"freelane/backend/internal/server"
 	"freelane/backend/internal/testutil"
 	"io"
 	"net/http"
@@ -21,341 +17,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
-// emptyPoolServer wires a server with an empty pool (no AUTH_TOKENS) with
-// the given admin token, so dashboard handlers that need an empty pool can run.
-func emptyPoolServer(t *testing.T, adminToken string) *httptest.Server {
-	t.Helper()
-	mock := testutil.NewMock()
-	t.Cleanup(mock.Close)
-	cfg := &config.Config{
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         adminToken,
-		DashboardEnabled:   true,
-		DevToolsEnabled:    true,
-	}
-	reg := registry.New(cfg, nil)
-	reg.LoadFallback()
-	p, err := pool.New(cfg, nil, nil, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, p, reg, nil, nil, "")
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	return ts
-}
-
-// --- token add ---
-
-// TestDashboardTokenAddRejections pins the handleTokenAdd validation gates:
-// Bearer-prefixed, empty, whitespace-only, malformed JSON, and oversized
-// bodies are all rejected before any pool mutation.
-func TestDashboardTokenAddRejections(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-	start := p.TokenCount()
-
-	cases := []struct {
-		name   string
-		path   string
-		body   string
-		hdr    map[string]string
-		expect string
-	}{
-		// The rendered messages are HTML-escaped (html/template turns the
-		// quotes into &#39;), so the expects use the escaped form.
-		{"bearer prefix", "/admin/tokens/add", `{"token":"Bearer cb_x"}`, map[string]string{"Content-Type": "application/json"}, "Invalid token (must not start with 'Bearer ')"},
-		{"empty", "/admin/tokens/add", `{"token":""}`, map[string]string{"Content-Type": "application/json"}, "Invalid token (must not start with 'Bearer ')"},
-		{"whitespace", "/admin/tokens/add", `{"token":"   "}`, map[string]string{"Content-Type": "application/json"}, "Invalid token (must not start with 'Bearer ')"},
-		{"malformed json", "/admin/tokens/add", `not json`, map[string]string{"Content-Type": "application/json"}, "Invalid request"},
-		{"oversized", "/admin/tokens/add", `{"token":"` + strings.Repeat("a", 8<<10+1) + `"}`, map[string]string{"Content-Type": "application/json"}, "Failed to read request"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req, err := http.NewRequest(http.MethodPost, ts.URL+tc.path, strings.NewReader(tc.body))
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Cookie", cookie)
-			for k, v := range tc.hdr {
-				req.Header.Set(k, v)
-			}
-			resp, err := noRedirectClient().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := bodyOf(t, resp)
-			if !strings.Contains(body, tc.expect) {
-				t.Errorf("response = %q, want %q", body, tc.expect)
-			}
-		})
-	}
-	// None of the rejections may touch the pool.
-	if got := p.TokenCount(); got != start {
-		t.Errorf("pool TokenCount = %d after rejections, want %d", got, start)
-	}
-}
-
-// TestDashboardTokenAddDuplicate pins the current duplicate behavior: the
-// pool has no duplicate guard, so adding an identical token succeeds (the
-// audit listed this as "duplicate-token pool error" — no such error exists
-// today, so the success path is pinned here and the gap reported).
-func TestDashboardTokenAddDuplicate(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_dup"}`)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added at index 1") {
-		t.Fatalf("first add response = %q, want success", body)
-	}
-	resp = postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_dup"}`)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Token added at index 2") {
-		t.Fatalf("duplicate add response = %q, want success (no dup guard today)", body)
-	}
-	if got := p.TokenCount(); got != 3 {
-		t.Errorf("pool TokenCount = %d, want 3 (original + two identical adds)", got)
-	}
-}
-
-// TestDashboardTokenAddAfterConfigEdit pins the adoption contract after a
-// config-editor AUTH_TOKENS edit: the pool reconciles to the editor's list
-// (SetConfig slot reconciliation), so the divergence guard no longer fires
-// and a subsequent add succeeds — pool, overlay, and cfg end up consistent
-// while the editor's seed file keeps its bytes (no export leg).
-func TestDashboardTokenAddAfterConfigEdit(t *testing.T) {
-	ts, p, srv, st := newStoreBackedServer(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	// Config editor rewrites AUTH_TOKENS to a two-token list; the pool
-	// adopts it on reload.
-	editorContent := "AUTH_TOKENS=tok-0,extra-token\nSAFE_MODE=true\n"
-	resp := postConfig(t, ts.URL, cookie, editorContent)
-	if body := bodyOf(t, resp); !strings.Contains(body, "Saved and reloaded") {
-		t.Fatalf("config save failed: %s", body)
-	}
-	if got := p.TokenCount(); got != 2 {
-		t.Fatalf("pool TokenCount after config edit = %d, want 2 (adopted)", got)
-	}
-
-	resp = postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_after_config_edit"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Token added at index 2") {
-		t.Fatalf("add response = %q, want success after reconciliation", body)
-	}
-	if got := p.TokenCount(); got != 3 {
-		t.Errorf("pool TokenCount = %d, want 3 (2 adopted + 1 added)", got)
-	}
-	srv.FlushSettingsSpill()
-	row, ok, err := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS"))
-	if err != nil || !ok {
-		t.Fatalf("overlay AUTH_TOKENS row = %q,%v,%v, want persisted", row, ok, err)
-	}
-	for _, want := range []string{"tok-0", "extra-token", "cb_after_config_edit"} {
-		if !strings.Contains(row, want) {
-			t.Errorf("overlay missing %q: %q", want, row)
-		}
-	}
-	if env, err := os.ReadFile(".env"); err != nil {
-		t.Fatal(err)
-	} else if string(env) != editorContent {
-		t.Errorf(".env after add = %q, want the editor bytes untouched", env)
-	}
-}
-
-// --- token remove ---
-
-// TestDashboardTokenRemoveSuccess pins the plain success path: the last
-// token leaves the pool, the overlay converges to the explicit empty pool
-// (presence pin, so discovery stays suppressed), and a simulated reboot
-// through the boot path agrees.
-func TestDashboardTokenRemoveSuccess(t *testing.T) {
-	ts, p, srv, st := newStoreBackedServer(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	resp := doTokenAction(t, ts.URL, cookie, "/admin/tokens/remove")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Last token removed") {
-		t.Fatalf("remove response = %q, want success", body)
-	}
-	if got := p.TokenCount(); got != 0 {
-		t.Errorf("pool TokenCount = %d, want 0", got)
-	}
-	srv.FlushSettingsSpill()
-	row, ok, err := st.GetSetting(config.OverlayRowKey("AUTH_TOKENS"))
-	if err != nil || !ok || row != "" {
-		t.Errorf("overlay AUTH_TOKENS = %q,%v,%v, want the explicit empty-pool pin", row, ok, err)
-	}
-	rows, err := st.ListSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rebooted, err := config.LoadOpts("", config.LoadOptions{Overlay: config.OverlayFromRows(rows)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rebooted.AuthTokens) != 0 {
-		t.Errorf("rebooted AUTH_TOKENS = %d, want 0", len(rebooted.AuthTokens))
-	}
-}
-
-// TestDashboardTokenRemoveEmptyPool pins the empty-pool remove: the pool
-// itself rejects it with "no tokens to remove".
-func TestDashboardTokenRemoveEmptyPool(t *testing.T) {
-	ts := emptyPoolServer(t, "secret")
-	cookie := authedCookie(t, ts)
-	resp := doTokenAction(t, ts.URL, cookie, "/admin/tokens/remove")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "no tokens to remove") {
-		t.Errorf("remove response = %q, want empty-pool error", body)
-	}
-}
-
-// --- token action ids ---
-
-// TestDashboardTokenActionInvalidID pins the {id} parsing: non-numeric and
-// negative ids are rejected with "invalid token id" before any pool call.
-func TestDashboardTokenActionInvalidID(t *testing.T) {
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	for _, path := range []string{
-		"/admin/tokens/abc/unlock",
-		"/admin/tokens/-1/unlock",
-		"/admin/tokens/abc/finish",
-		"/admin/tokens/-1/finish",
-		"/admin/tokens/abc/test",
-		"/admin/tokens/-1/test",
-	} {
-		resp := doTokenAction(t, ts.URL, cookie, path)
-		body := bodyOf(t, resp)
-		if !strings.Contains(body, "invalid token id") {
-			t.Errorf("%s response = %q, want invalid token id", path, body)
-		}
-	}
-}
-
-// --- mode switch ---
-
-// TestDashboardTokenAddEnvOverrideFails is the regression for the compose
-// env_file bug: docker-compose injects every .env line into the container
-// environment, and config.Load lets the real environment override the file.
-// Adding a token via the dashboard then persists to .env but the reload sees
-// the env's stale AUTH_TOKENS=. The add must fail loudly and roll the pool
-// back, not silently diverge.
-func TestDashboardTokenAddEnvOverrideFails(t *testing.T) {
-	t.Chdir(t.TempDir())
-	// The environment outranks .env in config.Load: a stale empty
-	// AUTH_TOKENS= env var (exactly what compose env_file injects) defeats
-	// any .env AUTH_TOKENS write.
-	t.Setenv("AUTH_TOKENS", "")
-	original := "SAFE_MODE=true\n"
-	if err := os.WriteFile(".env", []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_fresh"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "NOT activated") {
-		t.Fatalf("add response = %q, want env-override failure message", body)
-	}
-	if strings.Contains(body, "cb_fresh") || strings.Contains(body, "tok-0") {
-		t.Fatalf("add response leaked token values: %q", body)
-	}
-	// The pool must be rolled back — no token may linger while cfg claims
-	// empty pool.
-	if got := p.TokenCount(); got != 1 {
-		t.Errorf("pool TokenCount = %d, want 1 (original mock token; add rolled back)", got)
-	}
-	got, err := os.ReadFile(".env")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != original {
-		t.Errorf(".env after failed add = %q, want byte-exact original %q (persist must roll back)", got, original)
-	}
-}
-
-// TestDashboardTokenAddRejectsBanned is the tier-gate regression: adding a
-// banned token via the dashboard must be refused BEFORE it enters the pool —
-// a dead account would otherwise fail every chat call with 403 and amplify
-// the ban (issue #140). The zero-cost probe is authoritative.
-func TestDashboardTokenAddRejectsBanned(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
-	mock.Ban = true // every session route 403 {"status":"banned"}
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
-	cookie := authedCookie(t, ts)
-
-	start := p.TokenCount()
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_banned"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "banned") {
-		t.Fatalf("add response = %q, want banned-rejection message", body)
-	}
-	if got := p.TokenCount(); got != start {
-		t.Errorf("pool TokenCount = %d, want %d (banned token must not enter the pool)", got, start)
-	}
-}
-
-// TestDashboardTokenAddAcceptsHealthy pins the tier-gate happy path: a
-// healthy token (probe returns active) is added and persisted normally.
-func TestDashboardTokenAddAcceptsHealthy(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
-	cookie := authedCookie(t, ts)
-
-	start := p.TokenCount()
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_healthy"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Token added at index") {
-		t.Fatalf("add response = %q, want success", body)
-	}
-	if got := p.TokenCount(); got != start+1 {
-		t.Errorf("pool TokenCount = %d, want %d (healthy token added)", got, start+1)
-	}
-}
-
-// TestDashboardTokenAddProbeErrNoActiveSession pins that a token with no
-// active session (probe 404/ended) is still accepted: the pool admits on
-// first use.
-func TestDashboardTokenAddProbeErrNoActiveSession(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
-	// A probe that returns "ended" (no active session) — the token is valid
-	// but idle.
-	mock.SessionHandler = func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.Header.Get("x-freebuff-instance-id") == "" {
-			writeRawJSON(w, 200, `{"status":"ended"}`)
-			return
-		}
-		writeRawJSON(w, 200, `{"status":"active","instanceId":"inst-1"}`)
-	}
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
-	cookie := authedCookie(t, ts)
-
-	start := p.TokenCount()
-	resp := postJSON(t, ts.URL, cookie, "/admin/tokens/add", `{"token":"cb_idle"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Token added at index") {
-		t.Fatalf("add response = %q, want success (idle token is valid)", body)
-	}
-	if got := p.TokenCount(); got != start+1 {
-		t.Errorf("pool TokenCount = %d, want %d (idle token added)", got, start+1)
-	}
-}
-
-// TestDashboardModeSwitchPersistFailure pins the persist-failure branch: when
+// TestDashboardConfigSaveEmptyContentRejected pins the empty-content guard:
 func TestDashboardConfigSaveEmptyContentRejected(t *testing.T) {
 	t.Chdir(t.TempDir())
 	original := "SAFE_MODE=true\nTRANSIENT_RETRIES=3\n"
@@ -502,7 +166,7 @@ func TestDashboardReloadFailureKeepsConfig(t *testing.T) {
 	if err := os.WriteFile(".env", []byte("LISTEN_ADDR=127.0.0.1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewMock())
+	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, testutil.NewLane())
 
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/admin/reload", nil, map[string]string{"Authorization": "Bearer secret"})
 	if resp.StatusCode != http.StatusInternalServerError {
@@ -512,174 +176,30 @@ func TestDashboardReloadFailureKeepsConfig(t *testing.T) {
 		t.Errorf("reload body missing reload_failed: %s", data)
 	}
 
-	// The old config is still live: pooled mode with its token.
+	// The old config is still live: the server keeps serving the lane
+	// catalog it booted with (the failed reload never swapped it out).
 	resp, data = doJSON(t, http.MethodGet, ts.URL+"/healthz", nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("healthz status = %d: %s", resp.StatusCode, data)
 	}
 	var hz struct {
-		Mode   string `json:"mode"`
-		Tokens []any  `json:"tokens"`
+		Status string `json:"status"`
+		Lanes  int    `json:"lanes"`
 	}
 	if err := json.Unmarshal(data, &hz); err != nil {
 		t.Fatal(err)
 	}
-	if hz.Mode != "pooled" || len(hz.Tokens) != 1 {
-		t.Errorf("healthz after failed reload = mode %q tokens %d, want pooled 1 (cfg unchanged)", hz.Mode, len(hz.Tokens))
-	}
-}
-
-// --- smoke ---
-
-// TestDashboardSmokePromptTooLong pins the 200-char prompt cap.
-func TestDashboardSmokePromptTooLong(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-	long := strings.Repeat("x", 201)
-	resp := postJSON(t, ts.URL, cookie, "/admin/smoke", `{"model":"`+modelA+`","prompt":"`+long+`"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Prompt too long (max 200 chars)") {
-		t.Errorf("smoke response = %q, want prompt-too-long rejection", body)
-	}
-}
-
-// TestDashboardSmokeEmptyRegistry: with no catalog models there is nothing to
-// smoke-test against.
-func TestDashboardSmokeEmptyRegistry(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	cfg := &config.Config{
-		RotationInterval:   time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 5 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		UpstreamBaseURL:    mock.URL(),
-		AdminToken:         "secret",
-		DashboardEnabled:   true,
-		DevToolsEnabled:    true,
-	}
-	reg := registry.New(cfg, nil) // no fallback
-	p, err := pool.New(cfg, nil, nil, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(cfg, p, reg, nil, nil, "")
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/smoke", `{"prompt":"ping"}`)
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "No models in the registry to test.") {
-		t.Errorf("empty-registry smoke response = %q", body)
-	}
-}
-
-// --- diag ---
-
-// TestDashboardDiagEmptyPool: with no pooled tokens diag reports pooled
-// mode and runs no probes.
-func TestDashboardDiagEmptyPool(t *testing.T) {
-	ts := emptyPoolServer(t, "secret")
-	cookie := authedCookie(t, ts)
-	resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Configuration: pooled mode") {
-		t.Errorf("empty-pool diag missing mode line: %s", body)
-	}
-	if strings.Contains(body, "validity probe") {
-		t.Errorf("empty-pool diag must not run probes:\n%s", body)
-	}
-}
-
-// TestDashboardDiagTokenProbeFailure: an auth-rejecting token produces a
-// failed validity-probe row in the diag fragment (probes run unconditionally;
-// the old probe_tokens opt-in is gone).
-func TestDashboardDiagTokenProbeFailure(t *testing.T) {
-	bad := testutil.NewMock()
-	defer bad.Close()
-	bad.AuthReject = true
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, bad)
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Token #1 validity probe failed") {
-		t.Errorf("diag response = %q, want probe-failure row", body)
-	}
-}
-
-// TestDashboardDiagProbesRunUnconditionally: per-token validity probes are
-// zero-cost upstream GETs (no session claim), so plain diag runs them by
-// default and the stale probe_tokens opt-in param is ignored. Success is
-// asserted without any upstream session create.
-func TestDashboardDiagProbesRunUnconditionally(t *testing.T) {
-	t.Run("runs by default", func(t *testing.T) {
-		mock := testutil.NewMock()
-		defer mock.Close()
-		ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
-		cookie := authedCookie(t, ts)
-
-		resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-		body := bodyOf(t, resp)
-		if !strings.Contains(body, "Token #1 validity probe succeeded") {
-			t.Errorf("diag missing probe-success row:\n%s", body)
-		}
-		if strings.Contains(body, "probes skipped") {
-			t.Errorf("diag still reports probes skipped:\n%s", body)
-		}
-		if got := mock.SessionCreatesSnapshot(); got != 0 {
-			t.Errorf("diag created %d upstream session(s), want 0 (zero-cost probe)", got)
-		}
-	})
-
-	t.Run("probe_tokens param ignored", func(t *testing.T) {
-		mock := testutil.NewMock()
-		defer mock.Close()
-		ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
-		cookie := authedCookie(t, ts)
-
-		// The stale probe_tokens=true opt-in must not change behavior: probes
-		// run unconditionally either way.
-		resp := postForm(t, ts.URL, cookie, "/admin/diag", url.Values{"probe_tokens": {"true"}})
-		body := bodyOf(t, resp)
-		if !strings.Contains(body, "Token #1 validity probe succeeded") {
-			t.Errorf("diag with probe_tokens=true missing probe-success row:\n%s", body)
-		}
-		if strings.Contains(body, "probes skipped") {
-			t.Errorf("diag with probe_tokens=true still reports probes skipped:\n%s", body)
-		}
-		if got := mock.SessionCreatesSnapshot(); got != 0 {
-			t.Errorf("diag created %d upstream session(s), want 0 (zero-cost probe)", got)
-		}
-	})
-}
-
-// TestDashboardDiagNilTrackerUnavailableRow: without a wired egress tracker
-// (the default test stack) diag stays hermetic — no probe traffic — and
-// reports the exit-IP row as unavailable instead of failing the fragment.
-func TestDashboardDiagNilTrackerUnavailableRow(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
-	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/diag", "{}")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("diag status = %d, want 200", resp.StatusCode)
-	}
-	body := bodyOf(t, resp)
-	if !strings.Contains(body, "Egress exit IP unavailable") {
-		t.Errorf("diag missing nil-tracker unavailable row:\n%s", body)
-	}
-	if got := mock.SessionCreatesSnapshot(); got != 0 {
-		t.Errorf("diag created %d upstream session(s), want 0 (hermetic, no probe traffic)", got)
+	if hz.Status != "ok" || hz.Lanes != 1 {
+		t.Errorf("healthz after failed reload = status %q lanes %d, want ok 1 (cfg unchanged)", hz.Status, hz.Lanes)
 	}
 }
 
 // --- CSRF ---
 
 // csrfPost issues a POST with the given extra headers and returns the body.
+// The CSRF probes target /admin/logout: the surviving state-changing admin
+// POST (no auth level of its own, so a non-403 status proves the gate let it
+// through to the handler).
 func csrfPost(t *testing.T, url, cookie, path, body string, hdr map[string]string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url+path, strings.NewReader(body))
@@ -703,7 +223,7 @@ func csrfPost(t *testing.T, url, cookie, path, body string, hdr map[string]strin
 func TestDashboardCSRFOriginNull(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
-	status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/0/unlock", "", map[string]string{"Origin": "null"})
+	status, body := csrfPost(t, ts.URL, cookie, "/admin/logout", "", map[string]string{"Origin": "null"})
 	if status != http.StatusForbidden {
 		t.Fatalf("Origin:null POST status = %d, want 403", status)
 	}
@@ -718,7 +238,7 @@ func TestDashboardCSRFOriginNull(t *testing.T) {
 func TestDashboardCSRFDifferentPortOrigin(t *testing.T) {
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
-	status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/0/unlock", "", map[string]string{"Origin": "http://127.0.0.1:1"})
+	status, body := csrfPost(t, ts.URL, cookie, "/admin/logout", "", map[string]string{"Origin": "http://127.0.0.1:1"})
 	if status != http.StatusForbidden {
 		t.Fatalf("different-port Origin POST status = %d, want 403", status)
 	}
@@ -749,7 +269,7 @@ func TestDashboardCSRFSecFetchSiteCombos(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/0/unlock", "", tc.hdr)
+			status, body := csrfPost(t, ts.URL, cookie, "/admin/logout", "", tc.hdr)
 			if status != tc.want {
 				t.Errorf("status = %d, want %d (body %q, host %q)", status, tc.want, body, host)
 			}
@@ -885,69 +405,5 @@ func TestDashboardLoginGETWithToken(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "<div id=\"app\">") {
 		t.Errorf("login GET body does not look like the SPA index (missing #app mount)")
-	}
-}
-
-// --- token lock edges ---
-
-// TestDashboardTokenLockInvalidID pins the {id} parsing for lock: non-numeric
-// and negative ids are rejected with "Lock failed" before any pool call.
-func TestDashboardTokenLockInvalidID(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	for _, id := range []string{"abc", "-1"} {
-		status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/"+id+"/lock", "", nil)
-		if status != http.StatusBadRequest {
-			t.Errorf("lock id=%s status = %d, want 400: %s", id, status, body)
-		}
-		if !strings.Contains(body, "Lock failed") {
-			t.Errorf("lock id=%s response missing 'Lock failed': %s", id, body)
-		}
-	}
-}
-
-// TestDashboardTokenLockOutOfRange pins the out-of-range guard: locking a
-// token index beyond the pool returns "Lock failed" without panicking.
-func TestDashboardTokenLockOutOfRange(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/99/lock", "", nil)
-	if status != http.StatusBadRequest {
-		t.Fatalf("lock out-of-range status = %d, want 400: %s", status, body)
-	}
-	if !strings.Contains(body, "Lock failed") {
-		t.Errorf("lock out-of-range response missing 'Lock failed': %s", body)
-	}
-}
-
-// TestDashboardTokenUnlockLockInvalidID pins unlock-lock with bad ids.
-func TestDashboardTokenUnlockLockInvalidID(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	for _, id := range []string{"abc", "-1"} {
-		status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/"+id+"/unlock-lock", "", nil)
-		if status != http.StatusBadRequest {
-			t.Errorf("unlock-lock id=%s status = %d, want 400: %s", id, status, body)
-		}
-		if !strings.Contains(body, "Unlock failed") {
-			t.Errorf("unlock-lock id=%s response missing 'Unlock failed': %s", id, body)
-		}
-	}
-}
-
-// TestDashboardTokenUnlockLockOutOfRange pins unlock-lock out-of-range.
-func TestDashboardTokenUnlockLockOutOfRange(t *testing.T) {
-	ts := dashboardServer(t, "secret", nil)
-	cookie := authedCookie(t, ts)
-
-	status, body := csrfPost(t, ts.URL, cookie, "/admin/tokens/99/unlock-lock", "", nil)
-	if status != http.StatusBadRequest {
-		t.Fatalf("unlock-lock out-of-range status = %d, want 400: %s", status, body)
-	}
-	if !strings.Contains(body, "Unlock failed") {
-		t.Errorf("unlock-lock out-of-range response missing 'Unlock failed': %s", body)
 	}
 }

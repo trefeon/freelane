@@ -16,14 +16,13 @@ import (
 	"time"
 
 	"freelane/backend/internal/config"
-	"freelane/backend/internal/registry"
 	"freelane/backend/internal/testutil"
 )
 
 // newLoggingServer builds a full test server (one mock token, fallback
 // registry) whose logger writes to a capture buffer at Debug level, so the
 // T15-T17 log lines are assertable.
-func newLoggingServer(t *testing.T, mock *testutil.MockUpstream, mut func(*config.Config)) (*Server, *bytes.Buffer) {
+func newLoggingServer(t *testing.T, mock *testutil.MockLane, mut func(*config.Config)) (*Server, *bytes.Buffer) {
 	t.Helper()
 	srv := newServerOpts(t, mock, mut)
 	var sink bytes.Buffer
@@ -59,7 +58,7 @@ func TestAccessLogGate(t *testing.T) {
 // instead of per-minute liveness and per-poll spam.
 func TestAccessSilentEndpointsNeverLog(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, nil)
 	srv.gates = newAccessGates()
@@ -93,7 +92,7 @@ func TestAccessSilentEndpointsNeverLog(t *testing.T) {
 // effective config back on restores them (T17).
 func TestAccessLogDisabledSuppressesLines(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, func(c *config.Config) { c.LogAccess = false })
 	h := srv.Handler()
@@ -126,7 +125,7 @@ func TestAccessLogDisabledSuppressesLines(t *testing.T) {
 func TestAdminReloadLogsAudit(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
 	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, func(c *config.Config) { c.AdminToken = "secret-admin-token" })
 	h := srv.Handler()
@@ -161,7 +160,7 @@ func TestAdminReloadLogsAudit(t *testing.T) {
 
 	// Failure path: an invalid .env makes config.Load reject the reload
 	// (ADMIN_TOKEN line kept so the gate still passes on the retry).
-	if err := os.WriteFile(".env", []byte("ROTATION_INTERVAL=not-a-duration\nADMIN_TOKEN=secret-admin-token\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=not-a-level\nADMIN_TOKEN=secret-admin-token\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rec = reload()
@@ -181,7 +180,7 @@ func TestAdminReloadLogsAudit(t *testing.T) {
 // submitted credential or the configured token.
 func TestAdminLoginFailureLogsNoCredential(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, func(c *config.Config) { c.AdminToken = "secret-admin-token" })
 	h := srv.Handler()
@@ -224,22 +223,24 @@ func TestAdminLoginFailureLogsNoCredential(t *testing.T) {
 func TestConfigSaveLogsChangedKeys(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile(".env", []byte("SAFE_MODE=true\nAUTH_TOKENS=tok-a\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=info\nAPI_KEYS=sk-old-key\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// The helper cfg must mirror the initial .env effective state
-	// (SAFE_MODE=true, one token) so the save diff is old-vs-new effective.
+	// (LOG_LEVEL=info, API_KEYS=sk-old-key) so the save diff is old-vs-new
+	// effective. ADMIN_TOKEN stays unset: setting it would put the admin
+	// surface behind the login redirect and the text save would 302.
 	srv, sink := newLoggingServer(t, mock, func(c *config.Config) {
-		c.SafeMode = true
-		c.AuthTokens = []string{"tok-a"}
+		c.APIKeys = []string{"sk-old-key"}
+		c.LogLevel = "info"
 	})
 	h := srv.Handler()
 
 	// Loopback remote + Host: the open-mode adminSensitive gate requires it.
 	req := httptest.NewRequest(http.MethodPost, "/admin/config",
-		strings.NewReader("SAFE_MODE=false\nAUTH_TOKENS=tok-a\nADMIN_TOKEN=new-secret-xyz\nTRANSIENT_RETRIES=3\n"))
+		strings.NewReader("LOG_LEVEL=debug\nAPI_KEYS=sk-new-key\nLOG_FORMAT=json\n"))
 	req.Header.Set("Content-Type", "text/plain")
 	req.RemoteAddr = "127.0.0.1:1234"
 	req.Host = "127.0.0.1:3457"
@@ -256,27 +257,21 @@ func TestConfigSaveLogsChangedKeys(t *testing.T) {
 	if !strings.Contains(logs, "changed_keys=") {
 		t.Fatalf("save INFO missing changed_keys: %s", logs)
 	}
-	for _, key := range []string{"ADMIN_TOKEN", "TRANSIENT_RETRIES", "SAFE_MODE"} {
+	for _, key := range []string{"LOG_LEVEL", "LOG_FORMAT"} {
 		if !strings.Contains(logs, key) {
 			t.Errorf("changed_keys missing %q: %s", key, logs)
 		}
 	}
-	// AUTH_TOKENS kept the same count → not changed.
-	if strings.Contains(logs, "AUTH_TOKENS") {
-		t.Errorf("AUTH_TOKENS listed as changed despite the same count: %s", logs)
-	}
-	// Values — including the new ADMIN_TOKEN secret — must never appear.
-	for _, leaked := range []string{"new-secret-xyz", "SAFE_MODE=false", "TRANSIENT_RETRIES=3"} {
-		if strings.Contains(logs, leaked) {
-			t.Errorf("config save log leaked %q: %s", leaked, logs)
-		}
+	// The secret VALUES must never appear in the log.
+	if strings.Contains(logs, "sk-new-key") || strings.Contains(logs, "sk-old-key") {
+		t.Error("changed-keys log leaked a secret value")
 	}
 }
 
 // TestEmbeddingsUnsupportedWarn verifies T16: the unsupported_endpoint 400
 // logs a WARN with path, remote, and status.
 func TestEmbeddingsUnsupportedWarn(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, nil)
 	h := srv.Handler()
@@ -296,25 +291,7 @@ func TestEmbeddingsUnsupportedWarn(t *testing.T) {
 	}
 }
 
-// TestModelsEmptyRegistryWarn verifies T16: /v1/models with an empty
-// registry logs a WARN (model_count 0) when requested — not at startup.
-func TestModelsEmptyRegistryWarn(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	srv, sink := newLoggingServer(t, mock, nil)
-	// Replace the fallback-populated registry with an empty one.
-	srv.reg = registry.New(srv.cfg.Load(), nil)
-	h := srv.Handler()
-
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("models status = %d, want 200", rec.Code)
-	}
-	logs := sink.String()
-	for _, want := range []string{"model list requested with empty registry", "model_count=0"} {
-		if !strings.Contains(logs, want) {
-			t.Errorf("empty-registry WARN missing %q", want)
-		}
-	}
-}
+// TestModelsEmptyRegistryWarn is retired: the registry fallback table died
+// with the pooled side, and an empty lane table is a valid shipped state (no
+// registration ever happened), so /v1/models with no lanes is not an anomaly
+// to warn about — it is an honest empty list.

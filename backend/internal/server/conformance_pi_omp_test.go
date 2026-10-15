@@ -66,7 +66,7 @@ func TestConformancePiChatToolRenameRestore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -138,7 +138,7 @@ func TestConformancePiPowershellWindowsTurn(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -193,7 +193,7 @@ func TestConformancePiArgReshapeE2E(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -275,7 +275,7 @@ func TestConformancePiStreamArgReshape(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -368,7 +368,7 @@ func TestConformancePiDelegationAcrossSurfaces(t *testing.T) {
 	}
 
 	t.Run("anthropic", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = mockTurn
 		ts, _ := newTestServer(t, []string{"pi-key"}, mock)
@@ -422,7 +422,7 @@ func TestConformancePiDelegationAcrossSurfaces(t *testing.T) {
 	})
 
 	t.Run("responses", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatHandler = mockTurn
 		ts, _ := newTestServer(t, []string{"pi-key"}, mock)
@@ -482,7 +482,7 @@ func TestConformanceOmpUnmappedLoopToolsVirtualized(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -537,7 +537,7 @@ func TestConformancePiAnthropicToolRenameRestore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -589,7 +589,7 @@ func TestConformanceResponsesSurfaceToolRename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -622,7 +622,7 @@ func TestConformanceToolChoicePinnedRename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

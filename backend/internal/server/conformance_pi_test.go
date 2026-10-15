@@ -60,7 +60,7 @@ func TestConformancePiChatToolLoop(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	var calls atomic.Int32

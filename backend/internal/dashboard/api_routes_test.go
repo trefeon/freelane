@@ -114,3 +114,30 @@ func TestAdminManifestFrontendParity(t *testing.T) {
 	}
 	_ = prefix
 }
+
+// TestAdminAPIPathsMatchManifest pins the openapi emitter's invariant
+// natively: AdminAPIPaths carries exactly one row per admin_manifest.json
+// entry, in manifest order, with the same method/path/auth. The emitter
+// (backend/cmd/openapi-emit) enforces the same contract when it runs; this
+// test keeps the check runnable in `go test`, so trimming either side alone
+// fails loudly instead of surfacing only in a regeneration.
+func TestAdminAPIPathsMatchManifest(t *testing.T) {
+	manifest, err := dashboard.ParseAdminManifest()
+	if err != nil {
+		t.Fatalf("parse admin manifest: %v", err)
+	}
+	paths := dashboard.AdminAPIPaths()
+	if len(paths) != len(manifest) {
+		t.Fatalf("AdminAPIPaths rows = %d, want %d (one per manifest entry)", len(paths), len(manifest))
+	}
+	for i, r := range manifest {
+		p := paths[i]
+		if p.Method != r.Method || p.Path != r.Path || p.Auth != r.Auth {
+			t.Errorf("row %d = %s %s (%s), want manifest %s %s (%s)",
+				i, p.Method, p.Path, p.Auth, r.Method, r.Path, r.Auth)
+		}
+		if p.OperationID == "" {
+			t.Errorf("row %d (%s %s): empty OperationID", i, p.Method, p.Path)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func seedActivityStore(t *testing.T) *store.Store {
 
 func TestActivityRollupDay(t *testing.T) {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
 	rec := httptest.NewRecorder()
 	d.APIActivityRollup(rec, httptest.NewRequest(http.MethodGet, "/admin/api/activity/rollup?since=0&until=200000000", nil))
 	if rec.Code != http.StatusOK {
@@ -62,7 +62,7 @@ func TestActivityRollupDay(t *testing.T) {
 
 func TestActivityRollupHourAndBadParams(t *testing.T) {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
 	rec := httptest.NewRecorder()
 	d.APIActivityRollup(rec, httptest.NewRequest(http.MethodGet, "/admin/api/activity/rollup?since=0&until=200000000&granularity=hour", nil))
 	if rec.Code != http.StatusOK {
@@ -94,7 +94,7 @@ func TestActivityRollupHourAndBadParams(t *testing.T) {
 
 func TestActivityRollupNilHistory(t *testing.T) {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil)
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil)
 	rec := httptest.NewRecorder()
 	d.APIActivityRollup(rec, httptest.NewRequest(http.MethodGet, "/admin/api/activity/rollup", nil))
 	if rec.Code != http.StatusOK {
@@ -114,7 +114,7 @@ func TestActivityRollupNilHistory(t *testing.T) {
 
 func TestActivityTopModelsAndTokens(t *testing.T) {
 	cfg := &config.Config{}
-	d := dashboard.New(func() *config.Config { return cfg }, nil, nil, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
+	d := dashboard.New(func() *config.Config { return cfg }, slog.Default(), nil, dashboard.WithHistory(seedActivityStore(t)))
 	var got struct {
 		Dimension string `json:"dimension"`
 		Rows      []struct {

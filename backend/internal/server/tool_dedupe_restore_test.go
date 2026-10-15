@@ -90,7 +90,7 @@ func ocV2DedupeUpstream() func(http.ResponseWriter, *http.Request) {
 // assertDedupeWire pins that the request leg really exercised the dedupe:
 // bash claims run_terminal_command, execute virtualizes. Without this the
 // client-side assertions below could pass for the wrong reason.
-func assertDedupeWire(t *testing.T, mock *testutil.MockUpstream) {
+func assertDedupeWire(t *testing.T, mock *testutil.MockLane) {
 	t.Helper()
 	if len(mock.RecordedChatBodies) == 0 {
 		t.Fatal("no upstream chat body recorded")
@@ -118,7 +118,7 @@ func assertNoVirtualizedName(t *testing.T, body string) {
 // assembled into one completion object for a stream:false client, and the
 // restore must survive that assembly.
 func TestToolDedupeRestoreChatNonStreaming(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = ocV2DedupeUpstream()
 	ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -143,7 +143,7 @@ func TestToolDedupeRestoreChatNonStreaming(t *testing.T) {
 // mapper — a rebuild from the raw body parses `tools` (absent here) and
 // restores nothing.
 func TestToolDedupeRestoreLegacyFunctions(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = ocV2DedupeUpstream()
 	ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -173,7 +173,7 @@ func TestToolDedupeRestoreLegacyFunctions(t *testing.T) {
 // TestToolDedupeRestoreChat drives the OpenAI chat surface: the model's call
 // to the virtualized name must arrive as the client's `execute`.
 func TestToolDedupeRestoreChat(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = ocV2DedupeUpstream()
 	ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -201,7 +201,7 @@ func TestToolDedupeRestoreChat(t *testing.T) {
 // TestToolDedupeRestoreMessages drives the Anthropic surface (opencode's
 // anthropic provider path): the restored name must open the tool_use block.
 func TestToolDedupeRestoreMessages(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = ocV2DedupeUpstream()
 	ts, _ := newTestServer(t, []string{"oc-key"}, mock)
@@ -233,7 +233,7 @@ func TestToolDedupeRestoreMessages(t *testing.T) {
 // default OpenAI provider path): the function_call output item must carry the
 // restored name.
 func TestToolDedupeRestoreResponses(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = ocV2DedupeUpstream()
 	ts, _ := newTestServer(t, []string{"oc-key"}, mock)

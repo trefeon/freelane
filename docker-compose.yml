@@ -20,9 +20,9 @@
 # Load-bearing warnings (kept short on purpose — each one earned its line via an outage):
 #  1. VERSION-less `docker compose up` pulls stale `:latest` — always pin VERSION=x (proven revert cause).
 #  2. `.:/app/state` MUST be a directory mount: atomic rename() over a single-file bind fails EBUSY (500s every dashboard save).
-#  3. Live DB is DB_PATH on the db_data volume (survives recreates); the bind checkout is env/logs/legacy-migration source only.
-#  4. Never set AUTH_TOKENS via compose env — env beats the mounted .env and breaks dashboard token mutations.
-#  5. stop_grace_period 30s: 10s default SIGKILLs the pool FINISH drain (main.go allows 30s worst case).
+#  3. Live DB is DB_PATH on the db_data volume (survives recreates); the bind checkout is env/logs source only.
+#  4. Never set API_KEYS via compose env — env beats the mounted .env and breaks dashboard settings mutations.
+#  5. stop_grace_period 30s: the 10s default SIGKILLs the graceful drain (http shutdown + settings-spill flush).
 #  6. GOMEMLIMIT=192MiB sits under the 256M cap so GC pressures before the OOM killer (live RSS ~25MiB).
 #  7. Build uses host networking: `go mod download` TLS-times-out on hosts with flaky bridge egress.
 #  8. /healthz + /metrics are unauthenticated by design — bind 127.0.0.1:3457:3457 if they must not be public.
@@ -39,7 +39,7 @@ services:
     image: ghcr.io/trefeon/freelane:${VERSION:-latest}
     container_name: freelane
     environment:
-      - DB_PATH=/app/data/freebuff.db
+      - DB_PATH=/app/data/freelane.db
       - LISTEN_ADDR=:3457
       - ADMIN_FORCE_SECURE_COOKIES=${ADMIN_FORCE_SECURE_COOKIES:-false}
       - ADMIN_INSECURE_HTTP=${ADMIN_INSECURE_HTTP:-}

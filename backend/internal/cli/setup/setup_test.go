@@ -36,7 +36,7 @@ func TestSetupAiderConfigPreservesUserConfig(t *testing.T) {
 		"some-other-setting: true",
 		"openai-api-base: http://localhost:3457/v1",
 		"openai-api-key: not-needed",
-		"model: openai/upstage/solar-mini4",
+		"model: openai/" + setupModelID + "",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q; got:\n%s", want, got)
@@ -79,13 +79,13 @@ func TestSetupAiderConfigAppendsMissingKeys(t *testing.T) {
 		"custom-setting: keep-me",
 		"openai-api-base: http://localhost:3457/v1",
 		"openai-api-key: not-needed",
-		"model: openai/upstage/solar-mini4",
+		"model: openai/" + setupModelID + "",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q; got:\n%s", want, got)
 		}
 	}
-	if !strings.HasSuffix(strings.TrimRight(got, "\n"), "model: openai/upstage/solar-mini4") {
+	if !strings.HasSuffix(strings.TrimRight(got, "\n"), "model: openai/"+setupModelID+"") {
 		t.Errorf("missing proxy keys should be appended at the end; got:\n%s", got)
 	}
 }
@@ -109,7 +109,7 @@ func TestSetupAiderConfigFreshFile(t *testing.T) {
 	for _, want := range []string{
 		"openai-api-base: http://localhost:3457/v1",
 		"openai-api-key: not-needed",
-		"model: openai/upstage/solar-mini4",
+		"model: openai/" + setupModelID + "",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q; got:\n%s", want, got)
@@ -120,7 +120,7 @@ func TestSetupAiderConfigFreshFile(t *testing.T) {
 func TestSetupAiderConfigShortCircuitsWhenAlreadyConfigured(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ".aider.conf.yml")
-	original := "theme: dracula\nopenai-api-base: http://localhost:3457/v1\nopenai-api-key: not-needed\nmodel: openai/upstage/solar-mini4\ncustom: keep-me\n"
+	original := "theme: dracula\nopenai-api-base: http://localhost:3457/v1\nopenai-api-key: not-needed\nmodel: openai/" + setupModelID + "\ncustom: keep-me\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestMergeAiderConfigPreservesLineEndings(t *testing.T) {
 	lines := []string{
 		"openai-api-base: http://localhost:3457/v1",
 		"openai-api-key: not-needed",
-		"model: openai/upstage/solar-mini4",
+		"model: openai/" + setupModelID + "",
 	}
 	got := mergeAiderConfig(original, lines)
 	if !strings.Contains(got, "\r\n") {
@@ -152,7 +152,7 @@ func TestMergeAiderConfigPreservesLineEndings(t *testing.T) {
 	if !strings.Contains(got, "theme: dracula\r\n") {
 		t.Errorf("unrelated CRLF line not preserved:\n%q", got)
 	}
-	if !strings.Contains(got, "model: openai/upstage/solar-mini4\r\n") {
+	if !strings.Contains(got, "model: openai/"+setupModelID+"\r\n") {
 		t.Errorf("replaced model line missing or wrong line ending:\n%q", got)
 	}
 }
@@ -189,8 +189,8 @@ func TestSetupContinueYamlConfigMergesIntoExistingModels(t *testing.T) {
 		"# trailing comment",
 		"agents:",
 		`  - name: "Agent"`,
-		`  - title: "FreeBuff Solar"`,
-		`    model: "upstage/solar-mini4"`,
+		`  - title: "freelane"`,
+		`    model: "` + setupModelID + `"`,
 		`    apiBase: "http://localhost:3457/v1"`,
 	} {
 		if !strings.Contains(got, want) {
@@ -198,9 +198,9 @@ func TestSetupContinueYamlConfigMergesIntoExistingModels(t *testing.T) {
 		}
 	}
 
-	// The FreeBuff item goes at the END of the existing models: list: after
+	// The freelane item goes at the END of the existing models: list: after
 	// the user's last model, before the next top-level key/comment.
-	idxFree := strings.Index(got, `  - title: "FreeBuff Solar"`)
+	idxFree := strings.Index(got, `  - title: "freelane"`)
 	idxExisting := strings.Index(got, `  - title: "Existing Model"`)
 	idxAgents := strings.Index(got, "agents:")
 	idxComment := strings.Index(got, "# trailing comment")
@@ -208,13 +208,13 @@ func TestSetupContinueYamlConfigMergesIntoExistingModels(t *testing.T) {
 		t.Fatalf("expected markers not found:\n%s", got)
 	}
 	if idxFree < idxExisting {
-		t.Errorf("FreeBuff model inserted before the existing model:\n%s", got)
+		t.Errorf("freelane model inserted before the existing model:\n%s", got)
 	}
 	if idxFree > idxAgents {
-		t.Errorf("FreeBuff model inserted after the next top-level key agents::\n%s", got)
+		t.Errorf("freelane model inserted after the next top-level key agents::\n%s", got)
 	}
 	if idxFree > idxComment {
-		t.Errorf("FreeBuff model inserted after the top-level comment:\n%s", got)
+		t.Errorf("freelane model inserted after the top-level comment:\n%s", got)
 	}
 }
 
@@ -242,7 +242,7 @@ func TestSetupContinueYamlConfigAppendsWhenNoModelsKey(t *testing.T) {
 	for _, want := range []string{
 		"name: My Workspace",
 		"version: 1.0",
-		`  - title: "FreeBuff Solar"`,
+		`  - title: "freelane"`,
 		`    apiBase: "http://localhost:3457/v1"`,
 	} {
 		if !strings.Contains(got, want) {
@@ -305,7 +305,7 @@ func TestSetupOpencodeConfigJSONCCommentsLeaveFileUntouched(t *testing.T) {
 	}
 }
 
-func TestSetupOpencodeConfigAddsFreebuffProvider(t *testing.T) {
+func TestSetupOpencodeConfigAddsFreelaneProvider(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "opencode.json")
 	original := `{"providers": {"anthropic": {"options": {"apiKey": "sk-ant-secret"}}}}`
@@ -329,19 +329,19 @@ func TestSetupOpencodeConfigAddsFreebuffProvider(t *testing.T) {
 	if !ok {
 		t.Fatalf("rewritten opencode.json lost the providers key:\n%s", out)
 	}
-	if _, ok := providers["freebuff"]; !ok {
-		t.Errorf("freebuff provider missing from rewritten config:\n%s", out)
+	if _, ok := providers["freelane"]; !ok {
+		t.Errorf("freelane provider missing from rewritten config:\n%s", out)
 	}
 	if _, ok := providers["anthropic"]; !ok {
 		t.Errorf("existing anthropic provider was deleted from rewritten config:\n%s", out)
 	}
 }
 
-// continueItems is the FreeBuff list item used by the pure
+// continueItems is the freelane list item used by the pure
 // mergeContinueYamlModels tests (setupContinueYamlConfig builds its own).
 var continueItems = []string{
-	`  - title: "FreeBuff Solar"`,
-	`    model: "upstage/solar-mini4"`,
+	`  - title: "freelane"`,
+	`    model: "` + setupModelID + `"`,
 }
 
 var continueSnippet = "\nmodels:\n" + strings.Join(continueItems, "\n") + "\n"
@@ -406,8 +406,8 @@ func TestMergeContinueYamlModelsTrailingBlanks(t *testing.T) {
 	if !ok {
 		t.Fatal("merge ok=false, want true")
 	}
-	// The FreeBuff item directly follows the last model — no blank between.
-	if !strings.Contains(got, `  - title: "Old"`+"\n  - title: \"FreeBuff Solar\"\n") {
+	// The freelane item directly follows the last model — no blank between.
+	if !strings.Contains(got, `  - title: "Old"`+"\n"+continueItems[0]+"\n") {
 		t.Errorf("item not inserted right after the last model:\n%q", got)
 	}
 	// The trailing blank lines stay at the end, below the inserted item.
@@ -425,7 +425,7 @@ func TestMergeContinueYamlModelsTopLevelCommentAfterModels(t *testing.T) {
 	if !ok {
 		t.Fatal("merge ok=false, want true")
 	}
-	idxItem := strings.Index(got, `  - title: "FreeBuff Solar"`)
+	idxItem := strings.Index(got, `  - title: "freelane"`)
 	idxOld := strings.Index(got, `  - title: "Old"`)
 	idxComment := strings.Index(got, "# comment")
 	idxAgents := strings.Index(got, "agents:")
@@ -523,7 +523,7 @@ func TestBackupFile(t *testing.T) {
 // TestSetupContinueConfigMalformedJSONAborts is the S2 regression: a
 // truncated/unparseable Continue config.json must abort (return false) and
 // leave the file byte-identical — never rebuilt from scratch with only the
-// FreeBuff model, which would silently delete the user's models/apiKeys.
+// freelane model, which would silently delete the user's models/apiKeys.
 func TestSetupContinueConfigMalformedJSONAborts(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")
@@ -545,7 +545,7 @@ func TestSetupContinueConfigMalformedJSONAborts(t *testing.T) {
 }
 
 // TestSetupContinueConfigPreservesParsableConfig pins the happy path of the
-// S2 fix: a VALID JSON config still gets the FreeBuff model merged in.
+// S2 fix: a VALID JSON config still gets the freelane model merged in.
 func TestSetupContinueConfigPreservesParsableConfig(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")
@@ -567,20 +567,20 @@ func TestSetupContinueConfigPreservesParsableConfig(t *testing.T) {
 	}
 	models, ok := cfg["models"].([]any)
 	if !ok || len(models) != 2 {
-		t.Fatalf("models = %v, want 2 (existing + freebuff)", cfg["models"])
+		t.Fatalf("models = %v, want 2 (existing + freelane)", cfg["models"])
 	}
 	if _, ok := models[0].(map[string]any)["apiKey"]; !ok {
 		t.Errorf("existing model's apiKey lost:\n%s", out)
 	}
-	if !strings.Contains(string(out), "upstage/solar-mini4") {
-		t.Errorf("freebuff model missing:\n%s", out)
+	if !strings.Contains(string(out), setupModelID) {
+		t.Errorf("freelane model missing:\n%s", out)
 	}
 }
 
 // TestSetupOpencodeConfigNonMapProviders pins the non-map providers
 // handling: a providers value that is not an object (invalid for opencode,
 // but possible in a hand-edited file) is replaced with a fresh map holding
-// the freebuff provider — the rest of the config survives.
+// the freelane provider — the rest of the config survives.
 func TestSetupOpencodeConfigNonMapProviders(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "opencode.json")
@@ -604,8 +604,8 @@ func TestSetupOpencodeConfigNonMapProviders(t *testing.T) {
 	if !ok {
 		t.Fatalf("providers = %T, want map (the array was replaced)", cfg["providers"])
 	}
-	if _, ok := providers["freebuff"]; !ok {
-		t.Errorf("freebuff provider missing after replacement:\n%s", out)
+	if _, ok := providers["freelane"]; !ok {
+		t.Errorf("freelane provider missing after replacement:\n%s", out)
 	}
 	if cfg["agent"] == nil {
 		t.Errorf("unrelated agent config was dropped:\n%s", out)
@@ -641,9 +641,9 @@ func TestSetupAiderConfigUnreadableAborts(t *testing.T) {
 // but the helper is directly testable.)
 func TestMergeAiderConfigColonlessKey(t *testing.T) {
 	existing := "theme: dracula\nmodel: gpt-4o\n"
-	lines := []string{"openai-api-key", "model: openai/upstage/solar-mini4"}
+	lines := []string{"openai-api-key", "model: openai/" + setupModelID + ""}
 	got := mergeAiderConfig(existing, lines)
-	want := "openai-api-key\nmodel: openai/upstage/solar-mini4\n"
+	want := "openai-api-key\nmodel: openai/" + setupModelID + "\n"
 	if got != want {
 		t.Errorf("mergeAiderConfig = %q, want %q", got, want)
 	}
@@ -653,9 +653,9 @@ func TestMergeAiderConfigColonlessKey(t *testing.T) {
 // FIRST occurrence of an existing key is replaced; later duplicates stay.
 func TestMergeAiderConfigDuplicateKey(t *testing.T) {
 	existing := "model: gpt-4o\nmodel: gpt-4o-2\n"
-	lines := []string{"model: openai/upstage/solar-mini4"}
+	lines := []string{"model: openai/" + setupModelID + ""}
 	got := mergeAiderConfig(existing, lines)
-	want := "model: openai/upstage/solar-mini4\nmodel: gpt-4o-2\n"
+	want := "model: openai/" + setupModelID + "\nmodel: gpt-4o-2\n"
 	if got != want {
 		t.Errorf("mergeAiderConfig = %q, want %q", got, want)
 	}

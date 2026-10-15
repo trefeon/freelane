@@ -29,8 +29,7 @@ const MigrationMarkerValue = "1"
 // the migration persists as config: rows. Secrets render raw, never masked —
 // the settings table lives in the dashboard DB file (0600, enforced at open)
 // and is their persisted home. Empty values render as "" (a no-op pin at
-// Load, except AUTH_TOKENS presence, which records an explicit empty pool
-// that suppresses CLI auto-discovery).
+// Load).
 func EffectiveOverlayMap(cfg Config) map[string]string {
 	out := make(map[string]string, len(keyCatalog))
 	for _, def := range keyCatalog {
@@ -46,20 +45,10 @@ func EffectiveOverlayMap(cfg Config) map[string]string {
 // need raw (unmasked) or Config-field-less handling instead.
 func effectiveRawValue(cfg Config, key string) string {
 	switch key {
-	case "AUTH_TOKENS":
-		return strings.Join(cfg.AuthTokens, ",")
 	case "API_KEYS":
 		return strings.Join(cfg.APIKeys, ",")
 	case "ADMIN_TOKEN":
 		return cfg.AdminToken
-	case "WEBHOOK_URL":
-		return cfg.WebhookURL
-	case "UPSTREAM_EGRESS_PROXY":
-		return cfg.UpstreamEgressProxy
-	case "AUTO_DISCOVER_TOKEN":
-		return strconv.FormatBool(cfg.AutoDiscoverToken)
-	case "ACTING_USER_ID":
-		return cfg.ActingUserID
 	case "COMPRESS_PROMPT":
 		return strconv.FormatBool(cfg.CompressPrompt)
 	case "CACHE_CONTROL_INJECTION":

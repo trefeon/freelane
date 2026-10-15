@@ -107,7 +107,7 @@ func codexResponsesBody(model, instructions, effort string) string {
 // tool call split across fragments plus a final usage chunk, exactly the
 // upstream the proxy translates from.
 func TestReplayCodexResponsesSse(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -338,7 +338,7 @@ func TestReplayCodexResponsesSse(t *testing.T) {
 // upstream reasoning_content deltas and terminate on response.completed,
 // and the usage must carry output_tokens_details.reasoning_tokens.
 func TestReplayCodexResponsesReasoning(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -433,7 +433,7 @@ func TestReplayCodexResponsesReasoning(t *testing.T) {
 // login flow) — never a login redirect, never an HTML page — and must not
 // touch the upstream at all.
 func TestReplayCodexResponses401(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"sk-test"}, mock)
 
@@ -500,7 +500,7 @@ func TestReplayCodexResponses401(t *testing.T) {
 // reference reasoning output_item.done shape
 // (codex protocol/src/models.rs:1937-1945).
 func TestResponsesIncludeIgnoredContract(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -184,7 +184,7 @@ func TestAnthropic_AssistantToolUseProducesContentNull(t *testing.T) {
 // chat request replaying that tool call without reasoning_content restores it
 // via NormalizeRequest and upstream forwarding.
 func TestServer_ReasoningCacheReplayAcrossTurns(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	// Turn 1 Mock Response: emits reasoning_content + tool_calls
@@ -288,7 +288,7 @@ func TestServer_ReasoningCacheReplayAcrossTurns(t *testing.T) {
 
 // TestServer_ReasoningCacheStreamReplay verifies streaming turn ingestion and replay.
 func TestServer_ReasoningCacheStreamReplay(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	toolCallID := "call_stream_tool_456"
@@ -371,7 +371,7 @@ func TestServer_ReasoningCacheStreamReplay(t *testing.T) {
 // TestServer_AnthropicMessages_ReasoningCacheReplay verifies that Anthropic /v1/messages
 // responses ingest thinking blocks into reasoningCache and restore them across turns.
 func TestServer_AnthropicMessages_ReasoningCacheReplay(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	toolCallID := "toolu_anthropic_calc_789"

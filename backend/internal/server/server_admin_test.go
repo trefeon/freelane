@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +17,7 @@ func TestAdminReload(t *testing.T) {
 	// Without a temp dir the test would silently pick up a developer's .env
 	// dropped into backend/internal/server.
 	t.Chdir(t.TempDir())
-	mock0 := testutil.NewMock()
+	mock0 := testutil.NewLane()
 	defer mock0.Close()
 	ts, _ := newTestServer(t, nil, mock0)
 
@@ -35,7 +34,7 @@ func TestAdminReload(t *testing.T) {
 // without the bearer token, 200 with it; unset keeps the legacy open
 // behavior.
 func TestAdminReloadToken(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServerCfg(t, nil, func(cfg *config.Config) { cfg.AdminToken = "admin-secret" }, mock)
 
@@ -61,7 +60,7 @@ func TestAdminReloadToken(t *testing.T) {
 	}
 
 	// Unset: legacy behavior (open), still works.
-	mockLegacy := testutil.NewMock()
+	mockLegacy := testutil.NewLane()
 	defer mockLegacy.Close()
 	tsLegacy, _ := newTestServerCfg(t, nil, func(cfg *config.Config) { cfg.AdminToken = "" }, mockLegacy)
 	resp, data = doJSON(t, http.MethodPost, tsLegacy.URL+"/admin/reload", nil, nil)
@@ -74,7 +73,7 @@ func TestConcurrentReloadAndChat(t *testing.T) {
 	// Isolate cwd: the reload workers run config.Load("") which reads
 	// ./.env (see TestAdminReload).
 	t.Chdir(t.TempDir())
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-c1", 1, `"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]`))
 	ts, _ := newTestServer(t, nil, mock)
@@ -132,7 +131,7 @@ func TestConcurrentReloadAndChat(t *testing.T) {
 // TestAdminSensitiveOpenMode verifies that in open mode (ADMIN_TOKEN unset / optional),
 // admin routes are accessible without 403.
 func TestAdminSensitiveOpenMode(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, mock)
 
@@ -149,8 +148,11 @@ func TestAdminSensitiveOpenMode(t *testing.T) {
 	}
 }
 
+// TestAuth gates the API surface: every rejected request (missing key,
+// wrong key, wrong case) is answered before any lane call, the accepted ones
+// reach the lane, and /healthz stays exempt.
 func TestAuth(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"sk-test"}, mock)
 	chatURL := ts.URL + "/v1/chat/completions"
@@ -199,30 +201,10 @@ func TestAuth(t *testing.T) {
 		t.Errorf("models without key status = %d, want 401", resp.StatusCode)
 	}
 
-	// The rejected requests must never have reached the pool/upstream; the
-	// two accepted chats share one session and mint one run each
-	// (mint-per-turn: one START per prompt).
-	if mock.SessionCreates != 1 || len(mock.StartedRuns) != 2 {
-		t.Errorf("upstream contact = %d session creates / %d started runs, want 1/2 (auth gates before pool)",
-			mock.SessionCreates, len(mock.StartedRuns))
-	}
-}
-
-func TestAllTokensDead502(t *testing.T) {
-	bad0 := testutil.NewMock()
-	defer bad0.Close()
-	bad0.AuthReject = true
-	bad1 := testutil.NewMock()
-	defer bad1.Close()
-	bad1.AuthReject = true
-	ts, _ := newTestServer(t, nil, bad0, bad1)
-
-	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502: %s", resp.StatusCode, data)
-	}
-	if !strings.Contains(string(data), "upstream_unavailable") {
-		t.Errorf("body missing upstream_unavailable: %s", data)
+	// The rejected requests must never have reached the lane; the two
+	// accepted chats are the only two lane turns.
+	if got := mock.RequestCount(); got != 2 {
+		t.Errorf("lane requests = %d, want 2 (auth gates before the lane; one turn per accepted chat)", got)
 	}
 }
 
@@ -230,10 +212,8 @@ func TestAllTokensDead502(t *testing.T) {
 // work for API authentication and admin endpoints.
 func TestBearerCaseInsensitiveVariants(t *testing.T) {
 	t.Run("API auth accepts case variations", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
-		// Mint-per-turn: 4 chats burn 4 STARTs — extend beyond the 3-id default.
-		mock.RunIDs = []string{"run-0001", "run-0002", "run-0003", "run-0004"}
 		ts, _ := newTestServer(t, []string{"sk-test"}, mock)
 		chatURL := ts.URL + "/v1/chat/completions"
 
@@ -255,7 +235,7 @@ func TestBearerCaseInsensitiveVariants(t *testing.T) {
 			"bearer admin-secret",
 			"BEARER admin-secret",
 		} {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			ts, _ := newTestServerCfg(t, nil, func(cfg *config.Config) { cfg.AdminToken = "admin-secret" }, mock)
 			resp, data := doJSON(t, http.MethodPost, ts.URL+"/admin/reload", nil, map[string]string{"Authorization": auth})
 			mock.Close()
@@ -264,114 +244,4 @@ func TestBearerCaseInsensitiveVariants(t *testing.T) {
 			}
 		}
 	})
-}
-
-// TestTokenLockUnlock drives the lock/unlock lifecycle: locking a token
-// excludes it from Acquire (chat fails with no available tokens), and
-// unlocking restores availability.
-func TestTokenLockUnlock(t *testing.T) {
-	mock := testutil.NewMock()
-	defer mock.Close()
-	ts, p := newTestServerCfg(t, nil, func(c *config.Config) {
-		c.AdminToken = "secret"
-	}, mock)
-
-	// Login to get a session cookie for dashboard endpoints.
-	cookie := loginCookie(t, ts, "secret")
-
-	// Sanity: chat works before lock.
-	resp, _ := doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("pre-lock chat status = %d, want 200", resp.StatusCode)
-	}
-
-	// Lock token 0.
-	lockResp, lockBody := doDashboardPost(t, ts.URL+"/admin/tokens/0/lock", cookie)
-	if lockResp.StatusCode != http.StatusOK {
-		t.Fatalf("lock status = %d, want 200: %s", lockResp.StatusCode, lockBody)
-	}
-	if !strings.Contains(lockBody, "locked") {
-		t.Errorf("lock response missing 'locked': %s", lockBody)
-	}
-
-	// Verify snapshot reports locked.
-	snap := p.Snapshot()
-	if len(snap) == 0 || !snap[0].Locked {
-		t.Fatal("Snapshot().Locked = false after LockToken")
-	}
-
-	// Chat should fail: the only token is locked.
-	resp, _ = doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
-	if resp.StatusCode == http.StatusOK {
-		t.Fatalf("post-lock chat status = 200, want non-200")
-	}
-
-	// Unlock.
-	unlockResp, unlockBody := doDashboardPost(t, ts.URL+"/admin/tokens/0/unlock-lock", cookie)
-	if unlockResp.StatusCode != http.StatusOK {
-		t.Fatalf("unlock status = %d, want 200: %s", unlockResp.StatusCode, unlockBody)
-	}
-	if !strings.Contains(unlockBody, "unlocked") {
-		t.Errorf("unlock response missing 'unlocked': %s", unlockBody)
-	}
-
-	// Verify snapshot reports unlocked.
-	snap = p.Snapshot()
-	if len(snap) == 0 || snap[0].Locked {
-		t.Fatal("Snapshot().Locked = true after UnlockLockToken")
-	}
-
-	// Chat should succeed again.
-	resp, _ = doJSON(t, http.MethodPost, ts.URL+"/v1/chat/completions", chatBody(modelA), nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("post-unlock chat status = %d, want 200", resp.StatusCode)
-	}
-}
-
-// loginCookie logs into the dashboard and returns the session cookie string.
-func loginCookie(t *testing.T, ts *httptest.Server, token string) string {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/login", strings.NewReader("token="+token))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	// The login response also carries the fb_csrf double-submit cookie;
-	// match the session cookie by name.
-	for _, c := range resp.Cookies() {
-		if c.Name == "fb_admin" {
-			return c.Name + "=" + c.Value
-		}
-	}
-	t.Fatal("login did not set the fb_admin session cookie")
-	return ""
-}
-
-// doDashboardPost issues a POST with the given cookie and returns status + body.
-func doDashboardPost(t *testing.T, url, cookie string) (*http.Response, string) {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Cookie", cookie)
-	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp, string(data)
 }

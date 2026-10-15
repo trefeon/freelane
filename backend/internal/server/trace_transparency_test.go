@@ -44,7 +44,7 @@ func TestTraceCarriesWireShapeAndUsageSource(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = usageSSE(t, true)
 	_, ring, logger := debugRing(t)
@@ -77,7 +77,7 @@ func TestTraceMarksUsageAbsent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = usageSSE(t, false)
 	_, ring, logger := debugRing(t)
@@ -104,7 +104,7 @@ func TestTraceOmitsFloorOnlyForPlainClients(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = usageSSE(t, true)
 	_, ring, logger := debugRing(t)

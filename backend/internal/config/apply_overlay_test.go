@@ -38,13 +38,13 @@ func applyBase(t *testing.T, envContent string, jsonContent string) Config {
 
 // TestApplyOverlayIdentity pins the sync-applier fidelity contract: with an
 // empty delta the derivation reproduces the boot snapshot exactly (same
-// effective knobs, same discovery receipt, same EnvFile), except the
-// display-default LOG_LEVEL, which canonicalizes unset to "debug" —
-// behaviorally identical (every resolveLogLevel path lands on debug).
+// effective knobs, same EnvFile), except the display-default LOG_LEVEL,
+// which canonicalizes unset to "debug" — behaviorally identical (every
+// resolveLogLevel path lands on debug).
 func TestApplyOverlayIdentity(t *testing.T) {
 	base := applyBase(t,
-		"AUTH_TOKENS=tok-a,tok-b\nSAFE_MODE=true\nQUEUE_WAIT=45s\nLOG_FILE=/tmp/fb.log\nSESSION_PERSIST=true\n",
-		`{"log_level":"info","rate_limit_per_ip":1.5}`)
+		"LOG_LEVEL=info\nLOG_FILE=/tmp/fb.log\nRATE_LIMIT_PER_IP=1.5\nDASHBOARD_REQUIRE_LOGIN=false\n",
+		`{"MODELS_ALLOW":["deepseek/deepseek-v4-flash"]}`)
 	derived, err := ApplyOverlay(base, nil, nil)
 	if err != nil {
 		t.Fatalf("ApplyOverlay identity: %v", err)
@@ -68,77 +68,72 @@ func TestApplyOverlayIdentity(t *testing.T) {
 // every other effective knob (including file-seed values) survives, and del
 // drops an overlay key back to its seed/default.
 func TestApplyOverlaySetDel(t *testing.T) {
-	base := applyBase(t, "AUTH_TOKENS=tok-a\nSAFE_MODE=true\nQUEUE_WAIT=45s\n", "")
-	set, err := ApplyOverlay(base, map[string]string{"SAFE_MODE": "false", "LOG_LEVEL": "debug"}, nil)
+	base := applyBase(t, "LOG_LEVEL=info\nRATE_LIMIT_PER_IP=1.5\nDASHBOARD_REQUIRE_LOGIN=false\n", "")
+	set, err := ApplyOverlay(base, map[string]string{"DASHBOARD_REQUIRE_LOGIN": "true", "LOG_LEVEL": "warn"}, nil)
 	if err != nil {
 		t.Fatalf("ApplyOverlay set: %v", err)
 	}
-	if set.SafeMode {
-		t.Error("SAFE_MODE not applied")
+	if !set.DashboardRequireLogin {
+		t.Error("DASHBOARD_REQUIRE_LOGIN not applied")
 	}
-	if set.LogLevel != "debug" {
-		t.Errorf("LOG_LEVEL = %q, want debug", set.LogLevel)
+	if set.LogLevel != "warn" {
+		t.Errorf("LOG_LEVEL = %q, want warn", set.LogLevel)
 	}
-	if set.QueueWait.Seconds() != 45 {
-		t.Errorf("QUEUE_WAIT = %v, want file-seed 45s preserved", set.QueueWait)
-	}
-	if len(set.AuthTokens) != 1 || set.AuthTokens[0] != "tok-a" {
-		t.Errorf("AuthTokens = %v, want file-seed pool preserved", set.AuthTokens)
+	if set.RateLimitPerIP != 1.5 {
+		t.Errorf("RATE_LIMIT_PER_IP = %v, want file-seed 1.5 preserved", set.RateLimitPerIP)
 	}
 
-	// Del: overlay-provided knob falls back to the seed tier.
-	withOverlay, err := ApplyOverlay(base, map[string]string{"QUEUE_WAIT": "10s"}, nil)
+	// Del: overlay-provided knob falls back to the built-in default the
+	// derivation carries through the full effective map.
+	withOverlay, err := ApplyOverlay(base, map[string]string{"LOG_LEVEL": "trace"}, nil)
 	if err != nil {
-		t.Fatalf("ApplyOverlay set QUEUE_WAIT: %v", err)
+		t.Fatalf("ApplyOverlay set LOG_LEVEL: %v", err)
 	}
-	if withOverlay.QueueWait.Seconds() != 10 {
-		t.Fatalf("QUEUE_WAIT = %v, want 10s", withOverlay.QueueWait)
+	if withOverlay.LogLevel != "trace" {
+		t.Fatalf("LOG_LEVEL = %q, want trace", withOverlay.LogLevel)
 	}
-	back, err := ApplyOverlay(withOverlay, nil, []string{"QUEUE_WAIT"})
+	back, err := ApplyOverlay(withOverlay, nil, []string{"LOG_LEVEL"})
 	if err != nil {
 		t.Fatalf("ApplyOverlay del: %v", err)
 	}
-	// The full effective map (which the del derives from) carries 10s, so
-	// del of a key absent from every lower tier falls to the built-in
-	// default — exactly like deleting an overlay row for a defaulted knob.
-	if back.QueueWait.Seconds() != 30 {
-		t.Errorf("QUEUE_WAIT after del = %v, want 30s default", back.QueueWait)
+	// The full effective map (which the del derives from) carries trace, so
+	// del of a key absent from every lower tier falls to the loader's raw
+	// default — "" (use the process default), which display renders as
+	// "debug" — exactly like deleting an overlay row for a defaulted knob.
+	if back.LogLevel != "" {
+		t.Errorf("LOG_LEVEL after del = %q, want the raw default \"\"", back.LogLevel)
 	}
 }
 
 // TestApplyOverlayPreservesBlockedFileSeed pins the file-seed carry for
 // env-only keys: the skipped file tier cannot supply them, so an
-// unrelated mutation must not reset LOG_FILE/SESSION_STATE_FILE/
-// HTTP_READ_TIMEOUT/SESSION_PERSIST to defaults. Process env still wins
-// when pinned.
+// unrelated mutation must not reset LOG_FILE/HTTP_READ_TIMEOUT to
+// defaults. Process env still wins when pinned.
 func TestApplyOverlayPreservesBlockedFileSeed(t *testing.T) {
 	base := applyBase(t,
-		"AUTH_TOKENS=tok-a\nLOG_FILE=/tmp/seed.log\nSESSION_STATE_FILE=/tmp/seed-state.json\nHTTP_READ_TIMEOUT=90s\nSESSION_PERSIST=true\n",
+		"LOG_FILE=/tmp/seed.log\nHTTP_READ_TIMEOUT=90s\n",
 		"")
-	if base.LogFile != "/tmp/seed.log" || base.SessionStateFile != "/tmp/seed-state.json" {
+	if base.LogFile != "/tmp/seed.log" || base.HTTPReadTimeout.Seconds() != 90 {
 		t.Fatalf("seed did not land: %+v", base)
 	}
-	derived, err := ApplyOverlay(base, map[string]string{"SAFE_MODE": "true"}, nil)
+	derived, err := ApplyOverlay(base, map[string]string{"RATE_LIMIT_PER_IP": "2"}, nil)
 	if err != nil {
 		t.Fatalf("ApplyOverlay: %v", err)
 	}
 	if derived.LogFile != "/tmp/seed.log" {
 		t.Errorf("LOG_FILE = %q, want file-seed preserved", derived.LogFile)
 	}
-	if derived.SessionStateFile != "/tmp/seed-state.json" {
-		t.Errorf("SESSION_STATE_FILE = %q, want file-seed preserved", derived.SessionStateFile)
-	}
 	if derived.HTTPReadTimeout.Seconds() != 90 {
 		t.Errorf("HTTPReadTimeout = %v, want file-seed 90s preserved", derived.HTTPReadTimeout)
 	}
-	if !derived.SessionPersist {
-		t.Error("SESSION_PERSIST lost the file-seed true")
+	if derived.RateLimitPerIP != 2 {
+		t.Errorf("RATE_LIMIT_PER_IP = %v, want the derivation-set 2", derived.RateLimitPerIP)
 	}
 
 	t.Run("env-pin-wins", func(t *testing.T) {
 		unsetConfigEnv(t)
 		t.Setenv("LOG_FILE", "/tmp/env.log")
-		derived, err := ApplyOverlay(base, map[string]string{"SAFE_MODE": "true"}, nil)
+		derived, err := ApplyOverlay(base, map[string]string{"RATE_LIMIT_PER_IP": "2"}, nil)
 		if err != nil {
 			t.Fatalf("ApplyOverlay: %v", err)
 		}
@@ -161,24 +156,21 @@ func TestApplyOverlayNeverReadsFiles(t *testing.T) {
 	}
 	// Post-snapshot .env: every value here contradicts the mem snapshot
 	// (defaults subbed for seed). The derivation must see none of it.
-	if err := os.WriteFile(".env", []byte("SAFE_MODE=false\nQUEUE_WAIT=99s\nDASHBOARD_REQUIRE_LOGIN=false\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("DASHBOARD_REQUIRE_LOGIN=false\nRATE_LIMIT_PER_IP=25\nLOG_LEVEL=trace\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	derived, err := ApplyOverlay(base, map[string]string{"TRANSIENT_RETRIES": "3"}, nil)
+	derived, err := ApplyOverlay(base, map[string]string{"RATE_LIMIT_BURST": "3"}, nil)
 	if err != nil {
 		t.Fatalf("ApplyOverlay: %v", err)
-	}
-	if !derived.SafeMode {
-		t.Error("derivation re-read a post-snapshot .env (SAFE_MODE leaked in)")
-	}
-	if derived.QueueWait.Seconds() != 30 {
-		t.Errorf("QUEUE_WAIT = %v, want default 30s (post-snapshot .env leaked in)", derived.QueueWait)
 	}
 	if !derived.DashboardRequireLogin {
 		t.Error("derivation re-read a post-snapshot .env (DASHBOARD_REQUIRE_LOGIN leaked in)")
 	}
-	if derived.TransientRetries != 3 {
-		t.Errorf("TransientRetries = %d, want 3", derived.TransientRetries)
+	if derived.RateLimitPerIP != 0 {
+		t.Errorf("RATE_LIMIT_PER_IP = %v, want default 0 (post-snapshot .env leaked in)", derived.RateLimitPerIP)
+	}
+	if derived.RateLimitBurst != 3 {
+		t.Errorf("RateLimitBurst = %d, want 3", derived.RateLimitBurst)
 	}
 	if derived.EnvFile != base.EnvFile {
 		t.Errorf("EnvFile = %q, want carried %q", derived.EnvFile, base.EnvFile)
@@ -186,34 +178,17 @@ func TestApplyOverlayNeverReadsFiles(t *testing.T) {
 }
 
 // TestApplyOverlayRejectsBadValues pins validation on the derivation path:
-// a bad duration/enum fails here (400 upstream) instead of persisting a row
-// that can never apply.
+// a bad duration/number/enum fails here (400 upstream) instead of
+// persisting a row that can never apply.
 func TestApplyOverlayRejectsBadValues(t *testing.T) {
-	base := applyBase(t, "AUTH_TOKENS=tok-a\n", "")
+	base := applyBase(t, "LOG_LEVEL=info\n", "")
 	for key, val := range map[string]string{
-		"QUEUE_WAIT":        "forever",
+		"HTTP_READ_TIMEOUT": "forever",
 		"LOG_LEVEL":         "bogus",
 		"RATE_LIMIT_PER_IP": "-1",
 	} {
 		if _, err := ApplyOverlay(base, map[string]string{key: val}, nil); err == nil {
 			t.Errorf("ApplyOverlay(%s=%q) = nil error, want rejection", key, val)
 		}
-	}
-}
-
-// TestApplyOverlayEmptyPoolPresence pins the AUTH_TOKENS presence round
-// trip: an explicit empty pool stays an explicit empty pool (discovery
-// stays suppressed), never a missing tier.
-func TestApplyOverlayEmptyPoolPresence(t *testing.T) {
-	base := applyBase(t, "AUTH_TOKENS=\n", "")
-	if len(base.AuthTokens) != 0 {
-		t.Fatalf("seed pool = %v, want empty", base.AuthTokens)
-	}
-	derived, err := ApplyOverlay(base, map[string]string{"SAFE_MODE": "true"}, nil)
-	if err != nil {
-		t.Fatalf("ApplyOverlay: %v", err)
-	}
-	if len(derived.AuthTokens) != 0 {
-		t.Errorf("derived pool = %v, want empty preserved", derived.AuthTokens)
 	}
 }

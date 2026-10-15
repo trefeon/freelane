@@ -27,9 +27,6 @@ import (
 
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/convert"
-	"freelane/backend/internal/modelcat"
-	"freelane/backend/internal/registry"
-	"freelane/backend/internal/session"
 	"freelane/backend/internal/testutil"
 )
 
@@ -630,7 +627,7 @@ func TestAccessLogGateBounded(t *testing.T) {
 // line per path — the quiet-class budget caps the total per window.
 func TestAccessNotFoundLogFloodSuppressed(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, nil)
 	srv.gates = newAccessGates()
@@ -652,7 +649,7 @@ func TestAccessNotFoundLogFloodSuppressed(t *testing.T) {
 // OPTIONS preflights stay exempt.
 func TestRateLimiterCoversAllV1Surface(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, _ := newLoggingServer(t, mock, func(c *config.Config) {
 		c.RateLimitPerIP = 1.0
@@ -685,25 +682,7 @@ func TestRateLimiterCoversAllV1Surface(t *testing.T) {
 	}
 }
 
-// TestProbeModelNeverGated pins the smoke-probe default: with the fallback
-// registry the cheapest served free row wins; a regression to alphabetical
-// models[0] would return the capacity-gated anthropic/claude-fable-5.1, and a
-// regression to the old pinned id would return deepseek-v4-flash.
-func TestProbeModelNeverGated(t *testing.T) {
-	testutil.UnsetConfigEnv(t)
-	reg := registry.New(&config.Config{}, nil)
-	reg.LoadFallback()
-	got := probeModel(reg)
-	if got == "" {
-		t.Fatal("probeModel returned empty for the fallback registry")
-	}
-	if !modelcat.IsServed(got) {
-		t.Errorf("probeModel = %q, want a served model (never an alphabetically-first gated id)", got)
-	}
-	if want := session.DefaultFallbackModel(); got != want {
-		t.Errorf("probeModel = %q, want the cheapest served free model %q", got, want)
-	}
-	if got == "deepseek/deepseek-v4-flash" {
-		t.Errorf("probeModel = %q, want cheapest-first (solar-mini4), never the old pinned id", got)
-	}
-}
+// TestProbeModelNeverGated is retired with the pooled probe path: the smoke
+// target used to be the cheapest served pooled row (probeModel(reg)); the
+// lane-only runtime defaults an omitted model to the first served lane model
+// (defaultModel), pinned by the lane tests.

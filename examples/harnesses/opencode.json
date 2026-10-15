@@ -3,7 +3,7 @@
   // Wire surface: OpenAI Chat (openai-compatible). Use "npm": "@ai-sdk/openai"
   // instead to talk the Responses surface.
   "provider": {
-    "freebuff": {
+    "freelane": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "freelane",
       "options": {
@@ -13,8 +13,8 @@
       },
       "models": {
         // one served model id from the proxy catalog
-        "deepseek/deepseek-v4-flash": {
-          "name": "DeepSeek V4 Flash"
+        "kilo/nvidia/nemotron-3-super-120b-a12b:free": {
+          "name": "Nemotron 3 Super"
         }
       }
     }

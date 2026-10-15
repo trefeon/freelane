@@ -3,8 +3,6 @@ package convert
 import (
 	"regexp"
 	"strings"
-
-	"freelane/backend/internal/modelcat"
 )
 
 // ExtractReasoningEffort extracts the requested thinking/reasoning effort from
@@ -78,14 +76,18 @@ var reasoningLadder = [...]string{"minimal", "low", "medium", "high", "xhigh", "
 // not on the ladder (mirrors DEFAULT_REASONING_EFFORT = 'high').
 const defaultReasoningEffort = "high"
 
-// Per-model effort ladders live in modelcat.Catalog (single source of truth,
-// mirroring the upstream freebuff-models.ts rows): deepseek-v4-flash/pro,
-// stealth/ox-alpha and z-ai/glm-5.3-flash run ['low','high','max'] (medium is
-// not a distinct level and rewrites to high — see normalizeReasoning; the GLM
-// row laddered 2026-08-30 with upstream defaultEffort 'max'); gpt-6-luna and
-// claude-fable-5.1 run EFFORTS_THROUGH_MAX low..max; mimo-v2.5 and minimax-m3
-// expose only {'high'} (no depth ladder upstream); z-ai/glm-5.2 and
-// kimi-k3-eco accept but ignore reasoning_effort, so no clamp.
+// effortLadders is the per-model reasoning-effort ladder, mirrored from the
+// vendor's freebuff-models.ts rows (retired modelcat.Catalog: single source
+// of truth while the pooled side existed). A model absent from this table
+// accepts and ignores reasoning_effort (or was never laddered), so callers
+// use the full ladder for it: deepseek-v4-flash/pro, stealth/ox-alpha and
+// z-ai/glm-5.3-flash run ['low','high','max'] (medium is not a distinct
+// level and rewrites to high — see normalizeReasoning; the GLM row laddered
+// 2026-08-30 with upstream defaultEffort 'max'); gpt-5.6-luna, gpt-6-luna
+// and claude-fable-5.1 run EFFORTS_THROUGH_MAX low..max; mimo-v2.5,
+// minimax-m3 and gemini-3.8-flash expose only {'high'} (no depth ladder
+// upstream); z-ai/glm-5.2 and kimi-k3-eco accept but ignore
+// reasoning_effort, so no clamp.
 //
 // Clamping mirrors upstream's resolveFreebuffReasoningEffort
 // (upstream/freebuff/common/src/constants/freebuff-models.ts): clamp-DOWN,
@@ -95,17 +97,39 @@ const defaultReasoningEffort = "high"
 // GLM/Kimi ignore it) — clamping those rows to "high" is the
 // alias-equivalent normalization.
 //
-// Models absent from the catalog get the full ladder (no clamping). The
-// provisioned -max variants are NOT listed: they are blocked at the
-// ServedModels gate (issue #153) before conversion ever runs.
+// Models absent from the table get the full ladder (no clamping).
+var effortLadders = map[string][]string{
+	"stealth/ox-alpha":                {"low", "high", "max"},
+	"stealth/space-bunny-alpha":       {"low", "medium", "high", "xhigh", "max"},
+	"deepseek/deepseek-v4-pro":        {"low", "high", "max"},
+	"deepseek/deepseek-v4-flash":      {"low", "high", "max"},
+	"minimax/minimax-m3":              {"high"},
+	"openai/gpt-5.6-luna":             {"low", "medium", "high", "xhigh", "max"},
+	"openai/gpt-6-luna":               {"low", "medium", "high", "xhigh"},
+	"openai/gpt-6.1-sol":              {"low", "medium", "high"},
+	"google/gemini-3.8-flash":         {"high"},
+	"meta/muse-spark-1.3-contributor": {"low", "medium", "high"},
+	"meta/muse-spark-1.2-contributor": {"low", "medium", "high"},
+	"z-ai/glm-5.3-flash":              {"low", "high", "max"},
+	"mimo/mimo-v2.5":                  {"high"},
+	"anthropic/claude-fable-5.1":      {"low", "medium", "high", "xhigh", "max"},
+}
+
+// mediumlessLadderShorts are the catalog rows whose effort ladder offers
+// multiple rungs but omits "medium" (DeepSeek V4, Ox Alpha, GLM 5.3 Flash)
+// — the model short names (the segment after the org prefix). Matching is
+// suffix-tolerant on the short name: bare short ids match and the comparison
+// is case-insensitive; a dated variant (stealth/ox-alpha-20260812) does NOT
+// match, exactly as the retired modelcat helper matched.
+var mediumlessLadderShorts = []string{"ox-alpha", "deepseek-v4-pro", "deepseek-v4-flash", "glm-5.3-flash"}
 
 // ReasoningLookupFn looks up cached reasoning content by tool ID or by content + toolCalls JSON.
 type ReasoningLookupFn func(toolID string, content, toolCallsJSON string) (reasoning, signature string, ok bool)
 
-// effortsForModel returns the allowed effort rungs for a model: the catalog
-// ladder, else the full ladder for unlisted models.
+// effortsForModel returns the allowed effort rungs for a model: the ladder
+// row, else the full ladder for unlisted models.
 func effortsForModel(model string) []string {
-	if allowed := modelcat.Efforts(model); allowed != nil {
+	if allowed, ok := effortLadders[model]; ok {
 		return allowed
 	}
 	return reasoningLadder[:]
@@ -171,16 +195,38 @@ func isDeepSeekModel(model string) bool {
 // isMediumlessLadderModel reports whether the model's upstream effort ladder
 // omits "medium" (DeepSeek V4, Ox Alpha, GLM 5.3 Flash): all rewrite a
 // requested "medium" to "high" (#112) instead of the generic down-clamp,
-// which would pick "low". The ladder facts live in modelcat.
+// which would pick "low". The ladder facts live in mediumlessLadderShorts.
 func isMediumlessLadderModel(model string) bool {
-	return modelcat.IsMediumlessLadderModel(model)
+	m := strings.ToLower(model)
+	for _, short := range mediumlessLadderShorts {
+		if strings.HasSuffix(m, short) {
+			return true
+		}
+	}
+	return false
 }
 
-// isStrictReasoningModel reports whether the model requires an explicit reasoning_content
-// field on assistant messages with tool calls (e.g. MiMo, DeepSeek-V4, Kimi).
-// The matching rules live in modelcat.
+// strictReasoningFragments lists the id fragments of models that require an
+// explicit reasoning_content field on assistant messages carrying tool calls
+// (MiMo, DeepSeek V4, Kimi). This is a wire-behavior fact, not derivable
+// from the effort ladder (mimo-v2.5 and minimax-m3 share the {"high"} ladder
+// but only MiMo is strict), and "kimi" covers a legacy id
+// (crof/kimi-k3-eco) with no ladder row. Contains matching (not suffix) is
+// intentional: it tolerates org prefixes, bare ids and dated variants in one
+// rule, mirroring the matching convert historically applied.
+var strictReasoningFragments = []string{"mimo", "deepseek-v4", "kimi"}
+
+// isStrictReasoningModel reports whether the model requires an explicit
+// reasoning_content field on assistant messages with tool calls (e.g. MiMo,
+// DeepSeek-V4, Kimi).
 func isStrictReasoningModel(model string) bool {
-	return modelcat.IsStrictReasoningModel(model)
+	m := strings.ToLower(model)
+	for _, frag := range strictReasoningFragments {
+		if strings.Contains(m, frag) {
+			return true
+		}
+	}
+	return false
 }
 
 var (

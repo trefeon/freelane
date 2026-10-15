@@ -35,7 +35,7 @@ const maxUpdateDownloadBytes = 64 << 20
 const maxUpdateArchiveEntryBytes = maxUpdateDownloadBytes
 
 // defaultReleasesURL is the GitHub API endpoint checked for the latest
-// release. FREEBUFF_UPDATE_API_URL overrides it so tests (and self-hosted
+// release. FREELANE_UPDATE_API_URL overrides it so tests (and self-hosted
 // mirrors) can point -update at a fake release server.
 const defaultReleasesURL = "https://api.github.com/repos/trefeon/freelane-proxy/releases/latest"
 
@@ -50,11 +50,11 @@ type githubRelease struct {
 }
 
 // githubReleasesURL returns the release-check endpoint: the
-// FREEBUFF_UPDATE_API_URL override when set, else the GitHub API default.
+// FREELANE_UPDATE_API_URL override when set, else the GitHub API default.
 // The default behavior is unchanged; the override exists so -update can be
 // exercised end-to-end against a fake release server.
 func githubReleasesURL() string {
-	if u := strings.TrimSpace(os.Getenv("FREEBUFF_UPDATE_API_URL")); u != "" {
+	if u := strings.TrimSpace(os.Getenv("FREELANE_UPDATE_API_URL")); u != "" {
 		return u
 	}
 	return defaultReleasesURL
@@ -153,7 +153,7 @@ func Run(version string) {
 	}
 
 	var rel githubRelease
-	// FREEBUFF_UPDATE_API_URL can point at an arbitrary server: bound the
+	// FREELANE_UPDATE_API_URL can point at an arbitrary server: bound the
 	// release-JSON decode body (S7 invariant) so a misbehaving endpoint
 	// cannot stream an unbounded payload into memory. A truncated or
 	// malformed body surfaces as a decode error and aborts the update.

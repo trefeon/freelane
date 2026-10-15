@@ -2,24 +2,21 @@ package server
 
 import (
 	"context"
-	"freelane/backend/internal/convert"
-	"freelane/backend/internal/phasetiming"
-	"freelane/backend/internal/pool"
 	"io"
 	"net/http"
 	"time"
+
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/phasetiming"
 )
 
 // --- Shared completion engine (protocol-neutral) ---
 //
-// The acquire→upstream→relay core every completion surface runs on:
-// chatCore (lease acquisition, single-attempt fail-fast, phase timing,
-// endpoint log lines), chatAttempt (one acquire→chat attempt with
-// session/run invalidation and token cooldowns on refusal), and the plain
-// SSE plumbing every relay shares (relayReadLoop, lineChunk,
-// keepaliveInterval). Protocol policy does NOT
-// live here — each surface's handler, wire translation, stream relay and
-// error envelope live in its own file:
+// The normalize→lane→relay core every completion surface runs on (chatCore)
+// plus the plain SSE plumbing every relay shares (relayReadLoop, lineChunk,
+// keepaliveInterval — engine_sse.go). Protocol policy does NOT live here —
+// each surface's handler, wire translation, stream relay and error envelope
+// live in its own file:
 //
 //	openai.go            /v1/chat/completions handler (+ openai_stream.go relays)
 //	responses.go         /v1/responses handler (+ responses_stream.go relays)
@@ -27,43 +24,37 @@ import (
 //	                     anthropic_json.go, anthropic_count.go, anthropic_errors.go,
 //	                     streamxml_anthropic.go)
 //	models.go            /v1/models catalog
+//	lane.go              the keyless lane transport dispatch
 //
-// The relay plumbing shared by every surface lives in engine_sse.go
-// (relayReadLoop, lineChunk, keepaliveInterval, relayStats).
+// The pooled Freebuff side was excised with the Freebuff-removal
+// workstream (docs/decisions/freebuff-removal.md): a turn is served by the
+// lane its model id names, or it is refused — there is no lease, no session
+// and no run anymore.
 //
 // Kindly keep it that way: a protocol-specific branch added here is a
 // debugging regression — the entire point of the split is that an Anthropic
 // bug never requires reading OpenAI relay code and vice versa.
 
-// relayFunc relays the upstream SSE reader to the client in the endpoint's
+// relayFunc relays the lane's SSE reader to the client in the endpoint's
 // wire format (chat.completion chunks, Responses events, or Anthropic
 // events). Implementations set their own headers, flush, and write terminal
-// frames. chatStart is when the upstream chat call returned; the first
-// relayed chunk records the upstream TTFB phase.
+// frames. chatStart is when the lane chat call returned; the first relayed
+// chunk records the upstream TTFB phase.
 type relayFunc func(ctx context.Context, w http.ResponseWriter, up io.Reader, stats *relayStats, chatStart time.Time)
 
-// timedBackend wraps a chatBackend so the token-acquisition phase is
-// recorded into the request's phasetiming accumulator, mirroring the
-// acquireTimed closure chatCore used to thread into chatAttempt.
-type timedBackend struct {
-	chatBackend
-	phases *phasetiming.Phases
-}
-
-func (b *timedBackend) Acquire(ctx context.Context, model string) (*pool.Lease, error) {
-	start := time.Now()
-	l, err := b.chatBackend.Acquire(ctx, model)
-	b.phases.Since(phasetiming.AcquireMS, start)
-	return l, err
-}
-
-// handleChat is the OpenAI chat-completions entry point: sanitize the
-// chatCore is the shared acquire→relay core for every completion-style
-// endpoint (chat completions, Responses, Anthropic messages): acquire a
-// token lease, run ONE upstream attempt with fail-fast surface (gate
-// refusals invalidate and return immediately — never a re-acquire, rejoin,
-// or second attempt in-request), then relay the forced stream to the client
-// through relay. kind names the endpoint in request/done log lines.
+// chatCore is the shared lane→relay core for every completion-style
+// endpoint (chat completions, Responses, Anthropic messages): resolve the
+// lane the client's model id named, run ONE lane attempt, then relay the
+// forced stream to the client through relay. kind names the endpoint in
+// request/done log lines.
+//
+// A model no lane owns is refused here with the 404 model_not_found copy:
+// the pooled Freebuff transport that used to serve it is gone
+// (docs/decisions/freebuff-removal.md), and pretending otherwise would be
+// the one thing this surface must never do. The handlers gate earlier (a
+// genuinely unknown id never reaches this core); this branch covers the
+// race where a reload removed a lane between the handler's gate and this
+// dispatch.
 func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, stream bool, normalized []byte, toolMap convert.ToolMapper, reasoningEffort, kind string, relay relayFunc) {
 	// Issue #140: the tool-name tolerance map. toolMap is the SAME mapper the
 	// handler normalized with (NormalizeRequestMapped) — never a rebuild from
@@ -76,8 +67,8 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 	// and a rebuilt mapper leaked that name to a client that never offered it).
 	// D1: the access wrapper minted the request's correlation id; direct
 	// handler calls (tests) mint here so it is never empty. The value is
-	// threaded into the request context AND into ChatOptions.RequestID so
-	// the upstream client's do()/retry lines share it.
+	// threaded into the request context AND into the lane request so the
+	// transport's log lines share it.
 	reqID := reqIDFrom(r.Context())
 	if reqID == "" {
 		reqID = newReqID()
@@ -89,11 +80,9 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 	ctx, phases := phasetiming.WithContext(context.WithValue(r.Context(), reqIDKey{}, reqID))
 	start := time.Now()
 
-	agentID, _ := s.reg.AgentForModel(model)
 	reqAttrs := []any{
 		"req_id", reqID,
 		"model", model,
-		"agent", agentID,
 		"stream", stream,
 		"remote", remoteHost(r),
 		"msgs", toolMap.MsgCount(),
@@ -107,10 +96,6 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 	// (Handler): it must cover every /v1/* surface with a single bucket, so
 	// this core deliberately does not re-limit — direct handler calls (unit
 	// tests) skip the limiter on purpose.
-	// Pool-only routing: a credential matching API_KEYS uses the pool; any
-	// other credential is rejected here.
-	var up io.ReadCloser
-	var lease *pool.Lease
 	// One request, one snapshot: requireAuth pinned the config it made its
 	// pass-through decision with into the request context; chatCore and
 	// authorized route from that same view, so a config swap mid-request
@@ -125,143 +110,29 @@ func (s *Server) chatCore(w http.ResponseWriter, r *http.Request, model string, 
 			"Invalid API key", "invalid_api_key", 0)
 		return
 	}
-	// Key identity for usage tracking: pooled requests attribute the
-	// caller's API-key hash. Re-stamp the derived context so recordUsage
-	// below reads the routing decision, not requireAuth's pre-routing best
-	// effort; the trace state carries the same value to the request-record
-	// persist path.
+	// Key identity for usage tracking: requests attribute the caller's
+	// API-key hash. Re-stamp the derived context so recordUsage below reads
+	// the routing decision, not requireAuth's pre-routing best effort; the
+	// trace state carries the same value to the request-record persist path.
 	clientKeyHash := ""
 	if ok, hash := s.authorizedWithIdentity(cfg, r); ok {
 		clientKeyHash = hash
 	}
 	ctx = withClientKeyHash(ctx, clientKeyHash)
 	st.clientKeyHash = clientKeyHash
-	// The chatBackend abstracts the acquire/chat/invalidate/cooldown/lease
-	// hooks (issue #255); the timing wrapper records the acquire phase.
-	var err error
-	// Keyless lanes are the sibling transport (ADR
-	// docs/decisions/keyless-lanes.md). The branch sits after the client
-	// credential gate — a lane saves the client nothing if API_KEYS still
-	// refuses it — and before any pool work, because a lane turn acquires no
-	// lease, admits no session and starts no run. The shipped lane table is
-	// empty, so the lookup misses and everything below runs exactly as it did
-	// before lanes existed.
-	if lane, laneModel, isLane := s.lanes.LaneOf(model); isLane {
-		s.laneChat(ctx, w, r, lane, laneModel, model, normalized, toolMap, kind, relay)
-		return
-	}
-	be := &timedBackend{chatBackend: pooledBackend{p: s.pool}, phases: phases}
-	up, lease, err = s.chatAttempt(ctx, model, normalized, st, be)
-	// Fail-fast: gate refusals (waiting-room, capacity,
-	// superseded, run-refusal) never retry in-request — the turn fails, the
-	// poll resyncs. chatAttempt already invalidated the dead session/run
-	// row, so the NEXT turn re-admits fresh. A second attempt here would
-	// burn a daily session against a superseding instance (takeover
-	// ping-pong, #159) or re-trip a breaker the client must back off from.
-	if err != nil {
-		// Acquire-time rate limit (pool returned nil lease): attribute the
-		// binding token + limited set onto the trace line. Post-acquire
-		// errors already carry the failed lease via chatAttempt; egress
-		// refusals carry neither and keep TOKEN —.
-		if lease == nil {
-			setRateAttribution(st, err)
-		}
-		// Surface the attributable token (serving/failed lease, else
-		// rate-limit binding) on the access line; unattributable
-		// refusals stash "" and stay ring-only.
-		stashAccessToken(r.Context(), accessTokenLabel(lease, st))
+
+	// Keyless lane dispatch (ADR docs/decisions/keyless-lanes.md): the
+	// branch sits after the client credential gate — a lane saves the client
+	// nothing if API_KEYS still refuses it.
+	lane, laneModel, isLane := s.lanes.LaneOf(model)
+	if !isLane {
+		// No lane owns this model and the pooled transport is gone: refuse
+		// with the same 404 the handlers use for a genuinely unknown id.
 		phases.Since(phasetiming.TotalMS, start)
-		s.traceChat(lease, model, time.Since(start).Milliseconds(), "error", chatErrClass(err), phases.All(), st)
-		// Issue #114: a chat that died on a terminal upstream error must
-		// not leave its run FINISHing as completed — report it honestly
-		// (nil-safe: an acquire failure leaves no lease).
-		be.MarkRunFailed(lease)
-		s.writeError(w, r, err, model, lease)
+		s.traceChat(model, time.Since(start).Milliseconds(), "error", "model_not_found", phases.All(), st)
+		s.writeClientError(w, r, http.StatusNotFound,
+			"The model '"+model+"' does not exist", "model_not_found", 0)
 		return
 	}
-	defer func() { _ = up.Close() }()
-	// Issue #53: when the downstream client disconnects mid-stream, abandon
-	// the lease instead of a plain release — the run is FINISHed through the
-	// bounded queue (last-in-flight only) so upstream does not keep an
-	// abandoned agent run alive until the 6h rotation. A normal completion
-	// releases the lease as before.
-	released := false
-	release := func() {
-		if released {
-			return
-		}
-		released = true
-		if r.Context().Err() != nil {
-			be.LeaseAbandon(lease)
-			return
-		}
-		be.LeaseRelease(lease)
-	}
-	defer release()
-	// Token identity for the access line (abusive-key triage without
-	// joining the routing log): the serving lease's label, stashed before
-	// the relay so an early client disconnect still attributes.
-	stashAccessToken(r.Context(), accessTokenLabel(lease, st))
-
-	routingAttrs := []any{
-		"req_id", reqID,
-		"token", tokenLabel(lease),
-		"model", model,
-		"agent", lease.AgentID,
-		"instance_id", lease.SessionInstanceID,
-	}
-	if reasoningEffort != "" {
-		routingAttrs = append(routingAttrs, "reasoning_effort", reasoningEffort)
-	}
-	// Served-model transparency (issue #164, narrowed): x-freebuff-served-model
-	// names the model this lease's session/run is actually bound to —
-	// requested model when served directly — and is set on every successful
-	// response so clients can always tell what served them.
-	servedModel := lease.Model
-	if servedModel == "" {
-		servedModel = model
-	}
-	w.Header().Set("X-FreeBuff-Served-Model", servedModel)
-	if servedModel != model {
-		// Issue #230: upstream coercion transparency. When upstream binds the
-		// session to a different model (e.g. limited-tier token coerced to mimo),
-		// surface served_model in the INFO routing log so operators immediately
-		// see the requested->served redirection.
-		routingAttrs = append(routingAttrs, "served_model", servedModel)
-	}
-	s.logger.Info(kind+" routing", routingAttrs...)
-
-	chatStart := time.Now()
-	stats := &relayStats{servedModel: servedModel, toolMap: toolMap}
-	relay(ctx, w, up, stats, chatStart)
-	// Issue #114: record the completed chat as a run step — steps are
-	// batched in memory and sent WITH FINISH (the CLI has no /steps
-	// endpoint). The response message id is not extracted from the stream;
-	// the CLI step schema allows a null messageId. The step and the FINISH
-	// below reuse the turn's run_id (MintTurnRun per turn, TurnRun for the
-	// lease): tool/llm steps never re-START mid-turn.
-	be.RecordRunStep(lease, "")
-	// Issue #122: feed the per-token spend ledger once per successful chat
-	// completion with the usage total observed by the relay (0 when the
-	// upstream stream carried none — RecordSpend ignores non-positive).
-	be.RecordSpend(lease, stats.usageTokens)
-	// Server-owned turn FINISH (CLI parity): the turn's run FINISHes here
-	// with its recorded step, on success as completed. Skipped when the
-	// client already went away — the release path's Abandon owns the async
-	// cancelled FINISH there. The pool guards against the manager
-	// predecessor drain, so the turn is never FINISHed twice.
-	if r.Context().Err() == nil {
-		be.FinishRun(ctx, lease)
-	}
-	// Usage log: persist the same completion's token split into the
-	// dashboard ring (unconditional — zero-usage completions still count
-	// as requests with OK=false; nil-dash safe).
-	s.recordUsage(ctx, stats, model)
-	// Traces enrichment: carry the split onto the "chat trace" line below
-	// (traceChat omits the keys when no usage block was observed).
-	st.usageInput, st.usageOutput, st.usageCached, st.usageReasoning, st.usageTotal = stats.usageInput, stats.usageOutput, stats.usageCached, stats.usageReasoning, stats.usageTokens
-	phases.Since(phasetiming.TotalMS, start)
-	ms := time.Since(start).Milliseconds()
-	s.logger.Info(kind+" done", chatDoneAttrs(reqID, model, lease.AgentID, stream, ms, stats.chunks, stats.bytes, reasoningEffort, stats.aborted)...)
-	s.traceChat(lease, model, ms, "ok", "", phases.All(), st)
+	s.laneChat(ctx, w, r, lane, laneModel, model, normalized, toolMap, kind, relay, st)
 }

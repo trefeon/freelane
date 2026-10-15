@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"freelane/backend/internal/phasetiming"
-	"freelane/backend/internal/pool"
 )
 
 // resultEnvelope is the single admin wire shape: every admin endpoint ships
@@ -40,7 +39,7 @@ func (d *Dashboard) RenderRestricted(w http.ResponseWriter, r *http.Request, msg
 	d.RenderResult(w, http.StatusForbidden, false, msg, "access_denied")
 }
 
-// RenderConfigResult renders the response after a config save or token
+// RenderConfigResult renders the response after a config save or settings
 // action (200 on success, 400 on rejection).
 func (d *Dashboard) RenderConfigResult(w http.ResponseWriter, r *http.Request, ok bool, message string) {
 	status := http.StatusOK
@@ -48,59 +47,6 @@ func (d *Dashboard) RenderConfigResult(w http.ResponseWriter, r *http.Request, o
 		status = http.StatusBadRequest
 	}
 	d.RenderResult(w, status, ok, message, "")
-}
-
-// DropSessionOutcome is the drop-session wire shape: ok is always true on
-// this path (failures use the shared envelope), kept reports the
-// precious-keep no-op, and message carries the keep note only when kept —
-// a real drop is a bare acknowledgment whose toast copy lives
-// frontend-side.
-type DropSessionOutcome struct {
-	OK      bool   `json:"ok"`
-	Kept    bool   `json:"kept"`
-	Message string `json:"message,omitempty"`
-}
-
-// RenderDropSessionResult writes the drop-session outcome (200): kept=true
-// carries the precious-keep note verbatim, kept=false is the bare
-// {ok:true,kept:false} acknowledgment.
-func (d *Dashboard) RenderDropSessionResult(w http.ResponseWriter, r *http.Request, kept bool, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(DropSessionOutcome{OK: true, Kept: kept, Message: message})
-}
-
-// TokenTestOutcome is one per-token probe outcome in a test-all response.
-type TokenTestOutcome struct {
-	Token      int    `json:"token"`
-	OK         bool   `json:"ok"`
-	Message    string `json:"message"`
-	InstanceID string `json:"instance_id"`
-}
-
-// RenderTestResults writes the whole test-all outcome as ONE JSON array.
-// The previous per-write loop emitted one concatenated JSON object per
-// token, which no standard JSON client (notably the dashboard's res.json())
-// can parse once two or more tokens exist.
-func (d *Dashboard) RenderTestResults(w http.ResponseWriter, r *http.Request, outcomes []TokenTestOutcome) {
-	if outcomes == nil {
-		outcomes = []TokenTestOutcome{}
-	}
-	for i := range outcomes {
-		outcomes[i].InstanceID = shortID(outcomes[i].InstanceID)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(outcomes)
-}
-
-// RenderProbeAllResults writes the test-all probe outcome as ONE JSON array
-// of pool.ProbeTokenOutcome (200). The legacy TokenTestOutcome /
-// RenderTestResults pair stays untouched for the single-token path.
-func (d *Dashboard) RenderProbeAllResults(w http.ResponseWriter, r *http.Request, outcomes []pool.ProbeTokenOutcome) {
-	if outcomes == nil {
-		outcomes = []pool.ProbeTokenOutcome{}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(outcomes)
 }
 
 // PhaseKV is one rendered latency phase.
@@ -126,29 +72,4 @@ func PhaseList(phases map[string]int64) []PhaseKV {
 		}
 	}
 	return out
-}
-
-// RenderSmokeResult renders the smoke-test outcome.
-func (d *Dashboard) RenderSmokeResult(w http.ResponseWriter, r *http.Request, model, token string, ms int64, preview []byte, phases []PhaseKV) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(SmokeResponse{
-		Model:   model,
-		Ms:      ms,
-		OK:      true,
-		Phases:  phases,
-		Preview: string(preview),
-		Token:   token,
-	})
-}
-
-func (d *Dashboard) RenderDiag(w http.ResponseWriter, r *http.Request, checks []DiagCheck) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(DiagResponse{Checks: checks})
-}
-
-type DiagCheck struct {
-	Name    string `json:"name"`
-	OK      bool   `json:"ok"`
-	Warn    bool   `json:"warn"`
-	Message string `json:"message"`
 }

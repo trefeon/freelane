@@ -69,7 +69,7 @@ func TestAdminCSRFHeaderRequired(t *testing.T) {
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/diag", strings.NewReader(""))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestAdminCSRFHeaderAccepted(t *testing.T) {
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/diag", strings.NewReader(""))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +110,8 @@ func TestAdminCSRFHeaderAccepted(t *testing.T) {
 	}
 	defer func() { _ = r.Body.Close() }()
 	body, _ := io.ReadAll(r.Body)
-	if r.StatusCode != http.StatusOK || !strings.Contains(string(body), `"checks"`) {
-		t.Errorf("POST with X-CSRF-Token = %d, want 200 with checks: %s", r.StatusCode, body)
+	if r.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ok":true`) {
+		t.Errorf("POST with X-CSRF-Token = %d, want 200 with ok:true: %s", r.StatusCode, body)
 	}
 }
 
@@ -177,7 +177,7 @@ func TestAdminCSRFNoCookieFallback(t *testing.T) {
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/diag", strings.NewReader(""))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/logout", strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestAdminCSRFNoCookieFallback(t *testing.T) {
 	}
 	defer func() { _ = r.Body.Close() }()
 	body, _ := io.ReadAll(r.Body)
-	if r.StatusCode != http.StatusOK || !strings.Contains(string(body), `"checks"`) {
+	if r.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ok":true`) {
 		t.Errorf("cookie-less CSRF POST = %d, want 200 fallback: %s", r.StatusCode, body)
 	}
 	if findCookie(r, "fb_csrf") == nil {
@@ -212,21 +212,15 @@ func TestAdminCSRFCookieOnPageIssued(t *testing.T) {
 }
 
 // TestDevToolsDisabledGate pins the dev-tools gate: with DEVTOOLS_ENABLED=false the
-// smoke, playground chat, token session spawn, playground shell, and
-// devtools/playground page-state handlers are gated server-side (404), even
-// for an authenticated dashboard client. Non-devtools surfaces stay open.
+// playground chat, playground shell, and devtools/playground page-state
+// handlers are gated server-side (404), even for an authenticated dashboard
+// client. Non-devtools surfaces stay open.
 func TestDevToolsDisabledGate(t *testing.T) {
 	ts := dashboardServer(t, "secret", func(c *config.Config) {
 		c.DevToolsEnabled = false
 	})
 	defer ts.Close()
 	cookie := authedCookie(t, ts)
-
-	resp := postJSON(t, ts.URL, cookie, "/admin/smoke", `{"model":"deepseek/deepseek-v4-flash","prompt":"ping"}`)
-	body := bodyOf(t, resp)
-	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "Dev tools are disabled") {
-		t.Errorf("smoke with devtools off = %d, want 404: %s", resp.StatusCode, body)
-	}
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/admin/playground/chat",
 		strings.NewReader(`{"model":"deepseek/deepseek-v4-flash","prompt":"ping","stream":true}`))
@@ -244,12 +238,7 @@ func TestDevToolsDisabledGate(t *testing.T) {
 		t.Errorf("playground with devtools off = %d, want 404 devtools_disabled: %s", r.StatusCode, pb)
 	}
 
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/0/session")
-	if body := bodyOf(t, resp); resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "devtools_disabled") {
-		t.Errorf("session spawn with devtools off = %d, want 404 devtools_disabled: %s", resp.StatusCode, body)
-	}
-
-	resp = get(t, ts.URL+"/admin/playground", cookie)
+	resp := get(t, ts.URL+"/admin/playground", cookie)
 	if body := bodyOf(t, resp); resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "devtools_disabled") {
 		t.Errorf("playground shell with devtools off = %d, want 404 devtools_disabled: %s", resp.StatusCode, body)
 	}
@@ -305,11 +294,6 @@ func TestDevToolsEnabledGateOpen(t *testing.T) {
 			t.Errorf("PUT pages/%s with devtools on = %d %v, want 503 pages_unavailable", id, code, out)
 		}
 	}
-
-	resp = doTokenAction(t, ts.URL, cookie, "/admin/tokens/0/session")
-	if body := bodyOf(t, resp); strings.Contains(body, "devtools_disabled") {
-		t.Errorf("session spawn with devtools on gated: %s", body)
-	}
 }
 
 // TestAdminLoginTrimsAndBoundsToken pins the login-token bounds: the credential is trimmed
@@ -355,7 +339,7 @@ func TestAdminLoginTrimsAndBoundsToken(t *testing.T) {
 // Secure rule (#318): even an X-Forwarded-Proto: https header from a
 // PUBLIC peer (a spoofable value) cannot make the login cookie non-Secure.
 func TestAdminCookieAlwaysSecureBehindSpoofedHeader(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "secret" }, mock)
 	defer ts.Close()

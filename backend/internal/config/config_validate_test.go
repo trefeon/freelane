@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,6 @@ import (
 
 func TestDefaults(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -20,35 +20,11 @@ func TestDefaults(t *testing.T) {
 	if cfg.ListenAddr != "127.0.0.1:3457" {
 		t.Errorf("ListenAddr = %q, want %q", cfg.ListenAddr, "127.0.0.1:3457")
 	}
-	if cfg.UpstreamBaseURL != "https://www.codebuff.com" {
-		t.Errorf("UpstreamBaseURL = %q, want %q", cfg.UpstreamBaseURL, "https://www.codebuff.com")
-	}
-	if want := []string{"tok-1"}; !equalStrings(cfg.AuthTokens, want) {
-		t.Errorf("AuthTokens = %v, want %v", cfg.AuthTokens, want)
-	}
-	if cfg.RotationInterval != 6*time.Hour {
-		t.Errorf("RotationInterval = %v, want 6h", cfg.RotationInterval)
-	}
-	if cfg.RequestTimeout != 15*time.Minute {
-		t.Errorf("RequestTimeout = %v, want 15m", cfg.RequestTimeout)
-	}
-	if cfg.SessionCallTimeout != 30*time.Second {
-		t.Errorf("SessionCallTimeout = %v, want 30s", cfg.SessionCallTimeout)
-	}
-	if cfg.RegistryRefresh != 6*time.Hour {
-		t.Errorf("RegistryRefresh = %v, want 6h", cfg.RegistryRefresh)
-	}
-	if cfg.DebugDump {
-		t.Error("DebugDump = true, want false")
-	}
-	if !cfg.SafeMode {
-		t.Error("SafeMode = false, want true (default)")
+	if cfg.HTTPReadTimeout != 60*time.Second {
+		t.Errorf("HTTPReadTimeout = %v, want 60s", cfg.HTTPReadTimeout)
 	}
 	if cfg.CORSAllowedOrigin != "*" {
 		t.Errorf("CORSAllowedOrigin = %q, want %q (default)", cfg.CORSAllowedOrigin, "*")
-	}
-	if got := cfg.EffectiveMode(); got != "pooled" {
-		t.Errorf("EffectiveMode = %q, want pooled (pool-only)", got)
 	}
 	if cfg.LogFile != "" {
 		t.Errorf("LogFile = %q, want empty", cfg.LogFile)
@@ -56,119 +32,41 @@ func TestDefaults(t *testing.T) {
 	if cfg.LogLevel != "" {
 		t.Errorf("LogLevel = %q, want empty", cfg.LogLevel)
 	}
-	if cfg.CostMode != "free" {
-		t.Errorf("CostMode = %q, want free (default: omission routes requests as paid -> 402)", cfg.CostMode)
+	if cfg.LogFormat != "text" {
+		t.Errorf("LogFormat = %q, want text", cfg.LogFormat)
 	}
-	if !cfg.SessionPersist {
-		t.Error("SessionPersist = false, want true (default: persistence enabled)")
+	if !cfg.LogAccess {
+		t.Error("LogAccess = false, want true (default)")
 	}
-	if cfg.SessionStateFile != ".freebuff-session-state.json" {
-		t.Errorf("SessionStateFile = %q, want %q", cfg.SessionStateFile, ".freebuff-session-state.json")
+	if !cfg.DashboardEnabled {
+		t.Error("DashboardEnabled = false, want true (default)")
 	}
-}
-
-func TestSafeMode(t *testing.T) {
-	t.Run("default SafeMode values", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "tok-1")
-		t.Setenv("SAFE_MODE", "true")
-
-		cfg, err := Load("")
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-
-		if cfg.IdleRotationTimeout != 30*time.Minute {
-			t.Errorf("IdleRotationTimeout = %v, want 30m under SafeMode", cfg.IdleRotationTimeout)
-		}
-		if cfg.RequestJitter != 200*time.Millisecond {
-			t.Errorf("RequestJitter = %v, want 200ms under SafeMode", cfg.RequestJitter)
-		}
-	})
-
-	t.Run("explicit zero knobs under SafeMode", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "tok-1")
-		t.Setenv("SAFE_MODE", "true")
-
-		cfg, err := Load("")
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-
-		if cfg.RequestJitter != 200*time.Millisecond {
-			t.Errorf("RequestJitter = %v, want 200ms under SafeMode", cfg.RequestJitter)
-		}
-	})
-
-	t.Run("explicit zero knobs under SafeMode stay disabled", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "tok-1")
-		t.Setenv("SAFE_MODE", "true")
-		t.Setenv("IDLE_ROTATION_TIMEOUT", "0")
-		t.Setenv("REQUEST_JITTER", "0s")
-
-		cfg, err := Load("")
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-
-		if cfg.IdleRotationTimeout != 0 {
-			t.Errorf("IdleRotationTimeout = %v, want 0 (explicit 0 beats the preset)", cfg.IdleRotationTimeout)
-		}
-		if cfg.RequestJitter != 0 {
-			t.Errorf("RequestJitter = %v, want 0 (explicit 0 beats the preset)", cfg.RequestJitter)
-		}
-		// Unset knobs still get the presets; the daily cap stays unlimited.
-		if cfg.TLSFingerprint != "" {
-			t.Errorf("TLSFingerprint = %q, want empty (CLI-faithful, no browser JA3) under SafeMode", cfg.TLSFingerprint)
-		}
-	})
-
-	t.Run("SAFE_MODE=false restores non-safe defaults", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "tok-1")
-		t.Setenv("SAFE_MODE", "false")
-
-		cfg, err := Load("")
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-
-		if cfg.IdleRotationTimeout != 0 {
-			t.Errorf("IdleRotationTimeout = %v, want 0 (disabled)", cfg.IdleRotationTimeout)
-		}
-		if cfg.RequestJitter != 0 {
-			t.Errorf("RequestJitter = %v, want 0 (disabled)", cfg.RequestJitter)
-		}
-		if cfg.TLSFingerprint != "" {
-			t.Errorf("TLSFingerprint = %q, want empty", cfg.TLSFingerprint)
-		}
-	})
+	if !cfg.DashboardRequireLogin {
+		t.Error("DashboardRequireLogin = false, want true (default)")
+	}
+	if cfg.DevToolsEnabled {
+		t.Error("DevToolsEnabled = true, want false (default)")
+	}
+	if cfg.RateLimitPerIP != 0 || cfg.RateLimitBurst != 0 {
+		t.Errorf("RateLimit = (%v, %v), want (0, 0) (disabled by default)", cfg.RateLimitPerIP, cfg.RateLimitBurst)
+	}
+	if len(cfg.ModelsAllow) != 0 {
+		t.Errorf("ModelsAllow = %v, want empty (no restriction)", cfg.ModelsAllow)
+	}
+	if cfg.CompressPrompt {
+		t.Error("CompressPrompt = true, want false (default)")
+	}
+	if !cfg.CacheControlInjection {
+		t.Error("CacheControlInjection = false, want true (default on)")
+	}
+	if cfg.ReasoningInContent != "" {
+		t.Errorf("ReasoningInContent = %q, want empty (off)", cfg.ReasoningInContent)
+	}
 }
 
 func TestValidationFixSuggestions(t *testing.T) {
-	t.Run("Bearer prefix", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "Bearer token123")
-		_, err := Load("")
-		if err == nil || !strings.Contains(err.Error(), "starts with 'Bearer ' prefix") {
-			t.Errorf("expected Bearer prefix error, got: %v", err)
-		}
-	})
-
-	t.Run("Placeholder token", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "cb_xxx")
-		_, err := Load("")
-		if err == nil || !strings.Contains(err.Error(), "placeholder") {
-			t.Errorf("expected placeholder error, got: %v", err)
-		}
-	})
-
 	t.Run("ListenAddr missing colon", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv("AUTH_TOKENS", "tok1")
 		t.Setenv("LISTEN_ADDR", "3457")
 		_, err := Load("")
 		if err == nil || !strings.Contains(err.Error(), "missing port separator ':'") {
@@ -177,30 +75,9 @@ func TestValidationFixSuggestions(t *testing.T) {
 	})
 }
 
-func TestLoadNoTokensPooled(t *testing.T) {
-	clearEnv(t)
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatalf("Load with no AUTH_TOKENS: %v", err)
-	}
-	if len(cfg.AuthTokens) != 0 {
-		t.Errorf("AuthTokens = %v, want empty (no tokens)", cfg.AuthTokens)
-	}
-	if got := cfg.EffectiveMode(); got != "pooled" {
-		t.Errorf("EffectiveMode() = %q, want pooled with no tokens", got)
-	}
-}
-
 func TestValidate(t *testing.T) {
 	good := Config{
-		ListenAddr:         ":3457",
-		UpstreamBaseURL:    "https://www.codebuff.com",
-		AuthTokens:         []string{"tok"},
-		RotationInterval:   6 * time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 30 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		MaturityTargetDays: 7,
+		ListenAddr: "127.0.0.1:3457",
 	}
 	if err := good.Validate(); err != nil {
 		t.Fatalf("good config Validate: %v", err)
@@ -210,22 +87,18 @@ func TestValidate(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
-		{"empty url", func(c *Config) { c.UpstreamBaseURL = "" }},
-		{"unparseable url", func(c *Config) { c.UpstreamBaseURL = "https://exa mple.com" }},
-		{"non-http scheme", func(c *Config) { c.UpstreamBaseURL = "ftp://codebuff.com" }},
-		{"hostless url", func(c *Config) { c.UpstreamBaseURL = "https://" }},
 		{"empty listen addr", func(c *Config) { c.ListenAddr = "" }},
-		{"zero rotation", func(c *Config) { c.RotationInterval = 0 }},
-		{"zero request timeout", func(c *Config) { c.RequestTimeout = 0 }},
-		{"zero session timeout", func(c *Config) { c.SessionCallTimeout = 0 }},
-		{"zero registry refresh", func(c *Config) { c.RegistryRefresh = 0 }},
-		{"bad cost mode", func(c *Config) { c.CostMode = "Free" }},
-		{"negative rate limit per ip", func(c *Config) { c.RateLimitPerIP = -1 }},
-		{"negative rate limit burst", func(c *Config) { c.RateLimitBurst = -1 }},
-		{"session persist with empty state file", func(c *Config) { c.SessionPersist = true; c.SessionStateFile = "" }},
+		{"missing colon", func(c *Config) { c.ListenAddr = "3457" }},
 		{"invalid listen port non-int", func(c *Config) { c.ListenAddr = "127.0.0.1:abc" }},
 		{"invalid listen port overflow", func(c *Config) { c.ListenAddr = "127.0.0.1:99999" }},
 		{"invalid listen port zero", func(c *Config) { c.ListenAddr = "127.0.0.1:0" }},
+		{"negative http read timeout", func(c *Config) { c.HTTPReadTimeout = -time.Second }},
+		{"negative rate limit per ip", func(c *Config) { c.RateLimitPerIP = -1 }},
+		{"NaN rate limit per ip", func(c *Config) { c.RateLimitPerIP = math.NaN() }},
+		{"infinite rate limit per ip", func(c *Config) { c.RateLimitPerIP = math.Inf(1) }},
+		{"negative rate limit burst", func(c *Config) { c.RateLimitBurst = -1 }},
+		{"bad log level", func(c *Config) { c.LogLevel = "verbose" }},
+		{"bad log format", func(c *Config) { c.LogFormat = "xml" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,19 +109,24 @@ func TestValidate(t *testing.T) {
 			}
 		})
 	}
+
+	// Zero-tolerant values accepted on a direct Config (Load defaults the
+	// unset forms; these are the explicit-disable shapes).
+	c := good
+	c.HTTPReadTimeout = 0
+	c.RateLimitPerIP = 0
+	c.RateLimitBurst = 0
+	c.LogLevel = ""
+	c.LogFormat = ""
+	if err := c.Validate(); err != nil {
+		t.Errorf("Validate(zero-tolerant) = %v, want nil", err)
+	}
 }
 
 // TestValidateListenAddr verifies rejection of invalid listen addresses and acceptance of valid ones.
 func TestValidateListenAddr(t *testing.T) {
 	good := Config{
-		ListenAddr:         "127.0.0.1:3457",
-		UpstreamBaseURL:    "https://www.codebuff.com",
-		AuthTokens:         []string{"tok"},
-		RotationInterval:   6 * time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 30 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		MaturityTargetDays: 7,
+		ListenAddr: "127.0.0.1:3457",
 	}
 
 	for _, addr := range []string{"127.0.0.1:3457", ":3457", "0.0.0.0:8080", "[::1]:3457", "localhost:1", "127.0.0.1:65535"} {
@@ -276,82 +154,17 @@ func TestValidateListenAddr(t *testing.T) {
 	}
 }
 
-// TestValidateModeKnobs pins the accepted values for the routing knobs that
-// otherwise silently change behavior (a COST_MODE typo routes requests as
-// PAID → 402).
-func TestValidateModeKnobs(t *testing.T) {
-	good := Config{
-		ListenAddr:         ":3457",
-		UpstreamBaseURL:    "https://www.codebuff.com",
-		AuthTokens:         []string{"tok"},
-		RotationInterval:   6 * time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 30 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		MaturityTargetDays: 7,
-	}
-	for _, cost := range []string{"", "free"} {
-		c := good
-		c.CostMode = cost
-		if err := c.Validate(); err != nil {
-			t.Errorf("Validate(COST_MODE=%q) = %v, want nil", cost, err)
-		}
-	}
-}
-
-func TestTransientRetries(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-
-	// default: 1 (one additional attempt after a transient transport failure)
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (default): %v", err)
-	} else if cfg.TransientRetries != 3 {
-		t.Errorf("TransientRetries = %d, want 3 (default)", cfg.TransientRetries)
-	}
-
-	// explicit 0 disables retries
-	t.Setenv("TRANSIENT_RETRIES", "0")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (0): %v", err)
-	} else if cfg.TransientRetries != 0 {
-		t.Errorf("TransientRetries = %d, want 0 (disabled)", cfg.TransientRetries)
-	}
-	t.Setenv("TRANSIENT_RETRIES", "")
-
-	// JSON file value
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"TRANSIENT_RETRIES": 2}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if cfg, err := Load(path); err != nil {
-		t.Fatalf("Load (JSON): %v", err)
-	} else if cfg.TransientRetries != 2 {
-		t.Errorf("TransientRetries = %d, want 2 (JSON)", cfg.TransientRetries)
-	}
-
-	// negative fails validation
-	t.Setenv("TRANSIENT_RETRIES", "-1")
-	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "TRANSIENT_RETRIES") {
-		t.Fatalf("Load (negative): err = %v, want error mentioning TRANSIENT_RETRIES", err)
-		return
-	}
-	t.Setenv("TRANSIENT_RETRIES", "")
-}
-
 func TestBadDuration(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
-	t.Setenv("ROTATION_INTERVAL", "soon")
-	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "ROTATION_INTERVAL") {
-		t.Fatalf("Load with bad duration: err = %v, want parse error mentioning ROTATION_INTERVAL", err)
+	t.Setenv("HTTP_READ_TIMEOUT", "soon")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "HTTP_READ_TIMEOUT") {
+		t.Fatalf("Load with bad duration: err = %v, want parse error mentioning HTTP_READ_TIMEOUT", err)
 		return
 	}
 }
 
 func TestLogLevel(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
 
 	// default: empty when unset
 	if cfg, err := Load(""); err != nil {
@@ -389,7 +202,7 @@ func TestLogLevel(t *testing.T) {
 
 	// .env source
 	t.Setenv("LOG_LEVEL", "")
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok\nLOG_LEVEL=warn\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_LEVEL=warn\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err := Load(""); err != nil {
@@ -401,7 +214,6 @@ func TestLogLevel(t *testing.T) {
 
 func TestLogFormat(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
 
 	// default: "text" when unset (the historic output shape)
 	if cfg, err := Load(""); err != nil {
@@ -435,7 +247,7 @@ func TestLogFormat(t *testing.T) {
 
 	// JSON file source (weakest): env wins over it
 	t.Setenv("LOG_FORMAT", "text")
-	json := `{"AUTH_TOKENS":["tok"],"LOG_FORMAT":"json"}`
+	json := `{"LOG_FORMAT":"json"}`
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(json), 0o644); err != nil {
 		t.Fatal(err)
@@ -458,7 +270,6 @@ func TestLogFormat(t *testing.T) {
 // blank value), and only an explicit false disables the access lines.
 func TestLogAccess(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
 
 	if cfg, err := Load(""); err != nil {
 		t.Fatalf("Load (default): %v", err)
@@ -485,7 +296,7 @@ func TestLogAccess(t *testing.T) {
 	// An empty .env line must not disable access logging: the empty value
 	// leaves the default (true) untouched.
 	t.Setenv("LOG_ACCESS", "")
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok\nLOG_ACCESS=\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_ACCESS=\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err := Load(""); err != nil {
@@ -496,176 +307,12 @@ func TestLogAccess(t *testing.T) {
 
 	// The .env source: LOG_ACCESS=false in .env disables (env wins).
 	t.Setenv("LOG_ACCESS", "")
-	if err := os.WriteFile(".env", []byte("AUTH_TOKENS=tok\nLOG_ACCESS=false\n"), 0o644); err != nil {
+	if err := os.WriteFile(".env", []byte("LOG_ACCESS=false\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err := Load(""); err != nil {
 		t.Fatalf("Load (.env false): %v", err)
 	} else if cfg.LogAccess {
 		t.Error("LogAccess = true for .env LOG_ACCESS=false, want false")
-	}
-}
-
-func TestTLSFingerprint(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
-
-	// default: CLI-faithful (empty, no browser JA3) when unset
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (default): %v", err)
-	} else if cfg.TLSFingerprint != "" {
-		t.Errorf("TLSFingerprint = %q, want empty (CLI-faithful default, no browser JA3)", cfg.TLSFingerprint)
-	}
-
-	// SAFE_MODE=false leaves it empty
-	t.Setenv("SAFE_MODE", "false")
-	t.Setenv("TLS_FINGERPRINT", "")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (SAFE_MODE=false): %v", err)
-	} else if cfg.TLSFingerprint != "" {
-		t.Errorf("TLSFingerprint = %q, want empty with SAFE_MODE=false", cfg.TLSFingerprint)
-	}
-	t.Setenv("SAFE_MODE", "")
-
-	// valid values load OK
-	for _, v := range []string{"chrome120", "safari17", "firefox120", "random"} {
-		t.Setenv("TLS_FINGERPRINT", v)
-		if cfg, err := Load(""); err != nil {
-			t.Fatalf("Load (TLSFingerprint=%s): %v", v, err)
-		} else if cfg.TLSFingerprint != v {
-			t.Errorf("TLSFingerprint = %q, want %s", cfg.TLSFingerprint, v)
-		}
-	}
-
-	// invalid value fails validation
-	t.Setenv("TLS_FINGERPRINT", "bogus")
-	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "TLS_FINGERPRINT") {
-		t.Fatalf("Load (invalid TLSFingerprint): err = %v, want error mentioning TLS_FINGERPRINT", err)
-		return
-	}
-}
-
-func TestIdleRotationTimeout(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok")
-
-	// default: 30m via the SAFE_MODE preset (unset)
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load: %v", err)
-	} else if cfg.IdleRotationTimeout != 30*time.Minute {
-		t.Errorf("IdleRotationTimeout = %v, want 30m (SAFE_MODE default preset)", cfg.IdleRotationTimeout)
-	}
-
-	// env override
-	t.Setenv("IDLE_ROTATION_TIMEOUT", "90m")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (env): %v", err)
-	} else if cfg.IdleRotationTimeout != 90*time.Minute {
-		t.Errorf("IdleRotationTimeout = %v, want 90m (env)", cfg.IdleRotationTimeout)
-	}
-
-	// explicit "0" disables
-	t.Setenv("IDLE_ROTATION_TIMEOUT", "0")
-	if cfg, err := Load(""); err != nil {
-		t.Fatalf("Load (env 0): %v", err)
-	} else if cfg.IdleRotationTimeout != 0 {
-		t.Errorf("IdleRotationTimeout = %v, want 0 (explicit 0)", cfg.IdleRotationTimeout)
-	}
-
-	// empty string in JSON is tolerated as disabled (under SAFE_MODE=false;
-	// with the default SAFE_MODE=true an empty value is "unset" → preset)
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"IDLE_ROTATION_TIMEOUT": ""}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("IDLE_ROTATION_TIMEOUT", "")
-	t.Setenv("SAFE_MODE", "false")
-	if cfg, err := Load(path); err != nil {
-		t.Fatalf("Load (empty file): %v", err)
-	} else if cfg.IdleRotationTimeout != 0 {
-		t.Errorf("IdleRotationTimeout = %v, want 0 (empty tolerated)", cfg.IdleRotationTimeout)
-	}
-	t.Setenv("SAFE_MODE", "")
-
-	// JSON file value
-	if err := os.WriteFile(path, []byte(`{"IDLE_ROTATION_TIMEOUT": "2h"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if cfg, err := Load(path); err != nil {
-		t.Fatalf("Load (file): %v", err)
-	} else if cfg.IdleRotationTimeout != 2*time.Hour {
-		t.Errorf("IdleRotationTimeout = %v, want 2h (file)", cfg.IdleRotationTimeout)
-	}
-
-	// invalid value fails
-	t.Setenv("IDLE_ROTATION_TIMEOUT", "soon")
-	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "IDLE_ROTATION_TIMEOUT") {
-		t.Fatalf("Load (bad): err = %v, want parse error mentioning IDLE_ROTATION_TIMEOUT", err)
-		return
-	}
-}
-
-// TestRequestJitterNegative pins the REQUEST_JITTER validation: a negative
-// duration must fail Load (only TRANSIENT_RETRIES negativity was tested).
-func TestRequestJitterNegative(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("AUTH_TOKENS", "tok-1")
-	t.Setenv("REQUEST_JITTER", "-1s")
-
-	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "REQUEST_JITTER") {
-		t.Fatalf("Load (REQUEST_JITTER=-1s): err = %v, want validation error mentioning REQUEST_JITTER", err)
-		return
-	}
-}
-
-// TestValidateWebhookURL pins the WEBHOOK_URL host policy: loopback,
-// private (RFC1918 / IPv6 ULA), link-local (incl. the cloud-metadata
-// 169.254.169.254), multicast, unspecified, and the reserved "localhost"
-// name are rejected; public IP literals and (unresolved) hostnames pass.
-func TestValidateWebhookURL(t *testing.T) {
-	base := Config{
-		ListenAddr:         ":3457",
-		UpstreamBaseURL:    "https://www.codebuff.com",
-		AuthTokens:         []string{"tok"},
-		RotationInterval:   6 * time.Hour,
-		RequestTimeout:     15 * time.Minute,
-		SessionCallTimeout: 30 * time.Second,
-		RegistryRefresh:    6 * time.Hour,
-		MaturityTargetDays: 7,
-	}
-
-	rejected := []string{
-		"http://127.0.0.1/hook",       // loopback
-		"http://10.1.2.3/hook",        // RFC1918 10/8
-		"http://172.16.0.1/hook",      // RFC1918 172.16/12
-		"http://172.31.255.1/hook",    // RFC1918 172.16/12
-		"http://192.168.1.1/hook",     // RFC1918 192.168/16
-		"http://169.254.169.254/hook", // link-local cloud metadata
-		"http://169.254.0.1/hook",     // link-local
-		"http://[::1]/hook",           // IPv6 loopback
-		"http://[fc00::1]/hook",       // IPv6 ULA
-		"http://[fe80::1]/hook",       // IPv6 link-local
-		"http://localhost/hook",       // reserved loopback name
-	}
-	for _, u := range rejected {
-		c := base
-		c.WebhookURL = u
-		if err := c.Validate(); err == nil {
-			t.Errorf("Validate(WebhookURL=%q) succeeded, want rejection", u)
-		}
-	}
-
-	accepted := []string{
-		"http://93.184.216.34/hook",    // public IPv4 literal
-		"http://8.8.8.8/hook",          // public IPv4 literal
-		"https://example.com/hook",     // public hostname (not resolved here)
-		"https://www.codebuff.com/api", // public hostname
-	}
-	for _, u := range accepted {
-		c := base
-		c.WebhookURL = u
-		if err := c.Validate(); err != nil {
-			t.Errorf("Validate(WebhookURL=%q) = %v, want nil", u, err)
-		}
 	}
 }

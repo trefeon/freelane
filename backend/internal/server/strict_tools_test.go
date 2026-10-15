@@ -34,7 +34,7 @@ func TestStrictTools_LooseHermesTerminalPasses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -63,7 +63,7 @@ func TestStrictTools_LooseOpenClawBashPasses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -94,7 +94,7 @@ func TestStrictTools_LooseBadJSONArgsFallback(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-sl1", 201,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"toolu_01","type":"function","function":{"name":"get_weather","arguments":"not-json-at-all"}}]},"finish_reason":null}]`)) +
@@ -177,7 +177,7 @@ func TestStrictTools_ChatCloser(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -206,7 +206,7 @@ func TestStrictTools_ResponsesCloser(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -232,7 +232,7 @@ func TestStrictTools_AnthropicCloser(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)
@@ -275,7 +275,7 @@ func TestStrictTools_StrictBadJSONArgs(t *testing.T) {
 		{"null-literal", `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			argsJSON := `"arguments":"` + tc.args + `"`
 			if tc.args == "" {
@@ -306,7 +306,7 @@ func TestStrictTools_StrictValidArgsPass(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-ss2", 201,
 		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"toolu_09","type":"function","function":{"name":"get_strict","arguments":"{\"city\":\"SF\"}"}}]},"finish_reason":null}]`)) +
@@ -360,7 +360,7 @@ func TestStrictTools_AnthropicReplayCaseParity(t *testing.T) {
 		{"server", "server_tool_use"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := testutil.NewMock()
+			mock := testutil.NewLane()
 			defer mock.Close()
 			mock.ChatBody = responsesChunks()
 			ts, _ := newTestServer(t, nil, mock)
@@ -378,7 +378,7 @@ func TestStrictTools_AnthropicReplayCaseParity(t *testing.T) {
 		})
 	}
 	t.Run("loose-control", func(t *testing.T) {
-		mock := testutil.NewMock()
+		mock := testutil.NewLane()
 		defer mock.Close()
 		mock.ChatBody = responsesChunks()
 		ts, _ := newTestServer(t, nil, mock)
@@ -404,7 +404,7 @@ func TestStrictTools_ChatTopLevelStrictCloser(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: strict-tools lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = responsesChunks()
 	ts, _ := newTestServer(t, nil, mock)

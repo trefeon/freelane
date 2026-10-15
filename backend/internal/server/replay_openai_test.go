@@ -210,7 +210,7 @@ func assertToolArgsComplete(t *testing.T, args string) {
 // tool-name round-trip (client "read" ⇄ upstream "read_files") and the
 // end_turn pseudo-tool never leaking.
 func TestReplayOpencodeChatStream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -386,7 +386,7 @@ func TestReplayOpencodeChatStream(t *testing.T) {
 // terminate cleanly with a terminal finish_reason + [DONE] — opencode's
 // token accounting degrades but the turn must never hang.
 func TestReplayOpencodeChatWithoutUsage(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -442,7 +442,7 @@ func TestReplayOpencodeChatWithoutUsage(t *testing.T) {
 // PROTOCOL_TAG_LEAK in qwen's StreamingToolCallParser), and the in-band
 // error-frame convention (200 + data: {"error":...} + [DONE]) qwen tolerates.
 func TestReplayQwenChatSse(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	var chatCall atomic.Int32
@@ -543,7 +543,7 @@ func TestReplayQwenChatSse(t *testing.T) {
 // chat.completion (message + usage), never SSE frames — qwen-code sets
 // stream:false explicitly because some gateways default to SSE when absent.
 func TestReplayQwenChatNonstream(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +625,7 @@ func TestReplayQwenChatNonstream(t *testing.T) {
 // finish_reason stop, and the final usage chunk carries the reasoning-token
 // accounting (13 reasoning tokens in the live run).
 func TestReplayPiChatThinking(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -710,7 +710,7 @@ func TestReplayPiChatThinking(t *testing.T) {
 // and errors surfaced as OpenAI-shaped bodies, never a bare 400 (aider
 // fail-fasts on BadRequestError).
 func TestReplayAiderChatToolcallsIgnored(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -761,7 +761,7 @@ func TestReplayAiderChatToolcallsIgnored(t *testing.T) {
 
 	// Error convention: upstream 500 → OpenAI-shaped error body, status 502
 	// (retryable class), never a bare 400.
-	errMock := testutil.NewMock()
+	errMock := testutil.NewLane()
 	defer errMock.Close()
 	errMock.ChatStatus = http.StatusInternalServerError
 	errMock.ChatErrorBody = `{"error":{"message":"internal error","type":"server_error"}}`
@@ -801,7 +801,7 @@ func TestReplayAiderChatToolcallsIgnored(t *testing.T) {
 // (never 400), map the effort onto the wire, and deliver
 // delta.reasoning_content to litellm's stream loop.
 func TestReplayAiderChatReasoningEffort(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -876,7 +876,7 @@ func TestReplayAiderChatReasoningEffort(t *testing.T) {
 // (goose's SSE parser breaks on [DONE]; without it the tool-call inner loop
 // only ends on finish_reason).
 func TestReplayGooseChatIncludeUsage(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {

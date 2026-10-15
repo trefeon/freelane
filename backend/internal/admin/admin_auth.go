@@ -10,7 +10,6 @@ import (
 	"errors"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
-	"freelane/backend/internal/upstream"
 	"io"
 	"net"
 	"net/http"
@@ -22,18 +21,6 @@ import (
 	"time"
 )
 
-type loginFlow struct {
-	ID         string // short flow id shown to the client (fingerprint prefix)
-	Code       *upstream.CLILoginCode
-	Started    time.Time
-	Done       bool
-	Completing bool // one status poll is mid-completion (guards double-add)
-	Token      string
-	Error      string
-	Index      int // pooled token index after AddToken
-}
-
-const loginFlowTTL = 10 * time.Minute
 const (
 	// AdminCookieName is the dashboard session cookie. Client-visible.
 	AdminCookieName = "fb_admin"
@@ -292,8 +279,8 @@ func (a *adminHandlers) dashboardAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := a.cfgLoad()
 		// Open mode (ADMIN_TOKEN unset) must not expose the dashboard read
-		// tier to non-loopback clients: per-token quota/spend/standing and
-		// routing metadata would be anonymously readable. Apply the exact
+		// tier to non-loopback clients: stored settings, logs, and config
+		// metadata would be anonymously readable. Apply the exact
 		// gate adminSensitive uses (RemoteAddr + Host loopback check; no
 		// trusted-proxy header handling). Behavior change: remote open-mode
 		// requests now get 403 instead of pass-through; the AuthNone routes
@@ -323,8 +310,8 @@ func (a *adminHandlers) dashboardAuth(next http.Handler) http.Handler {
 func (a *adminHandlers) adminSensitive(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := a.cfgLoad()
-		// Sensitive routes (raw .env read/write, logs, mode switch, token
-		// management) require a loopback client when the deployment is
+		// Sensitive routes (raw .env read/write, logs, settings mutations)
+		// require a loopback client when the deployment is
 		// effectively unauthenticated: ADMIN_TOKEN unset, or still the
 		// factory default ("123456" since #188 — publicly known, so remote
 		// access under it is anonymous-equivalent).

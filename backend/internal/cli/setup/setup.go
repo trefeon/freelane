@@ -1,5 +1,5 @@
 // Package setup implements the -setup mode: detect installed AI client
-// tools (Continue, opencode, aider) and offer to add the FreeBuff provider,
+// tools (Continue, opencode, aider) and offer to add the freelane provider,
 // without modifying any file without explicit permission.
 package setup
 
@@ -11,7 +11,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"freelane/backend/internal/lanes"
 )
+
+// setupModelID is the model id the generated client configs carry: the Kilo
+// lane's first model, canonicalised the way a client sends it
+// (`<lane>/<upstream-id>`). Derived from the shipped built-in lane table, so
+// -setup never emits a stale pooled-era id or a hardcoded probe number; the
+// live list stays GET /v1/models.
+var setupModelID = func() string {
+	k := lanes.Kilo()
+	if len(k.Models) == 0 {
+		return ""
+	}
+	return lanes.Canonical(k.ID, k.Models[0].ID)
+}()
 
 // Run drives the interactive client-configuration helper and exits. It
 // preserves the original -setup behavior exactly: prompts (auto-confirmed
@@ -63,7 +78,8 @@ func Run(autoYes bool) {
 		} else {
 			fmt.Println("    [skipped] Left Continue config untouched.")
 			fmt.Println("    Manual snippet for ~/.continue/config.yaml:")
-			fmt.Println("    models:\n      - title: \"FreeBuff Solar\"\n        provider: \"openai\"\n        model: \"upstage/solar-mini4\"\n        apiBase: \"http://localhost:3457/v1\"\n        apiKey: \"not-needed\"")
+			fmt.Println("    models:\n      - title: \"freelane\"\n        provider: \"openai\"\n        model: \"" + setupModelID + "\"\n        apiBase: \"http://localhost:3457/v1\"\n        apiKey: \"not-needed\"")
+			fmt.Println("    (the list above is live at http://localhost:3457/v1/models)")
 		}
 	} else {
 		fmt.Println("[-] Continue (~/.continue/) not found on this system")
@@ -74,7 +90,7 @@ func Run(autoYes bool) {
 	opencodeCfgPath := filepath.Join(opencodeDir, "opencode.json")
 	if fileExists(opencodeDir) || fileExists(opencodeCfgPath) {
 		fmt.Printf("\n[+] Detected opencode (~/.config/opencode/)\n")
-		if ask("Would you like to add the freebuff provider to opencode.json?") {
+		if ask("Would you like to add the freelane provider to opencode.json?") {
 			if setupOpencodeConfig(opencodeCfgPath) {
 				fmt.Printf("    [ok] Configured opencode in %s (backup saved to .bak)\n", opencodeCfgPath)
 				configured++
@@ -82,7 +98,7 @@ func Run(autoYes bool) {
 		} else {
 			fmt.Println("    [skipped] Left opencode config untouched.")
 			fmt.Println("    Manual snippet for ~/.config/opencode/opencode.json:")
-			fmt.Println(`    "freebuff": {"type": "openai", "options": {"baseURL": "http://localhost:3457/v1", "apiKey": "not-needed"}}`)
+			fmt.Println(`    "freelane": {"type": "openai", "options": {"baseURL": "http://localhost:3457/v1", "apiKey": "not-needed"}}`)
 		}
 	} else {
 		fmt.Println("[-] opencode (~/.config/opencode/) not found on this system")
@@ -127,9 +143,10 @@ func Run(autoYes bool) {
 	fmt.Printf("Setup complete! Configured %d client tool(s).\n", configured)
 	fmt.Println("Base URL: http://localhost:3457/v1")
 	// The model list is served live by the proxy; pointing at the endpoint
-	// beats maintaining a hardcoded, drifting copy here.
+	// beats maintaining a hardcoded, drifting copy here. The configured
+	// clients carry the built-in lane table's first model id.
 	fmt.Println("Models available: query http://localhost:3457/v1/models for the live list")
-	fmt.Println("Note: which models your account can use is per-account; query that endpoint to see the live availability.")
+	fmt.Printf("Every configured client carries the model id %q - replace it with any id from that list.\n", setupModelID)
 	os.Exit(0)
 }
 
@@ -178,17 +195,17 @@ func setupContinueYamlConfig(p string) bool {
 
 	backupFile(p)
 
-	// The FreeBuff entry as a YAML list item under a top-level models: key.
+	// The freelane entry as a YAML list item under a top-level models: key.
 	// One source of truth: used both to build the fresh-config snippet and to
 	// insert into an existing models: list (see mergeContinueYamlModels).
-	freebuffModel := []string{
-		`  - title: "FreeBuff Solar"`,
+	laneModel := []string{
+		`  - title: "freelane"`,
 		`    provider: "openai"`,
-		`    model: "upstage/solar-mini4"`,
+		`    model: "` + setupModelID + `"`,
 		`    apiBase: "http://localhost:3457/v1"`,
 		`    apiKey: "not-needed"`,
 	}
-	snippet := "\nmodels:\n" + strings.Join(freebuffModel, "\n") + "\n"
+	snippet := "\nmodels:\n" + strings.Join(laneModel, "\n") + "\n"
 	if fileExists(p) {
 		existing, err := os.ReadFile(p)
 		if err != nil {
@@ -197,7 +214,7 @@ func setupContinueYamlConfig(p string) bool {
 		if strings.Contains(string(existing), "localhost:3457") {
 			return true
 		}
-		merged, ok := mergeContinueYamlModels(string(existing), freebuffModel, snippet)
+		merged, ok := mergeContinueYamlModels(string(existing), laneModel, snippet)
 		if !ok {
 			return false
 		}
@@ -206,7 +223,7 @@ func setupContinueYamlConfig(p string) bool {
 	return os.WriteFile(p, []byte(snippet), 0o644) == nil
 }
 
-// mergeContinueYamlModels merges the FreeBuff model into existing Continue
+// mergeContinueYamlModels merges the freelane model into existing Continue
 // YAML text WITHOUT a YAML parser, preserving every byte outside the edit.
 // When the file already has a top-level "models:" key (a line starting at
 // column 0), the list item (itemLines) is inserted at the END of that list —
@@ -278,10 +295,10 @@ func setupContinueConfig(p string) bool {
 		if jsonErr := json.Unmarshal(data, &cfg); jsonErr != nil {
 			// S2: a failed parse must NOT be treated as an empty config —
 			// rebuilding from scratch would overwrite the user's Continue
-			// models/apiKeys with only the FreeBuff entry. Abort and leave
+			// models/apiKeys with only the freelane entry. Abort and leave
 			// the file untouched (the .bak made above preserves the original
 			// either way), mirroring setupOpencodeConfig's JSONC abort.
-			fmt.Fprintf(os.Stderr, "ERROR: could not parse existing Continue config.json: %v - add the freebuff model manually, original saved as %s.bak\n", jsonErr, p)
+			fmt.Fprintf(os.Stderr, "ERROR: could not parse existing Continue config.json: %v - add the freelane model manually, original saved as %s.bak\n", jsonErr, p)
 			return false
 		}
 	}
@@ -290,21 +307,21 @@ func setupContinueConfig(p string) bool {
 	}
 
 	models, _ := cfg["models"].([]any)
-	hasFreebuff := false
+	hasLane := false
 	for _, m := range models {
 		if mm, ok := m.(map[string]any); ok {
 			if apiBase, _ := mm["apiBase"].(string); strings.Contains(apiBase, "3457") {
-				hasFreebuff = true
+				hasLane = true
 				break
 			}
 		}
 	}
 
-	if !hasFreebuff {
+	if !hasLane {
 		newModel := map[string]any{
-			"title":    "FreeBuff Solar",
+			"title":    "freelane",
 			"provider": "openai",
-			"model":    "upstage/solar-mini4",
+			"model":    setupModelID,
 			"apiBase":  "http://localhost:3457/v1",
 			"apiKey":   "not-needed",
 		}
@@ -337,7 +354,7 @@ func setupOpencodeConfig(p string) bool {
 			// delete the user's providers/agents/MCPs (and their API keys).
 			// Abort and leave the file untouched; the .bak made above
 			// preserves the original either way.
-			fmt.Fprintf(os.Stderr, "ERROR: could not parse existing opencode.json (it may contain JSONC comments); add the freebuff provider manually - original saved as %s.bak\n", p)
+			fmt.Fprintf(os.Stderr, "ERROR: could not parse existing opencode.json (it may contain JSONC comments); add the freelane provider manually - original saved as %s.bak\n", p)
 			return false
 		}
 	}
@@ -350,15 +367,14 @@ func setupOpencodeConfig(p string) bool {
 		providers = make(map[string]any)
 	}
 
-	providers["freebuff"] = map[string]any{
+	providers["freelane"] = map[string]any{
 		"type": "openai",
 		"options": map[string]any{
 			"baseURL": "http://localhost:3457/v1",
 			"apiKey":  "not-needed",
 		},
 		"models": []map[string]any{
-			{"id": "upstage/solar-mini4", "name": "Solar Mini 4"},
-			{"id": "z-ai/glm-5.2", "name": "GLM 5.2"},
+			{"id": setupModelID, "name": setupModelID},
 		},
 	}
 	cfg["providers"] = providers
@@ -374,7 +390,7 @@ func setupAiderConfig(p string) bool {
 	newLines := []string{
 		"openai-api-base: http://localhost:3457/v1",
 		"openai-api-key: not-needed",
-		"model: openai/upstage/solar-mini4",
+		"model: openai/" + setupModelID,
 	}
 	if fileExists(p) {
 		existing, err := os.ReadFile(p)

@@ -31,7 +31,7 @@ import (
 
 func newPageTestHandlers(t *testing.T, st *store.Store) *adminHandlers {
 	t.Helper()
-	dash := dashboard.New(func() *config.Config { return &config.Config{} }, nil, nil, slog.Default(), nil)
+	dash := dashboard.New(func() *config.Config { return &config.Config{} }, slog.Default(), nil)
 	return &adminHandlers{
 		dash:     dash,
 		logfunc:  func() *slog.Logger { return slog.Default() },

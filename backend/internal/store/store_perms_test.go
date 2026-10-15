@@ -8,8 +8,8 @@ import (
 )
 
 // TestOpenEnforces0600 pins the secret-holding posture: since the env-to-DB
-// migration the settings table carries AUTH_TOKENS, ADMIN_TOKEN, API_KEYS,
-// and WEBHOOK_URL rows, so Open creates the file at 0600 and tightens a
+// migration the settings table carries ADMIN_TOKEN and API_KEYS rows, so
+// Open creates the file at 0600 and tightens a
 // pre-migration 0644 file on open.
 func TestOpenEnforces0600(t *testing.T) {
 	if runtime.GOOS == "windows" {

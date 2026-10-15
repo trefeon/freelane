@@ -14,7 +14,7 @@ import (
 // names on the upstream wire (so foreign_toolset / third_party_client never
 // fire), and the model's tool_call comes back carrying the CLIENT's name.
 func TestChatToolNameToleranceE2E(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// Echo the OFFICIAL name, as upstream would: the model saw read_files
 	// (the renamed client tool) and calls it.

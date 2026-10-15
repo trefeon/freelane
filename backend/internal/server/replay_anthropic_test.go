@@ -117,7 +117,7 @@ func replayMessageDelta(events []map[string]any) (string, map[string]any) {
 // lifecycle (thinking closed before tool_use opens; input assembled from
 // input_json_delta fragments) and unknown beta values tolerated.
 func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	var mu sync.Mutex
@@ -321,7 +321,7 @@ func TestReplayClaudeCodeAnthropicToolLoop(t *testing.T) {
 // upstream, input_json_delta fragments assemble into the tool_use input, and
 // message_delta carries usage + stop_reason tool_use before message_stop.
 func TestReplayGooseAnthropicCacheControl(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -410,16 +410,21 @@ func TestReplayGooseAnthropicCacheControl(t *testing.T) {
 	}
 }
 
-// TestReplayMessagesBannedEnvelope pins the Anthropic error-envelope shape
-// for refused requests: a banned upstream account is a 403
-// {"type":"error","error":{"type":"permission_error","code":"account_banned"}}
-// and a withdrawn (paused/capped-away) model is a 400 invalid_request_error
-// naming the replacement — never the OpenAI-shaped body writeJSONError
-// produces. is_error-style parsing of the envelope must succeed.
-func TestReplayMessagesBannedEnvelope(t *testing.T) {
-	mock := testutil.NewMock()
+// TestReplayMessagesLaneRefusalEnvelope pins the Anthropic error-envelope
+// shape for refused requests: a lane refusal is
+// {"type":"error","error":{"type":"permission_error","code":"region_blocked"}}
+// — never the OpenAI-shaped body writeJSONError produces. is_error-style
+// parsing of the envelope must succeed. (The pooled banned-account 403 died
+// with the vendor; the region refusal is the surviving 403-class lane
+// verdict.)
+func TestReplayMessagesLaneRefusalEnvelope(t *testing.T) {
+	mock := testutil.NewLane()
 	defer mock.Close()
-	mock.Ban = true // every route 403 {"status":"banned", "resumes_at": ...}
+	// A 400 whose body carries the region vocabulary classifies as
+	// ErrRegionBlocked (lanewire magnet vocabularies), which the gateway
+	// surfaces as a 403 permission_error.
+	mock.ChatStatus = http.StatusBadRequest
+	mock.ChatErrorBody = `{"error":{"message":"this model is not available in your region"}}`
 	ts, _ := newTestServer(t, []string{"replay-key"}, mock)
 	headers := map[string]string{
 		"Content-Type":      "application/json",
@@ -440,7 +445,7 @@ func TestReplayMessagesBannedEnvelope(t *testing.T) {
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		t.Fatalf("banned response is not parseable as an error object: %v: %s", err, data)
+		t.Fatalf("refusal response is not parseable as an error object: %v: %s", err, data)
 	}
 	if envelope.Type != "error" {
 		t.Errorf("top-level type = %q, want error (Anthropic envelope, not OpenAI shape)", envelope.Type)
@@ -448,26 +453,23 @@ func TestReplayMessagesBannedEnvelope(t *testing.T) {
 	if envelope.Error.Type != "permission_error" {
 		t.Errorf("error.type = %q, want permission_error", envelope.Error.Type)
 	}
-	if envelope.Error.Code != "account_banned" {
-		t.Errorf("error.code = %q, want account_banned", envelope.Error.Code)
+	if envelope.Error.Code != "region_blocked" {
+		t.Errorf("error.code = %q, want region_blocked", envelope.Error.Code)
 	}
-	if !strings.Contains(envelope.Error.Message, "banned") {
-		t.Errorf("error.message = %q, want the ban copy", envelope.Error.Message)
-	}
-	if ra := resp.Header.Get("Retry-After"); ra == "" {
-		t.Error("banned response missing Retry-After")
+	if !strings.Contains(envelope.Error.Message, "region") {
+		t.Errorf("error.message = %q, want the region copy", envelope.Error.Message)
 	}
 	if ver := resp.Header.Get("anthropic-version"); ver != "2023-06-01" {
 		t.Errorf("anthropic-version = %q, want 2023-06-01", ver)
 	}
 }
 
-// TestReplayMessagesUnavailableModelEnvelope is the capped/unavailable-model
-// half of the envelope contract: a recognized-but-withdrawn id on /v1/messages
-// yields a 400 Anthropic invalid_request_error naming the replacement, never
-// a refusal in OpenAI shape.
+// TestReplayMessagesUnavailableModelEnvelope is the unknown-model half of
+// the envelope contract: an id no lane owns on /v1/messages yields a 400
+// Anthropic invalid_request_error with the refusal copy — never a refusal in
+// OpenAI shape, and never any lane contact.
 func TestReplayMessagesUnavailableModelEnvelope(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"replay-key"}, mock)
 	headers := map[string]string{
@@ -475,7 +477,7 @@ func TestReplayMessagesUnavailableModelEnvelope(t *testing.T) {
 		"x-api-key":         "replay-key",
 		"anthropic-version": "2023-06-01",
 	}
-	body := `{"model":"minimax/minimax-m3","messages":[{"role":"user","content":"hi"}],"stream":true}`
+	body := `{"model":"no/such-model","messages":[{"role":"user","content":"hi"}],"stream":true}`
 	resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/messages", []byte(body), headers)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", resp.StatusCode, truncate(string(data), 300))
@@ -497,11 +499,11 @@ func TestReplayMessagesUnavailableModelEnvelope(t *testing.T) {
 	if envelope.Error.Type != "invalid_request_error" || envelope.Error.Code != "invalid_request_error" {
 		t.Errorf("error.type/code = %q/%q, want invalid_request_error", envelope.Error.Type, envelope.Error.Code)
 	}
-	if !strings.Contains(envelope.Error.Message, "MiniMax M3 is no longer available") {
-		t.Errorf("error.message = %q, want the withdrawn-model copy naming the replacement", envelope.Error.Message)
+	if !strings.Contains(envelope.Error.Message, "no/such-model") || !strings.Contains(envelope.Error.Message, "Available models") {
+		t.Errorf("error.message = %q, want the refusal copy naming the requested id and the served catalog", envelope.Error.Message)
 	}
 	if mock.RequestCount() != 0 {
-		t.Errorf("withdrawn model reached the upstream (%d requests); it must be refused locally", mock.RequestCount())
+		t.Errorf("unknown model reached a lane (%d requests); it must be refused locally", mock.RequestCount())
 	}
 }
 
@@ -510,7 +512,7 @@ func TestReplayMessagesUnavailableModelEnvelope(t *testing.T) {
 // Anthropic error envelope (rate_limit_error / rate_limit_exceeded) plus
 // Retry-After, not an OpenAI-shaped body.
 func TestReplayMessages429Envelope(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("cmpl-replay429", 1, `"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]`)) +
 		testutil.SSEEvent(chunk("cmpl-replay429", 1, `"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
@@ -565,13 +567,13 @@ func TestReplayMessages429Envelope(t *testing.T) {
 	}
 }
 
-// TestReplayMessagesTurnSpendLimited replays an upstream turn_spend_limit
-// refusal on the Anthropic surface: /v1/messages shares chatCore/writeError
-// with the OpenAI surface, so it must get the same terminal framing — 429
-// + Anthropic envelope (rate_limit_error / turn_spend_limited) with the
-// upstream loop warning and NO Retry-After — never the retry drumbeat.
+// TestReplayMessagesTurnSpendLimited retargets the vendor turn_spend_limit
+// refusal onto the lane taxonomy: a 429 from the lane surfaces on
+// /v1/messages in the Anthropic envelope (rate_limit_error /
+// rate_limit_exceeded, carrying the lane's body) with exactly ONE lane call
+// — the gateway never re-POSTs a classified 429.
 func TestReplayMessagesTurnSpendLimited(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	var mu sync.Mutex
 	chatCalls := 0
@@ -611,14 +613,11 @@ func TestReplayMessagesTurnSpendLimited(t *testing.T) {
 	if envelope.Error.Type != "rate_limit_error" {
 		t.Errorf("error.type = %q, want rate_limit_error", envelope.Error.Type)
 	}
-	if envelope.Error.Code != "turn_spend_limited" {
-		t.Errorf("error.code = %q, want turn_spend_limited", envelope.Error.Code)
+	if envelope.Error.Code != "rate_limit_exceeded" {
+		t.Errorf("error.code = %q, want rate_limit_exceeded", envelope.Error.Code)
 	}
 	if !strings.Contains(envelope.Error.Message, "Something went wrong with this turn") {
-		t.Errorf("error.message missing the upstream loop warning: %q", envelope.Error.Message)
-	}
-	if ra := resp.Header.Get("Retry-After"); ra != "" {
-		t.Errorf("Retry-After = %q, want none (no retry drumbeat for a killed turn)", ra)
+		t.Errorf("error.message missing the upstream refusal body: %q", envelope.Error.Message)
 	}
 	if ver := resp.Header.Get("anthropic-version"); ver != "2023-06-01" {
 		t.Errorf("anthropic-version = %q, want 2023-06-01", ver)
@@ -626,7 +625,7 @@ func TestReplayMessagesTurnSpendLimited(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if chatCalls != 1 {
-		t.Errorf("upstream chat calls = %d, want 1 (never re-POST into a turn-spend refusal)", chatCalls)
+		t.Errorf("lane chat calls = %d, want 1 (never re-POST into a classified 429)", chatCalls)
 	}
 }
 
@@ -636,7 +635,7 @@ func TestReplayMessagesTurnSpendLimited(t *testing.T) {
 // refusal, because released clients still list the id in their pickers and
 // count_tokens is a purely local estimate.
 func TestReplayMessagesCountTokensPaused(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	ts, _ := newTestServer(t, []string{"replay-key"}, mock)
 	headers := map[string]string{
@@ -679,7 +678,7 @@ func TestReplayMessagesCountTokensPaused(t *testing.T) {
 // identity bundle (x-app: cli, User-Agent: claude-cli) on a non-anthropic
 // host must be tolerated, and the x-api-key alternative must also work.
 func TestReplayQwenAnthropicIdentityBundle(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -747,7 +746,7 @@ func TestReplayQwenAnthropicIdentityBundle(t *testing.T) {
 // Bearer-authenticated /v1/messages wire WITHOUT the anthropic-beta header
 // still works — betas are optional, not required.
 func TestReplayClaudeCodeBearerWithoutBeta(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

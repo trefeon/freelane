@@ -9,9 +9,8 @@ import (
 // Token-usage log (9Router-style Usage Overview): every completed chat
 // appends one UsageRecord via RecordUsage; GET /admin/api/usage serves
 // range-filtered totals plus the per-entry detail rows. Storage is an
-// in-memory ring on the Dashboard (no SQLite usage table exists —
-// pool_state holds only opaque ledger/admission blobs), so history starts
-// empty on every restart. Zero new knobs: the cap is a constant.
+// in-memory ring on the Dashboard, so history starts empty on every
+// restart. Zero knobs: the cap is a constant.
 
 // maxUsageRecords caps the in-memory usage ring; older records evict
 // first. Sized for 60 days of heavy use without noticeable memory.
@@ -30,7 +29,7 @@ type UsageRecord struct {
 	Reasoning int64  `json:"reasoning"`
 	Total     int64  `json:"total"`
 	OK        bool   `json:"ok"`
-	// ClientKeyHash is the caller's pooled API-key identity
+	// ClientKeyHash is the caller's API-key identity
 	// (hex(sha256(rawKey))[:16]), "" for keyless requests. The raw
 	// key never reaches this ring.
 	ClientKeyHash string `json:"client_key_hash,omitempty"`
@@ -79,19 +78,13 @@ func (d *Dashboard) usageRingOrdered() []UsageRecord {
 	return out
 }
 
-// usageTotals is the range summary: request and token sums plus a
-// session-cost tally. Cost sums the wire per-session Freebucks price for
-// each entry's model (firstFreebucksPrices, the same map the quota labels
-// and the pool admission gate on), 0 for unpriced models. It scales with
-// request count, not token volume: the wire map is Freebucks per session
-// hour with no per-token rate, so no token-derived estimate is possible.
-// Unit is Freebucks, not USD.
+// usageTotals is the range summary: request and token sums over the range
+// window.
 type usageTotals struct {
-	Requests int64   `json:"requests"`
-	Input    int64   `json:"input"`
-	Cached   int64   `json:"cached"`
-	Output   int64   `json:"output"`
-	Cost     float64 `json:"cost"`
+	Requests int64 `json:"requests"`
+	Input    int64 `json:"input"`
+	Cached   int64 `json:"cached"`
+	Output   int64 `json:"output"`
 }
 
 // usageData is the GET /admin/api/usage answer: the normalized range, the
@@ -116,9 +109,8 @@ type usageKeyModelStats struct {
 
 // usageKeyEntry is one client key's range aggregate for ?group_by=key:
 // key_id is the hex(sha256(rawKey))[:16] identity ("" buckets keyless
-// requests), success_rate is the 0..1 share of OK entries,
-// first_seen/last_seen are Unix-millis, freebucks sums the wire
-// per-session price per entry (same unit as usageTotals cost).
+// requests), success_rate is the 0..1 share of OK entries, and
+// first_seen/last_seen are Unix-millis.
 type usageKeyEntry struct {
 	KeyID       string                        `json:"key_id"`
 	Requests    int64                         `json:"requests"`
@@ -127,13 +119,11 @@ type usageKeyEntry struct {
 	ByModel     map[string]usageKeyModelStats `json:"by_model"`
 	FirstSeen   int64                         `json:"first_seen"`
 	LastSeen    int64                         `json:"last_seen"`
-	Freebucks   float64                       `json:"freebucks"`
 }
 
 // aggregateUsageByKey folds range-filtered entries into per-key aggregates,
-// sorted by key_id for a deterministic wire order. Pure: no dashboard
-// state, prices is the wire per-session Freebucks map (nil-safe).
-func aggregateUsageByKey(entries []UsageRecord, prices map[string]float64) []usageKeyEntry {
+// sorted by key_id for a deterministic wire order. Pure: no dashboard state.
+func aggregateUsageByKey(entries []UsageRecord) []usageKeyEntry {
 	byKey := map[string]*usageKeyEntry{}
 	for _, rec := range entries {
 		agg, ok := byKey[rec.ClientKeyHash]
@@ -161,9 +151,6 @@ func aggregateUsageByKey(entries []UsageRecord, prices map[string]float64) []usa
 		m.Completion += rec.Output
 		m.Reasoning += rec.Reasoning
 		agg.ByModel[rec.Model] = m
-		if p, ok := prices[rec.Model]; ok {
-			agg.Freebucks += p
-		}
 	}
 	out := make([]usageKeyEntry, 0, len(byKey))
 	for _, agg := range byKey {
@@ -193,10 +180,9 @@ func usageRangeCutoff(rangeName string, now time.Time) (string, time.Time) {
 }
 
 // usageData serves the range-filtered usage view: totals plus entries
-// newest-first. Cost per entry is the wire per-session price for its model,
-// 0 when the model is unpriced (nil map included). With ?group_by=key the
-// same window additionally carries Keys, the per-client-key aggregation —
-// the bare shape stays byte-identical (Keys omits when ungrouped).
+// newest-first. With ?group_by=key the same window additionally carries
+// Keys, the per-client-key aggregation — the bare shape stays
+// byte-identical (Keys omits when ungrouped).
 func (d *Dashboard) usageData(r *http.Request) usageData {
 	now := time.Now()
 	rangeParam := ""
@@ -207,7 +193,6 @@ func (d *Dashboard) usageData(r *http.Request) usageData {
 	}
 	name, cutoff := usageRangeCutoff(rangeParam, now)
 	cutoffMs := cutoff.UnixMilli()
-	prices := d.firstFreebucksPrices()
 	out := usageData{Range: name, Entries: []UsageRecord{}}
 	d.usageMu.Lock()
 	ring := d.usageRingOrdered()
@@ -223,12 +208,9 @@ func (d *Dashboard) usageData(r *http.Request) usageData {
 		out.Totals.Input += rec.Input
 		out.Totals.Cached += rec.Cached
 		out.Totals.Output += rec.Output
-		if p, ok := prices[rec.Model]; ok {
-			out.Totals.Cost += p
-		}
 	}
 	if groupBy == "key" {
-		out.Keys = aggregateUsageByKey(out.Entries, prices)
+		out.Keys = aggregateUsageByKey(out.Entries)
 		if out.Keys == nil {
 			out.Keys = []usageKeyEntry{}
 		}

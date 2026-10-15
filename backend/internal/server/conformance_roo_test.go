@@ -20,7 +20,7 @@ func TestConformanceRooStrictSchemaPreserved(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: conformance lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	// Non-streaming: single JSON completion answering a native tool call.
 	mock.ChatBody = `{"id":"chatcmpl-roo1","object":"chat.completion","created":900,"model":"` + modelA + `",` +

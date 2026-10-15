@@ -160,17 +160,10 @@ func (a *adminHandlers) handleSettingsPost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	key := config.NormalizeSettingKey(req.Key)
-	// AUTH_TOKENS and ADMIN_TOKEN have dedicated mutation endpoints that
-	// converge the overlay alongside the other layers they touch: the Tokens
-	// page and mode switch reconcile the live pool and the presence marker,
-	// Change-password refreshes the session cookie and forces
-	// require-login. A direct knob write would bypass that reconciliation
-	// (the pool adopts additions but never removals), so it 400s with a
-	// pointer instead of persisting a row the pool cannot honor.
-	if key == "AUTH_TOKENS" {
-		a.dash.RenderResult(w, http.StatusBadRequest, false, "AUTH_TOKENS is managed on the Pool page and mode switch, not as a knob (the pool needs reconciling).", "invalid_setting")
-		return
-	}
+	// ADMIN_TOKEN has a dedicated mutation endpoint (change-password) that
+	// converges the overlay alongside the session cookie it must refresh:
+	// a direct knob write would rotate the stored credential but leave the
+	// cookie state stale. It 400s with a pointer instead.
 	if key == "ADMIN_TOKEN" {
 		a.dash.RenderResult(w, http.StatusBadRequest, false, "ADMIN_TOKEN is changed via Change password, not as a knob (the session cookie needs refreshing).", "invalid_setting")
 		return
@@ -185,8 +178,8 @@ func (a *adminHandlers) handleSettingsPost(w http.ResponseWriter, r *http.Reques
 		a.dash.RenderResult(w, http.StatusBadRequest, false, "ADMIN_FORCE_SECURE_COOKIES is set in the environment or .env file, not as a knob (the cookie reader never consults the overlay).", "invalid_setting")
 		return
 	}
-	// SESSION_STATE_FILE, SESSION_PERSIST, LOG_FILE, HTTP_READ_TIMEOUT, and
-	// AUTO_DISCOVER_TOKEN are env-only by the data-architecture decision:
+	// LOG_FILE and HTTP_READ_TIMEOUT are env-only by the data-architecture
+	// decision:
 	// the readers consult the process environment (with a .env fallback
 	// where the loader wires one) and never the overlay, so a saved row
 	// would sit inert while looking live. Like ADMIN_FORCE_SECURE_COOKIES
@@ -230,18 +223,6 @@ func (a *adminHandlers) handleSettingsPost(w http.ResponseWriter, r *http.Reques
 
 	a.adminSaveMu.Lock()
 	defer a.adminSaveMu.Unlock()
-
-	// PIN_MODEL write-time migration: legacy "0:model" slot entries resolve
-	// once against the CURRENT pool order and persist as stable account
-	// keys, so a later quarantine reindex cannot retarget them. Entries the
-	// pool cannot resolve yet (unknown identity) persist verbatim for the
-	// read-time migration; malformed values already 400d above.
-	if key == "PIN_MODEL" && a.pool != nil {
-		if rewritten, translated, rerr := a.pool.RewritePinValue(strings.TrimSpace(val)); rerr == nil && rewritten != "" && rewritten != strings.TrimSpace(val) {
-			a.logfunc().Info("dashboard setting PIN_MODEL migrated to stable account keys", "translated", translated)
-			val = rewritten
-		}
-	}
 
 	// Sync applier (unified-store): derive the candidate snapshot from mem
 	// (no disk: no .env/JSON re-read), so a bad duration/enum 400s here
@@ -381,25 +362,9 @@ func (a *adminHandlers) settingsOverlayNote() string {
 
 // isEnvPinned reports whether the process environment decides key's
 // effective value (unified-store mem check, no disk): explicit env beats the
-// overlay. AUTH_TOKENS counts on presence alone (even empty), matching the
-// loader; ACTING_USER_ID also honors the legacy USER_ID alias. Every other
-// key needs a non-blank value. Mirrors SettingSources' env tier without the
-// file reads.
+// overlay. Every key needs a non-blank value. Mirrors SettingSources' env
+// tier without the file reads.
 func isEnvPinned(key string) bool {
-	switch key {
-	case "AUTH_TOKENS":
-		_, ok := os.LookupEnv(key)
-		return ok
-	case "ACTING_USER_ID":
-		if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
-			return true
-		}
-		if v, ok := os.LookupEnv("USER_ID"); ok && strings.TrimSpace(v) != "" {
-			return true
-		}
-		return false
-	default:
-		v, ok := os.LookupEnv(key)
-		return ok && strings.TrimSpace(v) != ""
-	}
+	v, ok := os.LookupEnv(key)
+	return ok && strings.TrimSpace(v) != ""
 }

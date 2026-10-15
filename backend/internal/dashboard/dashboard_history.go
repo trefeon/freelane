@@ -3,7 +3,6 @@ package dashboard
 import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
-	"freelane/backend/internal/pool"
 	"freelane/backend/internal/store"
 	"net/http"
 	"sort"
@@ -20,7 +19,6 @@ import (
 // stay out of request handlers.
 //
 // Tables: log_entries (logring tap), request_records (chat path),
-// quota_snapshots (full-view sampler), maturity_events (pool sink),
 // pages_state (dashboard PUT). Readers merge the pending overlay so a
 // mutation is visible to the next read synchronously; rollups stay
 // mem-recomputed over persisted rows (history_rollup.go, unchanged shape).
@@ -33,9 +31,9 @@ const (
 
 // History retention: the background consumer purges rows older than these
 // ages on retentionEvery. Logs and request outcomes are high-volume display
-// data and follow the frozen 168h (7d) table retention; quota
-// and maturity are sparse change points (90d, not tunable). Purge runs on
-// the spill goroutine only — never on a request path.
+// data and follow the frozen 168h (7d) table retention; the quota and
+// maturity tables are sparse change points the store still carries (90d, not
+// tunable). Purge runs on the spill goroutine only — never on a request path.
 var retentionEvery = time.Hour
 
 const (
@@ -49,8 +47,6 @@ type spillKind uint8
 const (
 	spillKindLog spillKind = iota
 	spillKindRequest
-	spillKindQuota
-	spillKindMaturity
 	spillKindPage
 	spillKindCount
 )
@@ -66,13 +62,11 @@ type pageSpill struct {
 // request path passes the token index plus the hex(sha256)[:16] key identity
 // (ClientKeyHash, "" for bridge/no-key), mirroring the store rule.
 type spillItem struct {
-	kind  spillKind
-	seq   uint64
-	log   store.LogEntry
-	req   store.RequestRecord
-	quota store.QuotaSnapshot
-	mat   store.MaturityEvent
-	page  pageSpill
+	kind spillKind
+	seq  uint64
+	log  store.LogEntry
+	req  store.RequestRecord
+	page pageSpill
 }
 
 // WithHistory attaches the history store and starts the unified spill
@@ -135,39 +129,6 @@ func (d *Dashboard) EnqueueRequest(rec store.RequestRecord) {
 		return
 	}
 	d.enqueue(spillItem{kind: spillKindRequest, req: rec})
-}
-
-// EnqueueQuota stages one per-model quota sample for the spill. The
-// change-point dedupe lives in sampleQuota (quotaSeen); direct callers stage
-// unconditionally.
-func (d *Dashboard) EnqueueQuota(q store.QuotaSnapshot) {
-	if d.spillCh == nil {
-		return
-	}
-	d.enqueue(spillItem{kind: spillKindQuota, quota: q})
-}
-
-// EnqueueMaturity stages one streak/standing event for the spill.
-func (d *Dashboard) EnqueueMaturity(e store.MaturityEvent) {
-	if d.spillCh == nil {
-		return
-	}
-	d.enqueue(spillItem{kind: spillKindMaturity, mat: e})
-}
-
-// RecordMaturity implements pool.HistorySink: pool maturity events ride the
-// spill instead of synchronous single-row inserts, so pool goroutines and
-// admin handlers never block on disk. A nil channel (live-only) no-ops.
-func (d *Dashboard) RecordMaturity(e pool.MaturityHistoryEvent) {
-	if d.spillCh == nil {
-		return
-	}
-	d.enqueue(spillItem{kind: spillKindMaturity, mat: store.MaturityEvent{
-		TS:       e.TS,
-		TokenIdx: e.TokenIdx,
-		Kind:     e.Kind,
-		Detail:   e.Detail,
-	}})
 }
 
 // EnqueuePageState stages one pages_state upsert for the spill. The PUT
@@ -311,8 +272,6 @@ func (d *Dashboard) flushSpillBatch(batch []spillItem) {
 	}
 	var logs []store.LogEntry
 	var reqs []store.RequestRecord
-	var quotas []store.QuotaSnapshot
-	var mats []store.MaturityEvent
 	var pages []pageSpill
 	seqs := make(map[uint64]struct{}, len(batch))
 	for _, it := range batch {
@@ -322,10 +281,6 @@ func (d *Dashboard) flushSpillBatch(batch []spillItem) {
 			logs = append(logs, it.log)
 		case spillKindRequest:
 			reqs = append(reqs, it.req)
-		case spillKindQuota:
-			quotas = append(quotas, it.quota)
-		case spillKindMaturity:
-			mats = append(mats, it.mat)
 		case spillKindPage:
 			pages = append(pages, it.page)
 		}
@@ -338,16 +293,6 @@ func (d *Dashboard) flushSpillBatch(batch []spillItem) {
 	if len(reqs) > 0 {
 		if err := d.hist.AppendRequests(reqs); err != nil {
 			d.logger.Warn("history spill failed", "err", err, "table", "request_records", "rows", len(reqs))
-		}
-	}
-	if len(quotas) > 0 {
-		if err := d.hist.AppendQuotas(quotas); err != nil {
-			d.logger.Warn("history spill failed", "err", err, "table", "quota_snapshots", "rows", len(quotas))
-		}
-	}
-	if len(mats) > 0 {
-		if err := d.hist.AppendMaturities(mats); err != nil {
-			d.logger.Warn("history spill failed", "err", err, "table", "maturity_events", "rows", len(mats))
 		}
 	}
 	for _, p := range pages {
@@ -441,48 +386,6 @@ func (d *Dashboard) Close() error {
 	return nil
 }
 
-// quotaKey identifies one sampled quota row; quotaPoint is its staged
-// state. The full-view sampler (tokensData) records a row only when the
-// point differs from the last staged one, so history holds change points
-// rather than per-poll duplicates. The hot poll never samples.
-type quotaKey struct {
-	idx   int
-	model string
-}
-
-type quotaPoint struct {
-	recent  float64
-	limit   float64
-	resetAt int64
-}
-
-// sampleQuota stages one quota row when its state changed since the last
-// sample. No-op without a history store. The quotaSeen mem-swap lands
-// synchronously (history holds change points, not per-poll duplicates) and
-// the row rides the spill: no disk on the full-view path (once per mount +
-// 5min cadence + mutations), never on the 10s hot poll.
-func (d *Dashboard) sampleQuota(idx int, model string, limit, recent float64, resetAt time.Time, entitlements string) {
-	if d.hist == nil {
-		return
-	}
-	pt := quotaPoint{recent: recent, limit: limit, resetAt: store.Millis(resetAt)}
-	key := quotaKey{idx: idx, model: model}
-	d.quotaSeenMu.Lock()
-	if old, ok := d.quotaSeen[key]; ok && old == pt {
-		d.quotaSeenMu.Unlock()
-		return
-	}
-	if d.quotaSeen == nil {
-		d.quotaSeen = make(map[quotaKey]quotaPoint)
-	}
-	d.quotaSeen[key] = pt
-	d.quotaSeenMu.Unlock()
-	d.EnqueueQuota(store.QuotaSnapshot{
-		TS: store.Millis(time.Now()), TokenIdx: idx, Model: model,
-		Limit: limit, Recent: recent, ResetAt: pt.resetAt, Entitlements: entitlements,
-	})
-}
-
 // --- history queries (ADR-0016) ---
 //
 // Read-only views over the history store. Every shape carries Enabled: false
@@ -491,33 +394,6 @@ func (d *Dashboard) sampleQuota(idx int, model string, limit, recent float64, re
 // Missing/invalid filter params yield empty rows, never an error: the pages
 // always pass them, and a 200 with no rows is the honest answer for "no
 // samples yet".
-
-type quotaSample struct {
-	TS           int64   `json:"ts"`
-	Limit        float64 `json:"limit"`
-	Recent       float64 `json:"recent"`
-	ResetAt      int64   `json:"reset_at"`
-	Entitlements string  `json:"entitlements,omitempty"`
-}
-
-type quotaHistoryData struct {
-	Enabled   bool          `json:"enabled"`
-	Token     int           `json:"token"`
-	Model     string        `json:"model"`
-	Snapshots []quotaSample `json:"snapshots"`
-}
-
-type maturityHistoryItem struct {
-	TS     int64  `json:"ts"`
-	Kind   string `json:"kind"`
-	Detail string `json:"detail"`
-}
-
-type maturityHistoryData struct {
-	Enabled bool                  `json:"enabled"`
-	Token   int                   `json:"token"`
-	Events  []maturityHistoryItem `json:"events"`
-}
 
 type logHistoryItem struct {
 	TS     int64  `json:"ts"`
@@ -552,95 +428,6 @@ func queryInt64(r *http.Request, key string, def int64) int64 {
 		return def
 	}
 	return v
-}
-
-func (d *Dashboard) quotaHistoryData(r *http.Request) quotaHistoryData {
-	qd := quotaHistoryData{Token: -1}
-	if r != nil && r.URL != nil {
-		qd.Token = queryInt(r, "token", -1)
-		qd.Model = r.URL.Query().Get("model")
-	}
-	if d.hist == nil {
-		return qd
-	}
-	qd.Enabled = true
-	if qd.Token < 0 || qd.Model == "" {
-		return qd
-	}
-	since := queryInt64(r, "since", 0)
-	limit := queryInt(r, "limit", 500)
-	rows, err := d.hist.QuotaHistory(qd.Token, qd.Model, since, limit)
-	if err != nil {
-		d.logger.Warn("quota history query failed", "err", err)
-		return qd
-	}
-	for _, s := range rows {
-		qd.Snapshots = append(qd.Snapshots, quotaSample{
-			TS:           s.TS,
-			Limit:        s.Limit,
-			Recent:       s.Recent,
-			ResetAt:      s.ResetAt,
-			Entitlements: s.Entitlements,
-		})
-	}
-	// The pending overlay merges staged-but-unflushed rows so a sample is
-	// visible to the next read synchronously; the flush withdraws them, so
-	// no row ever renders twice. Same oldest-first shape, same limit cap.
-	for _, it := range d.pendingKind(spillKindQuota) {
-		q := it.quota
-		if q.TokenIdx != qd.Token || q.Model != qd.Model || q.TS < since {
-			continue
-		}
-		qd.Snapshots = append(qd.Snapshots, quotaSample{
-			TS:           q.TS,
-			Limit:        q.Limit,
-			Recent:       q.Recent,
-			ResetAt:      q.ResetAt,
-			Entitlements: q.Entitlements,
-		})
-	}
-	sort.SliceStable(qd.Snapshots, func(i, j int) bool { return qd.Snapshots[i].TS < qd.Snapshots[j].TS })
-	if limit > 0 && len(qd.Snapshots) > limit {
-		qd.Snapshots = qd.Snapshots[:limit]
-	}
-	return qd
-}
-
-func (d *Dashboard) maturityHistoryData(r *http.Request) maturityHistoryData {
-	md := maturityHistoryData{Token: -1}
-	if r != nil && r.URL != nil {
-		md.Token = queryInt(r, "token", -1)
-	}
-	if d.hist == nil {
-		return md
-	}
-	md.Enabled = true
-	if md.Token < 0 {
-		return md
-	}
-	since := queryInt64(r, "since", 0)
-	limit := queryInt(r, "limit", 200)
-	rows, err := d.hist.MaturityHistory(md.Token, since, limit)
-	if err != nil {
-		d.logger.Warn("maturity history query failed", "err", err)
-		return md
-	}
-	for _, e := range rows {
-		md.Events = append(md.Events, maturityHistoryItem{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
-	}
-	// Pending overlay: same sync-visibility merge as the quota reader.
-	for _, it := range d.pendingKind(spillKindMaturity) {
-		e := it.mat
-		if e.TokenIdx != md.Token || e.TS < since {
-			continue
-		}
-		md.Events = append(md.Events, maturityHistoryItem{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
-	}
-	sort.SliceStable(md.Events, func(i, j int) bool { return md.Events[i].TS < md.Events[j].TS })
-	if limit > 0 && len(md.Events) > limit {
-		md.Events = md.Events[:limit]
-	}
-	return md
 }
 
 func (d *Dashboard) logsHistoryData(r *http.Request) logsHistoryData {

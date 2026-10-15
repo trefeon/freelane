@@ -2,8 +2,8 @@
 //
 // Precedence: JSON config file (optional) < environment variables. Every key
 // in the JSON file mirrors its environment variable name; values set in the
-// environment always win. Auth tokens and API keys are comma-separated lists
-// in the environment and JSON arrays in the file.
+// environment always win. API keys are comma-separated lists in the
+// environment and JSON arrays in the file.
 
 package config
 
@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,72 +20,21 @@ import (
 
 // Config is the fully-resolved, validated runtime configuration.
 type Config struct {
-	ListenAddr            string
-	UpstreamBaseURL       string
-	AuthTokens            []string
-	RotationInterval      time.Duration
-	RequestTimeout        time.Duration
-	SessionCallTimeout    time.Duration
-	HTTPReadTimeout       time.Duration
-	APIKeys               []string
-	AdminToken            string // bearer token required for POST /admin/reload (defaults to "123456" when unset/empty)
-	DashboardRequireLogin bool   // true = dashboard requires password authentication (DASHBOARD_REQUIRE_LOGIN); defaults to true
-	HTTP2Upstream         bool   // true = negotiate HTTP/2 with the upstream so the ALPN matches real browsers (HTTP2_UPSTREAM); false forces HTTP/1.1 (#51)
-	CostMode              string // "" (omit) or "free"; A/B pending, PRD §8
-	// ActingUserID is the optional FreeBuff account id sent as
-	// x-freebuff-acting-user-id (ACTING_USER_ID; empty = header omitted).
-	// BAN RISK: the official CLI sends the account's OWN id here, derived
-	// from GET /api/v1/me (sdk/src/run.ts:649-658), and the server honors
-	// the header only for the FreeBuff Web service account
-	// (common/src/constants/freebuff-models.ts:1180-1183). Any value other
-	// than the token's own account id impersonates another user — a flag.
-	// The only safe value is the token's own account id. (True CLI parity —
-	// auto-deriving each token's own id once via GET /api/v1/me — is
-	// deferred; see the gap analysis item 24.)
-	ActingUserID string
-	// WalletSpendLimit is the standing wallet-spend consent stamped on each
-	// session admission POST as x-freebuff-wallet-spend-limit
-	// (WALLET_SPEND_LIMIT; default "0"). The vendor CLI sends the
-	// user-confirmed consent for the model (a number or 'session' for the
-	// whole session) and 0 otherwise; the headless proxy holds no
-	// per-request gesture, so it sends this operator-set standing cap
-	// instead. "0" authorizes no wallet spend beyond the Freebucks meter;
-	// a number authorizes up to that spend per admission, 'session'
-	// authorizes the session's quoted price. Set it only with the account
-	// holder's consent — it spends real wallet balance.
-	WalletSpendLimit string
-	// AutoDiscoverToken records the effective AUTO_DISCOVER_TOKEN knob
-	// (default true, env-only): the process environment alone decides; a DB
-	// overlay row is inert (SettingsBlockedKeys).
-	// When false, an empty AUTH_TOKENS pool stays empty and
-	// the CLI-credential discovery hook never fires.
-	AutoDiscoverToken bool
-	TLSFingerprint    string // "" (plain Go transport) | chrome120 | chrome126 | safari17 | safari18 | firefox120 | firefox128 | edge126 | random | auto
-	// UpstreamEgressProxy pins the network path every upstream call egresses
-	// through (UPSTREAM_EGRESS_PROXY; default "" = direct). Opt-in escape
-	// hatch for a host whose own exit reads as anonymized/datacenter to the
-	// upstream country resolver (the anonymous_network refusal): point it at
-	// a clean, directly-attributed exit and every session admission, poll,
-	// chat and agent-run call leaves from there, whichever client asked and
-	// wherever that client is. http, https and socks5 URLs are accepted
-	// (userinfo allowed). The upstream hard-blocks VPN/proxy/Tor egress, so
-	// the exit itself has to read clean — a relay that looks like a relay
-	// reproduces the same refusal. Restart-only: the transport is built once.
-	UpstreamEgressProxy string
-	RegistryRefresh     time.Duration
-	DebugDump           bool
-	DevToolsEnabled     bool
-	LogFile             string
-	LogLevel            string // "" (use -v/default) or debug|info|warn|error|trace
-	LogFormat           string // "text" (default) or "json"
-	LogAccess           bool   // true = per-request access log lines (LOG_ACCESS; default true, an empty .env line keeps it enabled)
-	// The dashboard log surface is hardcoded: the viewer ring holds 500
-	// records, the console's default VIEW window is 1h, and the history
-	// purge keeps log_entries/request_records for 168h (7d). Quota and
-	// maturity history keep their own 90d retention.
-	IdleRotationTimeout   time.Duration // 0 = disabled: pause run rotation/refresh after this idle period
-	SafeMode              bool          // true = apply recommended anti-ban safe defaults
-	ModelsHideUnavailable bool          // true = /v1/models prunes models marked unavailable (region/quota/lock)
+	ListenAddr string
+	APIKeys    []string
+	AdminToken string // bearer token required for POST /admin/reload (defaults to "123456" when unset/empty)
+	// DashboardRequireLogin is true = dashboard requires password
+	// authentication (DASHBOARD_REQUIRE_LOGIN); defaults to true.
+	DashboardRequireLogin bool
+	// DashboardEnabled controls whether the embedded admin web UI is served
+	// (DASHBOARD_ENABLED; default true). Set to false to disable all /admin
+	// routes.
+	DashboardEnabled bool
+	DevToolsEnabled  bool
+	LogFile          string
+	LogLevel         string // "" (use -v/default) or debug|info|warn|error|trace
+	LogFormat        string // "text" (default) or "json"
+	LogAccess        bool   // true = per-request access log lines (LOG_ACCESS; default true, an empty .env line keeps it enabled)
 	// ModelsAllow is the operator-set model allowlist (MODELS_ALLOW,
 	// comma-separated). When non-empty, /v1/models lists only the allowed
 	// ids and chat/messages/responses requests whose RESOLVED model (after
@@ -94,132 +42,23 @@ type Config struct {
 	// rejected with 404 model_not_found ("model not allowed by
 	// MODELS_ALLOW"). Empty = no restriction.
 	ModelsAllow       []string
-	CORSAllowedOrigin string        // Access-Control-Allow-Origin for /v1/* responses (CORS_ALLOWED_ORIGIN; default "*")
-	RequestJitter     time.Duration // random delay range [0, RequestJitter) before upstream chat calls
-	CLIVersion        string        // upstream CLI version string (default: 0.10.7)
-	// PinModel pins pool accounts to one model each (PIN_MODEL): map from
-	// stable account key (account_id preferred, email fallback) to the
-	// model id that account serves, e.g.
-	// {"acct_01": "z-ai/glm-5.2"}. All-digit keys are the legacy slot
-	// form ("0:...") addressing AUTH_TOKENS positions, accepted and
-	// migrated to stable keys at write/read time. Accounts without an
-	// entry are unpinned (serve any model). Parsed at Load; malformed
-	// values reject the config.
-	PinModel         map[string]string
-	TransientRetries int    // max additional attempts after a transient failure: transport on a fresh connection, transient upstream queues in place same-session (0 = disabled; default 3)
-	SessionPersist   bool   // true = persist session state to disk so restart resumes unexpired sessions (SESSION_PERSIST)
-	SessionStateFile string // path to the session state file (SESSION_STATE_FILE; default .freebuff-session-state.json)
-	// SessionTimezone is the IANA zone the gateway declares on session reads
-	// (SESSION_TIMEZONE, the x-fb-timezone header): the upstream server picks
-	// the account's daily reset zone from it. Empty = auto — the host zone
-	// when it is a real non-UTC zone, else the detected egress region's zone,
-	// else UTC. A value that does not load as an IANA zone falls back to auto
-	// with a warning (never a load error).
-	SessionTimezone string
-	// USConsistency pins every client-controlled signal to US values
-	// (US_CONSISTENCY; default false). When set, the session declaration
-	// defaults to USConsistencyZone unless SESSION_TIMEZONE is explicitly
-	// set, and the ads device block follows the declared zone with
-	// USConsistencyLocale. This aligns consistency signals only: it NEVER
-	// changes the server-resolved country, which the upstream derives from
-	// the egress IP alone - a non-US or anonymized egress still resolves
-	// non-US, and mismatched signals add suspicion. Fix the egress exit
-	// (clean, non-anonymized US IP on every call) to move the verdict.
-	USConsistency bool
-	// RunFinishQueueSize is the bounded deferred-FINISH worker queue size
-	// (issue #90, RUN_FINISH_QUEUE_SIZE default 64): rotated/drained runs
-	// are FINISHed by a background worker; when the queue is full the caller
-	// falls back to a synchronous FINISH bounded by RunFinishInlineTimeout.
-	RunFinishQueueSize int
-	// RunFinishInlineTimeout bounds the synchronous inline FINISH fallback
-	// when the finish queue is full (issue #90, RUN_FINISH_INLINE_TIMEOUT
-	// default 250ms).
-	RunFinishInlineTimeout time.Duration
-	// RunsDrainQueueCap / RunsDrainTTL bound the draining-runs list (issue
-	// #55, RUNS_DRAIN_QUEUE_CAP default 64, RUNS_DRAIN_TTL default 10m):
-	// entries beyond the cap or older than the TTL are force-dropped with a
-	// warn log (their upstream FINISH is best-effort anyway).
-	RunsDrainQueueCap int
-	RunsDrainTTL      time.Duration
-	// SessionReAdmitLead is how long before session expiry a pre-emptive
-	// async re-admit is triggered (issue #99, SESSION_RE_ADMIT_LEAD default
-	// 60s). The rotation never supersedes an in-flight turn: while another
-	// request holds the account's seat the trigger defers and the session
-	// rides its grace drain, and the request that trips the trigger is
-	// served by the fresh instance. 0 disables.
-	SessionReAdmitLead time.Duration
-	// (Retired: SESSION_PROBE_CACHE_TTL — the admission probe-cache skip is
-	// gone; polls are unconditional like the CLI.)
-	// ModelUnavailableCacheTTL is how long a model_unavailable admission
-	// refusal is remembered per model (issue #158,
-	// MODEL_UNAVAILABLE_CACHE_TTL default 1h): off-window models
-	// short-circuit to the cheapest served fallback within the TTL (or until
-	// the parsed availability window re-opens, whichever is sooner) instead
-	// of burning a 409 roundtrip per request.
-	ModelUnavailableCacheTTL time.Duration
-	// WebhookURL fires best-effort alert POSTs when the token pool is
-	// exhausted or a token is classified banned (issue #48, WEBHOOK_URL;
-	// empty = disabled). Payload: {"event":"pool_exhausted"|"token_banned",
-	// ...}; at most one POST per event type per 5m; never blocks the
-	// request path.
-	WebhookURL string
-	// Model fallback is excised: queue-wait re-routing (FALLBACK_AFTER_MS /
-	// FALLBACK_MODEL) and session-quota re-routing (QUOTA_FALLBACK_MODELS)
-	// are gone. A queued request surfaces 503 waiting_room_queued and quota
-	// exhaustion surfaces an honest 429 — no automatic re-routing.
-	// MaturityEnabled is the global kill-switch for streak-maturity automation
-	// (MATURITY_ENABLED; default true). When false, no maturity touch ever
-	// fires. When true, touches run live (admit → one minimal turn →
-	// release) on Freebucks, still gated by health gates, today-used,
-	// throttle and 429 backoff.
-	MaturityEnabled bool
-	// MaturityTouchModel is the touch-model fallback for maturity touches
-	// (MATURITY_TOUCH_MODEL; default "" = auto). "" (or "auto") resolves
-	// the cheapest served unmetered catalog row per token; an explicit
-	// provider/model id overrides auto. Either way the touch never spends
-	// Freebucks (fail-closed on priced rows).
-	MaturityTouchModel string
-	// MaturityTargetDays is the default streak target for newly-enabled
-	// tokens (MATURITY_TARGET_DAYS; default 7, valid 1..28). A token whose
-	// streak reaches its target stops getting touches (automation disables
-	// itself; enrollment never locks).
-	MaturityTargetDays int
-	// SmartProbeEnabled is the master switch for the smart zero-cost quota
-	// prober (SMART_PROBE_ENABLED; default true): activity-triggered
-	// (lease grant, successful chat, 429 refusal) plus reset-instant
-	// (per-model ResetAt, remembered-429 reset, Freebucks daily refill)
-	// session-less probes. False restores pre-scheduler behavior (manual
-	// probes only).
-	SmartProbeEnabled bool
-	// SmartProbeBackoffMax caps the smart prober's 429-backoff doubling
-	// (SMART_PROBE_BACKOFF_MAX; default 30m). Zero-tolerant like
-	// BURST_WINDOW: empty or non-positive values fall back to the default.
-	SmartProbeBackoffMax time.Duration
-	// SmartProbeBootstrap fires one session-less probe per unknown account
-	// (SMART_PROBE_BOOTSTRAP; default true): accounts with no quota memory
-	// are probed once so the dashboard shows data, then go quiet until
-	// activity or a reset instant. False restores the strict trigger-only
-	// contract (idle accounts see zero traffic). Applies live on reload.
-	SmartProbeBootstrap bool
+	CORSAllowedOrigin string // Access-Control-Allow-Origin for /v1/* responses (CORS_ALLOWED_ORIGIN; default "*")
 	// RateLimitPerIP / RateLimitBurst cap client request rates per source IP
-	// (issue #137): RATE_LIMIT_PER_IP default 0 (disabled; e.g. 20 req/s);
+	// (RATE_LIMIT_PER_IP default 0 (disabled; e.g. 20 req/s);
 	// RATE_LIMIT_BURST default 0 (defaults to 2 * RateLimitPerIP).
 	RateLimitPerIP float64
 	RateLimitBurst int
-	// DashboardEnabled controls whether the embedded admin web UI is served
-	// (DASHBOARD_ENABLED; default true). Set to false to disable all /admin
-	// routes.
-	DashboardEnabled bool
+	// HTTPReadTimeout bounds reading the client request body
+	// (HTTP_READ_TIMEOUT; 0 disables). Restart-only.
+	HTTPReadTimeout time.Duration
 	// EnvFile is the .env path actually loaded ("" when none existed).
-	// Resolved via ResolveEnvFile (issue #39): ./.env in the working
+	// Resolved via ResolveEnvFile: ./.env in the working
 	// directory wins; otherwise the platform config dir is tried.
-	EnvFile          string
-	DiscoveredSource string // auto-discovered credentials file path (if any)
-	DiscoveredEmail  string // auto-discovered account email (if any)
+	EnvFile string
 	// CompressPrompt enables optional prompt & context compression in the
 	// request normalizer (COMPRESS_PROMPT; default off). Resolved once here
 	// and passed to convert.Options so the per-chunk hot path never reads
-	// the environment (issue #277).
+	// the environment.
 	CompressPrompt bool
 	// CacheControlInjection enables DeepSeek prompt-cache cache_control
 	// injection (CACHE_CONTROL_INJECTION; default on). See CompressPrompt.
@@ -228,120 +67,6 @@ type Config struct {
 	// message content for clients that do not render a reasoning channel
 	// (REASONING_IN_CONTENT; default "" = off). See CompressPrompt.
 	ReasoningInContent string
-	// SlotsPerAccount caps concurrent live turns per pooled account-model
-	// lane (SLOTS_PER_ACCOUNT; default 3): a token leases a new turn for a
-	// model only while fewer than this many are live on that account for
-	// that model, so one account may hold 3 turns of model A and 3 of
-	// model B at the same time. 2 was the default and the conservative
-	// pacing until 2026-09-22, when a ~5h live run at 3 drew no upstream
-	// flag; 1 is the strictest posture (bunker: fully sequential turns per
-	// account-model lane). 0 = unlimited (no slot gating at all, for full
-	// operator control); negative values floor to 0.
-	// Live-apply (read per Acquire).
-	SlotsPerAccount int
-	// QueueWait bounds how long one Acquire parks on a full token's FIFO
-	// slot queue before failing over (QUEUE_WAIT; default 30s).
-	// Zero-tolerant like BURST_WINDOW: empty or non-positive values fall
-	// back to the default. Live-apply (read per Acquire).
-	QueueWait time.Duration
-	// QueueDepth caps parked FIFO waiters per token (QUEUE_DEPTH; default
-	// 16): a full queue fails over immediately instead of parking (the
-	// overflow surfaces the existing 429 shape, never a new code). 0 =
-	// no queueing (fail over at once when no live-turn slot is free);
-	// negative is rejected in Validate. Live-apply (read per Acquire).
-	QueueDepth int
-	// MaxSpillAccounts bounds how many continuation accounts one Acquire
-	// may spill to after its head lane's QUEUE_WAIT elapses
-	// (MAX_SPILL_ACCOUNTS; default 0 = unbounded, the full index chain).
-	// A 429 quota requeue never consumes spill budget. Live-apply (read
-	// per Acquire).
-	MaxSpillAccounts int
-	// PoolOrderedPlacement makes placement prefer the lowest roster index
-	// that can serve a request (POOL_ORDERED_PLACEMENT; default false):
-	// the arrival scan no longer grants on a later warm lane while an
-	// earlier lane can take the request, so an idle earlier account is
-	// used instead of letting a later warm one serve everything. A warm
-	// lane still grants when every earlier lane is full or gated, or when
-	// the earlier lane's seat is held by another model's in-flight turn
-	// (preferring it would rotate that turn's session out). Off, the warm
-	// arrival scan is unchanged. Live-apply (read per Acquire).
-	PoolOrderedPlacement bool
-	// RoutingPolicy selects the pool lane-choice policy (ROUTING_POLICY;
-	// default "fallback", valid "fallback" | "least_busy" | "round_robin" | "spend_balanced" | "cheapest" | "fastest").
-	RoutingPolicy string
-	// ImmediateSpill skips parking on a full lane when any sibling account
-	// has a free slot ready to serve immediately, and lets a SAME-model lane
-	// mid-turn yield to an idle sibling (IMMEDIATE_SPILL; default false).
-	// Cross-model isolation is unconditional and does not consult this knob.
-	ImmediateSpill bool
-	// ModelTakeoverIdle is how long a pooled account's session must have sat
-	// unused before another model may take that account over
-	// (MODEL_TAKEOVER_IDLE; default 1m, 0 = never take over). Only ever
-	// consulted for a lane whose live session serves a DIFFERENT model while
-	// no turn is in flight: an actively streaming account is never taken
-	// over at any threshold. MODEL_TAKEOVER_IDLE is the only knob that
-	// decides it; ImmediateSpill does not.
-	ModelTakeoverIdle time.Duration
-	// ConcurrentTurns opens the experimental shared-instance overlap
-	// FIFO turn-gate wait and POSTs on the already-open session instance
-	// — but only while the lease still names the entry's current session.
-	// A rotated lease still fails fast with the typed 409
-	// session_superseded and zero upstream contact, and every chat keeps
-	// its own independent response body (no singleflight sharing) with
-	// unchanged per-lease spend accounting. Off, overlapping same-model
-	// turns on one account serialize on the first turn's stream.
-	// Live-apply (read per Chat).
-	ConcurrentTurns bool
-	// Cooldown backoffs (COOLDOWN_*_MS, integer milliseconds): every
-	// upstream-refusal backoff the pool and classifier apply, tunable
-	// without a restart. Zero-tolerant: unset or non-positive values fall
-	// back to the Contract defaults (previous hardcoded behavior — 30m
-	// auth default, 15m country block, 7d upstream-field ceiling, 1m
-	// fanout/invalid-model/opaque, 90s load-shed, 30m peak-hours).
-	// Live-apply (read per refusal via the DefaultMs() etc. accessors in
-	// cooldown.go). Displayed back to the dashboard as integer ms.
-	CooldownDefault      time.Duration
-	CooldownCountryBlock time.Duration
-	CooldownCeiling      time.Duration
-	CooldownFanout       time.Duration
-	CooldownInvalidModel time.Duration
-	CooldownOpaque       time.Duration
-	CooldownLoadShed     time.Duration
-	CooldownPeakHours    time.Duration
-	// CooldownIPMaxReadmits caps ip_capped re-admits per Pacific day
-	// (COOLDOWN_IP_MAX_READMITS; default 3, previous hardcoded
-	// maxIpCappedReAdmitsPerDay). Zero-tolerant: 0 falls back to the
-	// default (see IpMaxReadmits). Negative is rejected in Validate.
-	// Live-apply (read per ip_capped refusal via IpMaxReadmits()).
-	CooldownIPMaxReadmits int
-	// CooldownIPJitterRatio is the +/-fraction of retryAfterMs applied to
-	// the ip_capped re-admission window (COOLDOWN_IP_JITTER_RATIO; default
-	// 0.2, previous hardcoded ipCappedCooldownJitter). Negative is
-	// rejected in Validate. Live-apply (read per refusal via
-	// IpJitterRatio()).
-	CooldownIPJitterRatio float64
-	// SessionParkEnabledFlag gates park-vs-drop for short-cooldown
-	// sessions (SESSION_PARK_ENABLED; default true): parked sessions keep
-	// their row and retry on backoff instead of invalidating. (Named
-	// ...Flag because SessionParkEnabled() is the accessor.)
-	// Live-apply (read per refusal via SessionParkEnabled()).
-	SessionParkEnabledFlag bool
-	// SessionParkThreshold is the park-vs-drop boundary
-	// (SESSION_PARK_THRESHOLD_MS; default 15m): a session whose computed
-	// cooldown is at or below this never drops. Zero-tolerant like the
-	// COOLDOWN_*_MS knobs. Live-apply (read per refusal via
-	// SessionParkThresholdMs()).
-	SessionParkThreshold time.Duration
-	// SessionPollMaxMs caps the session-liveness poll failure backoff
-	// (SESSION_POLL_MAX_MS; default 5m, previous hardcoded
-	// sessionPollBackoffMax). Zero-tolerant. Live-apply (read per failed
-	// poll via SessionPollMaxMs()).
-	SessionPollMax time.Duration
-	// MaturityBackoffMs pauses the nightly maturity walk after a
-	// rate-limited touch (MATURITY_BACKOFF_MS; default 3m, previous
-	// hardcoded maturity429Backoff). Zero-tolerant. Live-apply (read per
-	// 429 via MaturityBackoffMs()).
-	MaturityBackoff time.Duration
 }
 
 // DefaultAdminToken is the default dashboard admin password ("123456") used when ADMIN_TOKEN is unconfigured or empty.
@@ -355,21 +80,6 @@ const (
 	DefaultLogTableRetention = 168 * time.Hour
 )
 
-// EgressProxyURL returns the parsed UPSTREAM_EGRESS_PROXY, or nil for the
-// direct path. Validate has already checked the value, so a parse failure or
-// a host-less URL here means a hand-built Config (tests) bypassed it: callers
-// fall back to direct rather than failing a request.
-func (c *Config) EgressProxyURL() *url.URL {
-	if c == nil || c.UpstreamEgressProxy == "" {
-		return nil
-	}
-	u, err := url.Parse(c.UpstreamEgressProxy)
-	if err != nil || u.Host == "" {
-		return nil
-	}
-	return u
-}
-
 func (c *Config) IsDefaultAdminToken() bool {
 	return c != nil && c.AdminToken == DefaultAdminToken
 }
@@ -380,12 +90,8 @@ func (c *Config) RequireLogin() bool {
 	return c != nil && c.DashboardRequireLogin && c.AdminToken != ""
 }
 
-// EffectiveMode reports the routing mode label for dashboards and healthz.
-// Pool-only: always "pooled".
-func (c Config) EffectiveMode() string { return "pooled" }
-
-// EnvFileCandidates returns the ordered candidate paths for the .env file
-// (issue #39). The working directory wins (./.env), matching the historic
+// EnvFileCandidates returns the ordered candidate paths for the .env file.
+// The working directory wins (./.env), matching the historic
 // behavior and the README rule that cwd config is authoritative. When it
 // does not exist, the platform config dir is tried:
 //
@@ -424,7 +130,7 @@ func EnvFileCandidates() []string {
 // still returned: readDotenv then fails the load (a ./.env directory must
 // not silently disable the env file, legacy behavior). The resolved path is
 // recorded on Config.EnvFile by Load so the startup banner can name the
-// file actually read (issue #39).
+// file actually read.
 func ResolveEnvFile() string {
 	for _, candidate := range EnvFileCandidates() {
 		if _, err := os.Stat(candidate); err == nil {

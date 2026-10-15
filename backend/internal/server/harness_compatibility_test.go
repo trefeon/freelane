@@ -19,7 +19,7 @@ import (
 // content_block_delta (input_json_delta) -> content_block_stop -> message_delta -> message_stop.
 // Also verifies end_turn is completely stripped and never leaked as a tool_use block.
 func TestAnthropicClaudeCodeStreamingSequence(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func TestAnthropicClaudeCodeStreamingSequence(t *testing.T) {
 // TestAnthropicNonStreamingMessage verifies non-streaming /v1/messages formatting,
 // including thinking signature, end_turn stripping, and usage integers.
 func TestAnthropicNonStreamingMessage(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -240,7 +240,7 @@ func TestAnthropicNonStreamingMessage(t *testing.T) {
 // TestOpenAIMultiTurnSchemaCompliance tests OpenAI chat completions non-streaming schema:
 // logprobs: null, refusal: null, tool_calls format.
 func TestOpenAIMultiTurnSchemaCompliance(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
@@ -294,12 +294,13 @@ func TestOpenAIMultiTurnSchemaCompliance(t *testing.T) {
 
 // TestOpenAIModelRetrieveEndpoint tests GET /v1/models/{model}
 func TestOpenAIModelRetrieveEndpoint(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	ts, _ := newTestServer(t, nil, mock)
 
-	// Existing model (glm-5.3-flash is served; glm-5.2 is paused since 2026-08-31)
+	// Existing model: the harness lane owns the bare id, so retrieve serves
+	// it and echoes the requested id (the dispatcher resolves the same id).
 	resp, err := http.Get(ts.URL + "/v1/models/z-ai/glm-5.3-flash")
 	if err != nil {
 		t.Fatal(err)
@@ -315,15 +316,6 @@ func TestOpenAIModelRetrieveEndpoint(t *testing.T) {
 	if modelObj["id"] != "z-ai/glm-5.3-flash" || modelObj["object"] != "model" {
 		t.Errorf("modelObj = %v, want id=z-ai/glm-5.3-flash, object=model", modelObj)
 	}
-	// Paused model -> 404 with withdrawn copy (freebuff-models.ts FREEBUFF_PAUSED_FREE_MODEL_IDS)
-	respPaused, err := http.Get(ts.URL + "/v1/models/z-ai/glm-5.2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = respPaused.Body.Close() }()
-	if respPaused.StatusCode != http.StatusNotFound {
-		t.Fatalf("paused model status = %d, want 404", respPaused.StatusCode)
-	}
 
 	// Unknown model -> 404
 	resp404, err := http.Get(ts.URL + "/v1/models/unknown-model-xyz")
@@ -338,7 +330,7 @@ func TestOpenAIModelRetrieveEndpoint(t *testing.T) {
 
 // TestAnthropicErrorEnvelopeStructure tests error response formatting for Anthropic requests.
 func TestAnthropicErrorEnvelopeStructure(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 
 	ts, _ := newTestServer(t, nil, mock)
@@ -406,7 +398,7 @@ func collectAnthropicEvents(t *testing.T, body string) []map[string]any {
 // must emit message_delta stop_reason "end_turn" and ZERO tool_use content
 // blocks — never a tool_use stop_reason with no blocks.
 func TestAnthropicStreamEndTurnOnlyStopReason(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -468,7 +460,7 @@ func TestAnthropicStreamEndTurnOnlyStopReason(t *testing.T) {
 // emitted BEFORE the tool_use content_block_start — the thinking block must
 // not stay open and straddle the tool_use block.
 func TestAnthropicStreamThinkingClosedBeforeToolUse(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -555,7 +547,7 @@ func TestAnthropicStreamThinkingClosedBeforeToolUse(t *testing.T) {
 // thinking content block at a NEW index and emit the deltas against it —
 // never against the already-closed index.
 func TestAnthropicStreamReasoningAfterTextReopensThinking(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatHandler = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -648,7 +640,7 @@ func TestAnthropicStreamReasoningAfterTextReopensThinking(t *testing.T) {
 // envelope ({"type":"error","error":{...}}), not the OpenAI-shaped body
 // writeJSONError produces.
 func TestAnthropicMessagesRateLimitErrorEnvelope(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-rl", 1, `"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]`)) +
 		testutil.SSEEvent(chunk("chatcmpl-rl", 1, `"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
@@ -697,7 +689,7 @@ func TestAnthropicMessagesRateLimitErrorEnvelope(t *testing.T) {
 // /v1/messages request whose upstream 200 body fails to decode gets a 502 with
 // an Anthropic error envelope (api_error), not an OpenAI-shaped body.
 func TestAnthropicMessagesDecodeErrorEnvelope(t *testing.T) {
-	mock := testutil.NewMock()
+	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = "data: {not-json}\n\ndata: [DONE]\n\n"
 	ts, _ := newTestServer(t, nil, mock)

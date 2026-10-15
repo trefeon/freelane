@@ -10,7 +10,7 @@ import (
 
 // RegisterAdminRoutes mounts every dashboard.AdminRoutes row on the mux.
 // Each row's Auth level selects the wrapping middleware stack it has always
-// carried (see dashboard.AdminRoute for the level semantics); POST and
+// carried (see dashboard.AdminRoute for the level semantics); POST, PUT and
 // DELETE rows are additionally wired through the CSRF gate. A row whose
 // Path has no handler mapping panics — the table and the mapper ship as
 // one commit.
@@ -59,20 +59,10 @@ func (a *adminHandlers) routeHandler(r dashboard.AdminRoute, d *dashboard.Dashbo
 		return http.HandlerFunc(a.handleAdminLogin)
 	case "POST /admin/logout":
 		return http.HandlerFunc(a.handleAdminLogout)
-	case "GET /admin/api/overview":
-		return d.APIHandler("overview")
-	case "GET /admin/api/tokens":
-		return d.APIHandler("tokens")
 	case "GET /admin/api/events":
 		return http.HandlerFunc(d.HandleEvents)
-	case "GET /admin/api/probe-status":
-		return d.APIHandler("probe-status")
-	case "GET /admin/api/models":
-		return d.APIHandler("models")
 	case "GET /admin/api/traces":
 		return d.APIHandler("traces")
-	case "GET /admin/api/setup":
-		return d.APIHandler("setup")
 	case "GET /admin/api/config":
 		return d.APIHandler("config")
 	case "GET /admin/api/config/meta":
@@ -89,10 +79,6 @@ func (a *adminHandlers) routeHandler(r dashboard.AdminRoute, d *dashboard.Dashbo
 		return http.HandlerFunc(a.handlePageStatePut)
 	case "GET /admin/api/logs":
 		return d.APIHandler("logs")
-	case "GET /admin/api/quota/history":
-		return d.APIHandler("quota/history")
-	case "GET /admin/api/maturity/history":
-		return d.APIHandler("maturity/history")
 	case "GET /admin/api/logs/history":
 		return d.APIHandler("logs/history")
 	case "GET /admin/api/logs/rollup":
@@ -105,22 +91,12 @@ func (a *adminHandlers) routeHandler(r dashboard.AdminRoute, d *dashboard.Dashbo
 		return http.HandlerFunc(d.APIActivityRollup)
 	case "GET /admin/api/activity/top":
 		return http.HandlerFunc(d.APIActivityTop)
-	case "GET /admin/api/metrics":
-		return d.APIHandler("metrics")
 	case "GET /admin/api/usage":
 		return d.APIHandler("usage")
 	case "GET /admin/api/version":
 		return http.HandlerFunc(d.APIVersion)
 	case "GET /admin/api/auth/status":
 		return http.HandlerFunc(a.handleAdminAuthStatus)
-	case "GET /admin/api/notices":
-		return d.APIHandler("notices")
-	case "GET /admin/api/ads/summary":
-		return d.APIHandler("ads/summary")
-	case "GET /admin/api/ads/legs":
-		return d.APIHandler("ads/legs")
-	case "GET /admin/api/pool/next-account":
-		return http.HandlerFunc(d.APINextAccount)
 	case "GET /admin/api/config/defaults":
 		return http.HandlerFunc(d.APIConfigDefaults)
 	case "GET /admin", "GET /admin/", "GET /admin/tokens", "GET /admin/models", "GET /admin/traces",
@@ -139,46 +115,12 @@ func (a *adminHandlers) routeHandler(r dashboard.AdminRoute, d *dashboard.Dashbo
 		})
 	case "POST /admin/playground/chat":
 		return http.HandlerFunc(a.handlePlaygroundChat)
-	case "POST /admin/login/start":
-		return http.HandlerFunc(a.handleLoginStart)
-	case "GET /admin/login/status":
-		return http.HandlerFunc(a.handleLoginStatus)
 	case "POST /admin/config":
 		return http.HandlerFunc(a.handleConfigSave)
-	case "POST /admin/tokens/{id}/unlock":
-		return http.HandlerFunc(a.handleTokenUnlock)
-	case "POST /admin/tokens/{id}/lock":
-		return http.HandlerFunc(a.handleTokenLock)
-	case "POST /admin/tokens/{id}/unlock-lock":
-		return http.HandlerFunc(a.handleTokenUnlockLock)
-	case "POST /admin/tokens/{id}/finish":
-		return http.HandlerFunc(a.handleTokenFinish)
-	case "POST /admin/tokens/{id}/drop-session":
-		return http.HandlerFunc(a.handleTokenDropSession)
-	case "POST /admin/tokens/{id}/refund-refresh":
-		return http.HandlerFunc(a.handleTokenRefundRefresh)
-	case "POST /admin/tokens/{id}/test":
-		return http.HandlerFunc(a.handleTokenTest)
-	case "POST /admin/tokens/test-all":
-		return http.HandlerFunc(a.handleTokensTestAll)
-	case "POST /admin/tokens/streak-touch":
-		return http.HandlerFunc(a.handleTokensStreakTouch)
-	case "POST /admin/tokens/{id}/session":
-		return http.HandlerFunc(a.handleTokenSpawnSession)
-	case "POST /admin/tokens/add":
-		return http.HandlerFunc(a.handleTokenAdd)
-	case "POST /admin/tokens/remove":
-		return http.HandlerFunc(a.handleTokenRemove)
-	case "POST /admin/tokens/swap":
-		return http.HandlerFunc(a.handleTokenSwap)
-	case "POST /admin/diag":
-		return http.HandlerFunc(a.handleDiag)
 	case "POST /admin/api/change-password":
 		return http.HandlerFunc(a.HandleAdminChangePassword)
 	case "POST /admin/api/require-login":
 		return http.HandlerFunc(a.handleAdminRequireLogin)
-	case "POST /admin/smoke":
-		return http.HandlerFunc(a.HandleSmoke)
 	case "POST /admin/restart":
 		return http.HandlerFunc(a.handleAdminRestart)
 	case "GET /admin/assets/":

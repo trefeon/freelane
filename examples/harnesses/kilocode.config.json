@@ -5,13 +5,13 @@
   // IMPORTANT: baseURL must include /v1 — Kilo appends /chat/completions
   // (or /responses for the "openai-responses" api) to it.
   "providers": {
-    "freebuff": {
-      "id": "freebuff",
+    "freelane": {
+      "id": "freelane",
       "name": "freelane",
       "baseURL": "http://127.0.0.1:3457/v1",
       "api": "openai-compatible-chat",
       "apiKey": "YOUR_KEY",
-      "models": ["deepseek/deepseek-v4-flash"]
+      "models": ["kilo/nvidia/nemotron-3-super-120b-a12b:free"]
     }
   }
 }

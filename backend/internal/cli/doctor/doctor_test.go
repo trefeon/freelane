@@ -1,109 +1,69 @@
 package doctor
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"freelane/backend/internal/egress"
+	"freelane/backend/internal/config"
 	"freelane/backend/internal/testutil"
 )
 
-// TestDoctorEgressProbeParsesTrace guards the doctor's region probe: a
-// direct probe against a local trace-style endpoint must return the parsed
-// ip= and loc= values, the same parse the region row reports. The probe
-// URL is redirected via egress.ProbeURL so no external network is touched.
-func TestDoctorEgressProbeParsesTrace(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/cdn-cgi/trace" {
-			t.Errorf("unexpected path %q", r.URL.Path)
+// TestEnvFileRow pins the .env line: a loaded file is named verbatim and
+// passes, while a missing .env lists the searched candidates and warns (that
+// is the line an operator with a silently ignored .env needs).
+func TestEnvFileRow(t *testing.T) {
+	line, warn := envFileRow(filepath.Join("etc", "freelane", ".env"))
+	if warn {
+		t.Errorf("loaded .env row = %q (warn=true), want no warning", line)
+	}
+	if !strings.Contains(line, filepath.Join("etc", "freelane", ".env")) {
+		t.Errorf("loaded .env row %q does not name the file", line)
+	}
+
+	line, warn = envFileRow("")
+	if !warn {
+		t.Errorf("missing .env row = %q (warn=false), want a warning", line)
+	}
+	for _, cand := range config.EnvFileCandidates() {
+		if !strings.Contains(line, cand) {
+			t.Errorf("missing .env row %q does not list the searched candidate %q", line, cand)
 		}
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("ip=203.0.113.7\nloc=JP\n"))
-	}))
-	defer ts.Close()
-
-	orig := egress.ProbeURL
-	egress.ProbeURL = ts.URL + "/cdn-cgi/trace"
-	defer func() { egress.ProbeURL = orig }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	res := egress.Probe(ctx, egress.DirectDialer(5*time.Second), 5*time.Second)
-	if res.Err != nil {
-		t.Fatalf("direct probe failed: %v", res.Err)
-	}
-	if res.IP != "203.0.113.7" || res.Country != "JP" {
-		t.Errorf("Probe = ip %q loc %q, want 203.0.113.7 / JP", res.IP, res.Country)
 	}
 }
 
-// TestEgressRegionRow guards the doctor row rendering: a cached direct
-// result prints "Egress region: <country> (<ip>)", while a failed or
-// missing probe prints an "(unavailable)" warning line.
-func TestEgressRegionRow(t *testing.T) {
-	c := egress.NewCache()
-	c.Set("direct", egress.Result{IP: "1.2.3.4", Country: "US"})
-	line, warn := egressRegionRow(c)
-	if warn || line != "Egress region: US (1.2.3.4)" {
-		t.Errorf("row = %q (warn=%v), want success row", line, warn)
+// TestDBPathRow pins the settings-store line: an existing directory passes, a
+// missing one is reported (the store creates it on first boot), and a path
+// whose directory is a FILE cannot hold the DB and therefore warns.
+func TestDBPathRow(t *testing.T) {
+	dir := t.TempDir()
+
+	line, warn := dbPathRow(filepath.Join(dir, "freelane.db"))
+	if warn {
+		t.Errorf("existing dir row = %q (warn=true), want no warning", line)
 	}
 
-	c = egress.NewCache()
-	c.Set("direct", egress.Result{Err: context.DeadlineExceeded})
-	line, warn = egressRegionRow(c)
-	if !warn || !strings.Contains(line, "unavailable") || !strings.Contains(line, "context deadline exceeded") {
-		t.Errorf("failed-probe row = %q (warn=%v), want unavailable warning with reason", line, warn)
+	line, warn = dbPathRow(filepath.Join(dir, "nested", "freelane.db"))
+	if warn {
+		t.Errorf("missing dir row = %q (warn=true), want no warning (created on first boot)", line)
+	}
+	if !strings.Contains(line, "does not exist yet") {
+		t.Errorf("missing dir row %q does not say the directory is created on first boot", line)
 	}
 
-	c = egress.NewCache() // no entry at all
-	line, warn = egressRegionRow(c)
-	if !warn || !strings.Contains(line, "unavailable") {
-		t.Errorf("empty-cache row = %q (warn=%v), want unavailable warning", line, warn)
+	file := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestTokenFormatWarn pins the doctor's per-token format checks: a "Bearer "
-// prefix (the token value must be bare in .env) and the cb_xxx/cb_yyy
-// placeholders are flagged with the 1-based token number; valid tokens warn
-// nothing.
-func TestTokenFormatWarn(t *testing.T) {
-	cases := []struct {
-		name string
-		idx  int
-		tok  string
-		want string
-	}{
-		{"valid", 0, "cb_real_token_abc", ""},
-		{"bearer prefix", 1, "Bearer cb_abc", "starts with 'Bearer ' prefix"},
-		{"bearer prefix lowercase", 2, "bearer xyz", "starts with 'Bearer ' prefix"},
-		{"placeholder xxx", 3, "cb_xxx", "placeholder string"},
-		{"placeholder yyy", 4, "cb_yyy", "placeholder string"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := tokenFormatWarn(tc.idx, tc.tok)
-			if tc.want == "" {
-				if got != "" {
-					t.Errorf("tokenFormatWarn(%d, %q) = %q, want empty", tc.idx, tc.tok, got)
-				}
-				return
-			}
-			if !strings.Contains(got, tc.want) || !strings.Contains(got, "#"+strconv.Itoa(tc.idx+1)) {
-				t.Errorf("tokenFormatWarn(%d, %q) = %q, want %q with token #%d", tc.idx, tc.tok, got, tc.want, tc.idx+1)
-			}
-		})
+	line, warn = dbPathRow(filepath.Join(file, "freelane.db"))
+	if !warn || !strings.Contains(line, "not a directory") {
+		t.Errorf("file-as-dir row = %q (warn=%v), want a warning naming the non-directory", line, warn)
 	}
 
-	if w := emptyPoolWarning(); !strings.Contains(w, "AUTH_TOKENS is empty") {
-		t.Errorf("emptyPoolWarning = %q, want the empty-AUTH_TOKENS warning", w)
+	if line, warn := dbPathRow("freelane.db"); warn {
+		t.Errorf("bare filename row = %q (warn=true), want no warning", line)
 	}
 }
 
@@ -117,109 +77,16 @@ func TestDoctorSummary(t *testing.T) {
 	}
 }
 
-// TestSharedSubnetworkAdvisory pins the issue #140 print: every pooled
-// token in one deployment shares one egress /24, so the doctor always
-// prints a shared-network advisory when 2+ tokens are configured. Single-
-// token deployments print nothing extra (the correlation is trivially below
-// upstream's 8-account cap).
-func TestSharedSubnetworkAdvisory(t *testing.T) {
-	tokens := []string{"tok-1", "tok-2", "tok-3"}
-	cases := []struct {
-		name  string
-		toks  []string
-		wantN int
-	}{
-		{"single token, no advisory", []string{"tok-1"}, 0},
-		{"two tokens, advisory fires", tokens[:2], 2},
-		{"three tokens, advisory counts", tokens, 3},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			n := len(tc.toks)
-			shouldFire := n >= 2
-			if shouldFire != (tc.wantN >= 2) {
-				t.Fatalf("case %q: shouldFire=%v wantN=%d", tc.name, shouldFire, tc.wantN)
-			}
-		})
-	}
-}
-
-// TestQuotaSuffix pins the ADR-0027 -test-token behavior: the success line
-// carries no session-count readout (no used/limit, period, or reset), even
-// when the probe response carries rateLimitsByModel. Deliberate divergence
-// from the pre-0027 " — quota: 2/5 pacific_day, resets …" rendering,
-// recorded in ADR-0027.
-func TestQuotaSuffix(t *testing.T) {
-	got := tokenOKLine()
-	if want := "freelane: token OK"; got != want {
-		t.Errorf("tokenOKLine() = %q, want %q", got, want)
-	}
-	for _, banned := range []string{"quota:", "pacific_day", "pacific_week", "resets", "/5", "/3"} {
-		if strings.Contains(got, banned) {
-			t.Errorf("tokenOKLine() = %q, must not contain count copy %q (ADR-0027)", got, banned)
-		}
-	}
-}
-
-// TestDoctorTargetHost is the S1 regression: an UPSTREAM_BASE_URL carrying
-// an explicit port must yield the bare host for the doctor's DNS/TLS
-// checks ("host:8443" would NXDOMAIN LookupHost and fail tls.Dial with
-// "too many colons in address"). Unparseable or hostless URLs fall back to
-// the default host.
-func TestDoctorTargetHost(t *testing.T) {
-	cases := []struct{ name, upstream, want string }{
-		{"bare host", "https://www.codebuff.com", "www.codebuff.com"},
-		{"bare host with path", "https://www.codebuff.com/", "www.codebuff.com"},
-		{"explicit port", "https://host:8443", "host"},
-		{"explicit port with path", "https://host:8443/v1", "host"},
-		{"ipv4 with port", "http://127.0.0.1:8080/v1", "127.0.0.1"},
-		{"ipv6 with port", "https://[::1]:8443", "::1"},
-		{"empty falls back", "", "www.codebuff.com"},
-		{"unparseable falls back", "not a url", "www.codebuff.com"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := doctorTargetHost(tc.upstream); got != tc.want {
-				t.Errorf("doctorTargetHost(%q) = %q, want %q", tc.upstream, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestDoctorTargetPort pins the TLS-check port derivation: an explicit port
-// on UPSTREAM_BASE_URL must be probed (https://host:8443 → "8443"), while a
-// URL without one — and any fallback case — keeps the default "443" so the
-// stock codebuff.com behavior is unchanged.
-func TestDoctorTargetPort(t *testing.T) {
-	cases := []struct{ name, upstream, want string }{
-		{"bare host defaults 443", "https://www.codebuff.com", "443"},
-		{"bare host with path", "https://www.codebuff.com/", "443"},
-		{"explicit port", "https://host:8443", "8443"},
-		{"explicit port with path", "https://host:8443/v1", "8443"},
-		{"ipv4 with port", "http://127.0.0.1:8080/v1", "8080"},
-		{"ipv6 with port", "https://[::1]:8443", "8443"},
-		{"empty falls back", "", "443"},
-		{"unparseable falls back", "not a url", "443"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := doctorTargetPort(tc.upstream); got != tc.want {
-				t.Errorf("doctorTargetPort(%q) = %q, want %q", tc.upstream, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestRunDoctorBrokenConfigExits1 pins the doctor's config-failure path
-// end to end: a missing config file prints "[FAIL] Config loading failed",
-// a summary line, and exits 1 — before any DNS/TLS/egress probe runs (the
-// path is fully hermetic: no network touch). runDoctor os.Exit(1)s, so it
+// TestRunDoctorBrokenConfigExits1 pins the doctor's config-failure path end to
+// end: a missing config file prints "[FAIL] Config loading failed", a summary
+// line, and exits 1 — before any other check runs (the path is fully
+// hermetic: no network touch and no listen attempt). Run os.Exit(1)s, so it
 // runs in a re-exec'd helper process.
 func TestRunDoctorBrokenConfigExits1(t *testing.T) {
 	if os.Getenv("GO_WANT_DOCTOR_HELPER") == "1" {
 		testutil.UnsetConfigEnv(t)
 		Run(filepath.Join(t.TempDir(), "missing-config.json"))
-		return // unreachable: runDoctor os.Exit(1)s
+		return // unreachable: Run os.Exit(1)s
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRunDoctorBrokenConfigExits1$")
 	cmd.Env = append(os.Environ(), "GO_WANT_DOCTOR_HELPER=1")

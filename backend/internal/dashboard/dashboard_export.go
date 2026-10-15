@@ -29,16 +29,10 @@ func renderEnvExport(cfg *config.Config) string {
 	for _, entry := range cfg.Data() {
 		val := entry.Value
 		switch entry.Key {
-		case "AUTH_TOKENS":
-			val = strings.Join(cfg.AuthTokens, ",")
 		case "API_KEYS":
 			val = strings.Join(cfg.APIKeys, ",")
 		case "ADMIN_TOKEN":
 			val = cfg.AdminToken
-		case "WEBHOOK_URL":
-			val = cfg.WebhookURL
-		case "UPSTREAM_EGRESS_PROXY":
-			val = cfg.UpstreamEgressProxy
 		}
 		b.WriteString(entry.Key + "=" + val + "\n")
 	}

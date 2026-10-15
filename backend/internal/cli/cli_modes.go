@@ -3,14 +3,13 @@
 // admin cleartext warning, and the per-mode exclusivity warning.
 //
 // The diagnostic per-mode logic lives in sibling subpackages (doctor, port);
-// operator one-offs (setup, update, service, refreshtoken) live behind
+// operator one-offs (setup, update, service) live behind
 // backend/cmd/freelane-ops. Each main.go is a thin flag parser that
 // dispatches to whichever mode is selected and maps the returned exit code
 // to os.Exit.
 package cli
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -19,19 +18,13 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
-	// Embed the IANA tzdata so NextPacificMidnight keeps exact DST math on
-	// minimal images (alpine:3.20 has no /usr/share/zoneinfo) and Windows
-	// hosts without the timezone registry entries. Without this, Pacific
-	// resets fall back to a month-based approximation.
+	// Embed the IANA tzdata so minimal images (alpine:3.20 has no
+	// /usr/share/zoneinfo) and Windows hosts without the timezone registry
+	// entries keep exact zone math.
 	"freelane/backend/internal/cli/port"
-	"freelane/backend/internal/pool"
-	"freelane/backend/internal/registry"
 	"freelane/backend/internal/telemetry"
 	_ "time/tzdata"
-
-	history "freelane/backend/internal/store"
 )
 
 // stderrIsCharDevice reports whether stderr is a character device (an
@@ -55,15 +48,15 @@ func adminTokenCleartextWarning(adminToken, listenAddr string) string {
 	return "ADMIN_TOKEN is set but LISTEN_ADDR binds a non-loopback interface and the proxy does not serve TLS — the admin login POST and session cookie travel in cleartext. Bind LISTEN_ADDR to a loopback address (e.g. 127.0.0.1:3457) or terminate TLS in front of the proxy"
 }
 
-// openAPIWarning returns the startup warning for a pooled deployment whose
-// /v1 surface is reachable without client credentials: AUTH_TOKENS set, no
-// API_KEYS, non-loopback LISTEN_ADDR. Empty when there is nothing to warn
-// about (no servable tokens, API_KEYS set, or loopback-only listen).
-func openAPIWarning(authTokens, apiKeys []string, listenAddr string) string {
-	if len(authTokens) == 0 || len(apiKeys) > 0 || listenIsLoopback(listenAddr) {
+// openAPIWarning returns the startup warning for a deployment whose /v1
+// surface is reachable without client credentials: no API_KEYS and a
+// non-loopback LISTEN_ADDR. Empty when there is nothing to warn about
+// (API_KEYS set, or loopback-only listen).
+func openAPIWarning(apiKeys []string, listenAddr string) string {
+	if len(apiKeys) > 0 || listenIsLoopback(listenAddr) {
 		return ""
 	}
-	return "AUTH_TOKENS is set but API_KEYS is empty and LISTEN_ADDR binds a non-loopback interface — the /v1 API and the token pool are open to the network. Set API_KEYS or bind LISTEN_ADDR to a loopback address (e.g. 127.0.0.1:3457)"
+	return "API_KEYS is empty and LISTEN_ADDR binds a non-loopback interface — the /v1 API is open to the network. Set API_KEYS or bind LISTEN_ADDR to a loopback address (e.g. 127.0.0.1:3457)"
 }
 
 // listenIsLoopback reports whether a LISTEN_ADDR binds only loopback
@@ -175,32 +168,6 @@ func ignoredExeAdjacentEnv(cwd, exePath string) string {
 	return p
 }
 
-// refreshLoop refreshes the registry immediately, then every interval.
-// Refresh failures keep the previous state (the fallback at boot); the next
-// tick retries.
-func refreshLoop(ctx context.Context, logger *slog.Logger, reg *registry.Registry, interval time.Duration) {
-	logRegistryRefresh(ctx, logger, reg)
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			logRegistryRefresh(ctx, logger, reg)
-		}
-	}
-}
-
-func logRegistryRefresh(ctx context.Context, logger *slog.Logger, reg *registry.Registry) {
-	// Success is logged inside Registry.Refresh (agents/models/ms); only the
-	// failure path lives here so refresh failures stay visible at the caller.
-	if err := reg.Refresh(ctx); err != nil {
-		logger.Warn("registry refresh failed; keeping previous state", "err", err)
-	}
-}
-
 // printPortInUseHint writes the actionable port-conflict message to stderr.
 // On an interactive console (stderr is a char device — the double-clicked
 // EXE case) it holds the window open until Enter so the message is readable.
@@ -232,24 +199,3 @@ func printPortInUseHint(addr string, err error) {
 
 // isWindows reports whether the process runs on Windows.
 func isWindows() bool { return runtime.GOOS == "windows" }
-
-// poolHistorySink adapts pool maturity events to the history store. It runs
-// on pool goroutines (maintain tick, admin handlers): single-row inserts,
-// never calls back into the pool, and no-ops without a store.
-type poolHistorySink struct {
-	st *history.Store
-}
-
-func (s *poolHistorySink) RecordMaturity(e pool.MaturityHistoryEvent) {
-	if s == nil || s.st == nil {
-		return
-	}
-	if err := s.st.RecordMaturity(history.MaturityEvent{
-		TS:       e.TS,
-		TokenIdx: e.TokenIdx,
-		Kind:     e.Kind,
-		Detail:   e.Detail,
-	}); err != nil {
-		slog.Warn("history maturity record failed", "err", err)
-	}
-}

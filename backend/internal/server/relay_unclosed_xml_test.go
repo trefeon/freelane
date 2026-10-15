@@ -13,17 +13,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"freelane/backend/internal/logring"
-	"freelane/backend/internal/upstream"
 )
 
 // TestRelayReviewFixUnclosedXMLFinishToolCalls pins P2-6: an XML tool call
@@ -372,85 +366,8 @@ func TestRelayReviewFixContinuationDropMapSemantics(t *testing.T) {
 	})
 }
 
-// TestRelayReviewFixRateLimitedLogLevel pins the log-level split: a routine
-// client-caused 429 rate_limited (daily session quota) logs at Info, while
-// upstream-class failures (bans) keep Warn. Pre-fix, both were Warn.
-func TestRelayReviewFixRateLimitedLogLevel(t *testing.T) {
-	logEntry := func(t *testing.T, code string) *logring.Entry {
-		t.Helper()
-		ring := logring.NewHandler(slog.NewTextHandler(io.Discard, nil), 500)
-		s := &Server{logger: slog.New(ring)}
-		var err error
-		switch code {
-		case "rate_limited":
-			err = &upstream.RateLimitError{RetryAfter: time.Minute, Window: "reset", Body: "daily quota exhausted"}
-		case "account_banned":
-			err = &upstream.BanError{ResumesAt: time.Now().Add(time.Hour), Body: `{"status":"banned"}`}
-		default:
-			t.Fatalf("unknown fixture code %q", code)
-		}
-		s.writeError(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil), err, "", nil)
-		for i, e := range ring.Recent(500) {
-			if e.Message != "request failed" {
-				continue
-			}
-			for _, f := range e.Fields {
-				if f == "code="+code {
-					return &ring.Recent(500)[i]
-				}
-			}
-		}
-		return nil
-	}
-
-	t.Run("rate_limited logs at Info", func(t *testing.T) {
-		e := logEntry(t, "rate_limited")
-		if e == nil {
-			t.Fatal("request failed entry missing for rate_limited")
-			return
-		}
-		if e.Level != "INFO" {
-			t.Errorf("rate_limited log level = %s, want INFO (routine client-caused 429)", e.Level)
-		}
-	})
-	t.Run("banned keeps Warn", func(t *testing.T) {
-		e := logEntry(t, "account_banned")
-		if e == nil {
-			t.Fatal("request failed entry missing for account_banned")
-			return
-		}
-		if e.Level != "WARN" {
-			t.Errorf("account_banned log level = %s, want WARN (upstream-class failure)", e.Level)
-		}
-	})
-}
-
-// TestRelayReviewFixCostModeHintMatchesValidator pins the out_of_credits
-// hint against the actual COST_MODE startup validation: valid values are
-// free or unset; any other value fails startup (the old text claimed a
-// typo routes requests as PAID, which startup validation now rejects).
-func TestRelayReviewFixCostModeHintMatchesValidator(t *testing.T) {
-	s := testRelayServer()
-	rec := httptest.NewRecorder()
-	s.writeError(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil),
-		&upstream.CreditsError{Body: "Out of credits"}, "", nil)
-
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-			Hint string `json:"hint"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("error body not JSON: %v: %s", err, truncateStr(rec.Body.String(), 400))
-	}
-	if body.Error.Code != "out_of_credits" {
-		t.Fatalf("code = %q, want out_of_credits", body.Error.Code)
-	}
-	if !strings.Contains(body.Error.Hint, "free or unset") || !strings.Contains(body.Error.Hint, "fails startup validation") {
-		t.Errorf("hint = %q, want the validator-accurate COST_MODE wording", body.Error.Hint)
-	}
-	if strings.Contains(body.Error.Hint, "routes requests as PAID") {
-		t.Errorf("hint = %q, still carries the stale typo-routes-as-PAID wording", body.Error.Hint)
-	}
-}
+// TestRelayReviewFixRateLimitedLogLevel and
+// TestRelayReviewFixCostModeHintMatchesValidator are retired with the pooled
+// writeError matrix: the per-code Info/Warn split and the pooled code hints
+// died with the pooled transport (docs/decisions/freebuff-removal.md). The
+// surviving error writers are pinned by the lane refusal tests.

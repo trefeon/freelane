@@ -5,5 +5,5 @@
   "apiProvider": "openai-compatible",
   "openAiBaseUrl": "http://127.0.0.1:3457/v1",
   "openAiApiKey": "YOUR_KEY",
-  "openAiModelId": "deepseek/deepseek-v4-flash"
+  "openAiModelId": "kilo/nvidia/nemotron-3-super-120b-a12b:free"
 }
