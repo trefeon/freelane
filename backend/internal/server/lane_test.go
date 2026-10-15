@@ -415,3 +415,40 @@ func TestLaneNonStreamingClientGetsJSON(t *testing.T) {
 		t.Errorf("the lane was asked for %q; a non-streaming client is answered from a streamed lane turn", recorded[0].Body)
 	}
 }
+
+// The built-in lane table is what a production boot installs: its rows must
+// appear on /v1/models with the measured spec lock, and the ids must resolve
+// through the same registry the dispatcher uses.
+func TestModelsSurfaceListsBuiltinLaneRows(t *testing.T) {
+	poolMock := testutil.NewMock()
+	reg, err := lanes.Builtins()
+	if err != nil {
+		t.Fatalf("lanes.Builtins() = %v", err)
+	}
+	ts := newLaneServer(t, reg, poolMock)
+
+	first := lanes.Kilo().Models[0]
+	wantID := lanes.Canonical("kilo", first.ID)
+	resp, data := doJSON(t, http.MethodGet, ts.URL+"/v1/models", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, data)
+	}
+	var envelope modelsEnvelope
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		t.Fatalf("unmarshal /v1/models: %v", err)
+	}
+	for i := range envelope.Data {
+		row := envelope.Data[i]
+		if row.ID != wantID {
+			continue
+		}
+		if row.Lane != "kilo" || row.OwnedBy != "kilo" || row.Status != "lane" {
+			t.Errorf("builtin row ownership = lane %q owned_by %q status %q, want kilo/kilo/lane", row.Lane, row.OwnedBy, row.Status)
+		}
+		if row.ContextLen <= 0 || row.MaxOutput <= 0 {
+			t.Errorf("builtin row spec lock = ctx %d out %d, want the measured positive numbers", row.ContextLen, row.MaxOutput)
+		}
+		return
+	}
+	t.Fatalf("/v1/models does not advertise the builtin lane model %q: %s", wantID, data)
+}

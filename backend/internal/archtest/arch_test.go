@@ -171,6 +171,7 @@ var allowed = map[string][]string{
 		"internal/clicreds",
 		"internal/config",
 		"internal/egress", // serve path starts the region tracker
+		"internal/lanes",  // serve wires the built-in keyless lane table (ADR keyless-lanes)
 		"internal/logring",
 		"internal/notify",
 		"internal/pool",

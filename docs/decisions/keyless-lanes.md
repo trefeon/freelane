@@ -215,3 +215,21 @@ header, and the per-request header map drops one if a caller tries.
 3. **Zen scope** — out of scope absent a written sign-off appended here.
 4. **Codex lane rows** — leave until a lane exists, or add the strict-envelope
    mapping now.
+
+## Iteration log
+
+- **Iteration 1 — 2026-10-15 — Kilo Gateway registered.** First live lane:
+  7 free models, spec-locked by live anonymous probe (context by recall,
+  output cap by acceptance bisect floored at the provider's own claim, effort
+  rungs, vision PNG probes). Ledger:
+  `devdocs/plans/keyless-lanes/kilo.md`; raw probe JSONs beside it.
+  No architectural change: the empty-table state is simply no longer the
+  shipped one. Code: `backend/internal/lanes/kilo.go` + `builtin.go`, boot
+  wiring in `cli/cli_serve.go`. Known gaps carried forward: Codex
+  strict-envelope lane rows (open item 4); the two router ids Kilo ships
+  (`kilo-auto/free`, `openrouter/free`) — deferred because the answering model
+  behind a router is not fixed; and four ids that answered but were blocked
+  from spec-locking the same day by provider overload / provider rate limits
+  (`nemotron-3-ultra-550b`, `laguna-s-2.1`, `laguna-xs-2.1`,
+  `step-5-preview`, plus daily-limit-blocked `inkling-small`) — each re-enters
+  via a follow-up probe.

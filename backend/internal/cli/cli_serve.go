@@ -23,6 +23,7 @@ import (
 	"freelane/backend/internal/clicreds"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/egress"
+	"freelane/backend/internal/lanes"
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/notify"
 	"freelane/backend/internal/pool"
@@ -446,7 +447,17 @@ func Serve(configPath string, verbose bool, version string) int {
 	if err != nil {
 		slog.Warn("dashboard login client unavailable (login wizard disabled)", "err", err)
 	}
-	serverOpts := []server.Option{server.WithLoginClient(loginClient)}
+	// Keyless lanes (ADR docs/decisions/keyless-lanes.md; ledger
+	// devdocs/plans/keyless-lanes/kilo.md): the built-in lane table ships
+	// with the gateway. A malformed built-in is a programmer error, so it
+	// aborts boot instead of silently serving a shortened catalog.
+	laneReg, err := lanes.Builtins()
+	if err != nil {
+		logger.Error("failed to build keyless lane table", "err", err)
+		holdForExitIfConsole()
+		return 1
+	}
+	serverOpts := []server.Option{server.WithLoginClient(loginClient), server.WithLanes(laneReg)}
 	// Dashboard history (ADR-0016): nil-safe, live-only views when unset.
 	serverOpts = append(serverOpts, server.WithHistory(histStore))
 	// Issue #50b: release update indicator — the dashboard badge compares
