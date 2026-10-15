@@ -1,183 +1,124 @@
 # freelane
 
-Go wire gateway in front of the upstream Freebuff service: pooled
-multi-account OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`,
-`GET /v1/models`) and Anthropic-compatible (`POST /v1/messages`) endpoints,
-an embedded Svelte dashboard at `/admin`, and automatic session lifecycle.
-(`freebucks` — with an *s* — is the upstream credit unit, wire fields
-`freebucks*`; runnable artifacts — module, binary, compose service, image —
-are all `freelane`.)
+Free-AI gateway with **no account, no sign-up and no API key**: it serves
+models from **keyless upstream lanes** — anonymous, credential-free upstreams
+— through OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`,
+`/v1/models`), Anthropic-compatible (`POST /v1/messages`,
+`POST /v1/messages/count_tokens`) surfaces, plus an embedded dashboard at
+`/admin`. (Runnable artifacts — module, binary, compose service, image — are
+all `freelane`.)
 
 ## What it is
 
-- **Translation gateway, not a model host.** Client surfaces are translated
-  to the upstream wire (`https://www.codebuff.com`, see
-  `backend/internal/upstream/`) and relayed back. Request layers top-down:
-  `server` → `pool` → `session`+`runs` → `upstream` → `convert`
-  (dependency layering enforced by
-  `backend/internal/archtest/arch_test.go`).
-- **Pool-only.** `Config.EffectiveMode()` always returns `"pooled"`
-  (`backend/internal/config/config.go`); every request draws from the
-  `AUTH_TOKENS` pool. When `API_KEYS` is set, only requests bearing one of
-  those keys are served (`401 invalid_api_key` otherwise,
-  `backend/internal/server/engine.go`); when empty, client auth is skipped
-  (`backend/internal/server/middleware_auth.go`). Bridge/hybrid/relay paths
-  were excised — see `docs/decisions/pool-only-removal.md`. (Older notes
-  naming bridge/hybrid modes predate that removal.)
-- **Dashboard** at `/admin` (Svelte 5 SPA, `frontend/`, committed bundle
-  `backend/internal/dashboard/dist/` is what the binary serves).
-  Health probe: `GET /healthz` → 200 (no auth, never rate-limited).
-- **Credit metering** follows the wire `prices` map (the sole cost source):
-  charged once per session-hour at session start, refunded on early session
-  `DELETE`, refilled at the daily reset the server advertises
-  (`resetTimeZone`/`resetAt` — the account's own local midnight; Pacific
-  midnight only on servers that omit the zone). The proxy's own counters
-  keep bucketing on the Pacific day (`pool/spend.go:bucketStart`).
+- **Keyless gateway, not a model host.** A client sends a model id; the id
+  resolves to the lane that owns it (`kilo/<upstream-id>` namespacing) and the
+  lane transport speaks that upstream's wire, then relays the answer back in
+  the client's own wire shape. One transport, one catalog — there is no other
+  route. Request layers: `server` → `lanes`/`lanewire`
+  (`backend/internal/archtest/arch_test.go` enforces the layering).
+- **No credential anywhere on the path.** A lane declares `Auth: none`; the
+  transport has no field a credential could be stored in and refuses a static
+  `Authorization` header. `API_KEYS` is an *optional* gate on *your own*
+  clients: when set, only requests bearing one of those keys are served
+  (`401 invalid_api_key` otherwise); empty means open.
+- **Catalog = the lane table** (`backend/internal/lanes`). `GET /v1/models`
+  renders exactly what is served, including the measured spec-lock numbers
+  (context the model demonstrably recalled, output cap the provider accepts,
+  tool/vision/effort support) — never a guessed entitlement. A model no lane
+  owns is `404 model_not_found`; `GET /v1/models/{id}` resolves any listed id.
+- **Dashboard** at `/admin` (Svelte 5 SPA, `frontend/`; the committed bundle
+  `backend/internal/dashboard/dist/` is what the binary serves). Health probe:
+  `GET /healthz` → 200 (`{status, uptime_seconds, models, lanes}`), and
+  `GET /metrics` exports Prometheus text (uptime, catalog/lane counts, local
+  rate-limit rejections, log-ring counters). Both are unauthenticated by
+  design.
 
 ## Quickstart
 
 ```sh
-cp .env.example .env   # then edit: AUTH_TOKENS, ADMIN_TOKEN, ...
+cp .env.example .env   # then edit: ADMIN_TOKEN, LISTEN_ADDR, ...
 task build             # frontend bundle + gateway binary (bin/freelane)
 task dev               # go run ./backend/cmd/freelane
 ```
 
 `task` targets are defined in `Taskfile.yml` (a `Makefile` mirror exists).
 With plain Go: `go build ./backend/...` — the gateway main package is
-`backend/cmd/freelane`.
+`backend/cmd/freelane`; operator one-offs (`-setup`, `-update`,
+`-install-service`) live in `backend/cmd/freelane-ops`.
 
 Run from GHCR (release image, no local build):
 
 ```sh
-cp .env.example .env   # then edit: AUTH_TOKENS, ADMIN_TOKEN, ...
-docker compose pull
+cp .env.example .env   # then edit: ADMIN_TOKEN, LISTEN_ADDR, ...
+VERSION=<release-tag> docker compose pull
 VERSION=<release-tag> docker compose up -d
 ```
 
-Pin `VERSION` to a release tag for a reproducible deploy, or leave it unset
-to follow `latest` (`image: ghcr.io/trefeon/freelane:${VERSION:-latest}`
-in `docker-compose.yml`). Or build locally: `docker compose up -d --build`.
+Pin `VERSION` to a release tag — **never run a bare `docker compose up`**, a
+`VERSION`-less up interpolates the stale `:latest` image
+(`image: ghcr.io/trefeon/freelane:${VERSION:-latest}` in
+`docker-compose.yml`). Or build locally: `docker compose up -d --build`.
 
 Then:
 
 - `GET http://localhost:3457/healthz` → 200
-- `GET http://localhost:3457/v1/models` → live model list
+- `GET http://localhost:3457/v1/models` → the served lane catalog
   (needs your `API_KEYS` key only when you set `API_KEYS`)
 - `http://localhost:3457/admin` → dashboard (login gate, factory password
   `123456` — rotate it before exposing the port)
 
-Defaults that matter (`.env.example`): `SAFE_MODE=true` (anti-ban preset),
-`COST_MODE=free` (anything else bills paid — fresh free accounts get
-`402 "Out of credits"`). Per-IP rate limiting is off by default
-(`RATE_LIMIT_PER_IP=0`; set it and `RATE_LIMIT_BURST` to enable).
-`LISTEN_ADDR=127.0.0.1:3457` is loopback-only; compose overrides it to
-`:3457` inside the container and maps `3457:3457` — note `/healthz` and
-`/metrics` are deliberately unauthenticated, so bind `127.0.0.1:3457:3457`
-on the host if you don't want them public. Optional TLS front:
+Defaults that matter (`.env.example`): `LISTEN_ADDR=127.0.0.1:3457` is
+loopback-only; compose overrides it to `:3457` inside the container and maps
+`3457:3457` — `/healthz` and `/metrics` are deliberately unauthenticated, so
+bind `127.0.0.1:3457:3457` on the host if you don't want them public. Per-IP
+rate limiting is off by default (`RATE_LIMIT_PER_IP=0`; set it and
+`RATE_LIMIT_BURST` to enable). Optional TLS front:
 `docker compose --profile https up -d` (Caddy, `DOMAIN=` for Let's Encrypt).
 
-Pool tokens come from a Freebuff account; the vendor went offline 2026-10-15
-and pooled mode is being excised — see `docs/decisions/freebuff-removal.md`.
+A first request (pick an id from `/v1/models`; `kilo/<id>` is the canonical
+form):
 
-## Modes
+```sh
+curl http://127.0.0.1:3457/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kilo/<model-id-from-/v1/models>","messages":[{"role":"user","content":"hi"}]}'
+```
 
-There is one mode: **pooled**. `AUTH_TOKENS` holds the upstream pool
-token(s); every client is served from this pool. `API_KEYS` is an optional
-client-credential gate, not a routing mode:
+## Models and lanes
 
-| Setup | Behavior |
+- Every served id is a registered lane model. The canonical client id is
+  `<lane>/<upstream-id>` (e.g. `kilo/liquid/lfm-2.5-2.6b:free`); a lane may
+  also publish a short alias, and a bare upstream id resolves while exactly
+  one lane owns it. Two lanes may legitimately carry the same upstream model,
+  so the namespaced id is canonical.
+- Reasoning-effort suffixes the client appends (`:high`, `(max)`) and Claude
+  Code's `[1m]` context marker are stripped before lookup; a lane model id
+  that the gateway's own resolver would rewrite is refused at registration.
+- `MODELS_ALLOW` gates lanes too: with it set, only the listed ids are
+  advertised and served (404 `model_not_found` for ids no lane owns, 400
+  `model_unavailable` for a known id outside the allowlist).
+- A lane is an **alternative, never a fallback**: the gateway never
+  re-routes a turn to another model or transport. A refusal surfaces with
+  the status that is actually true (below).
+- Ship state: the Kilo Gateway lane (`backend/internal/lanes/kilo.go`),
+  registered by `lanes.Builtins()` on the boot path. Adding a lane — and the
+  spec-lock probe doctrine every number in the table must pass — is in
+  **`docs/LANES.md`**; per-lane evidence ledgers live in the local dev trail
+  (`devdocs/plans/keyless-lanes/<lane>.md`).
+
+Lane refusals as the client sees them (`lanewire.Classify`):
+
+| Client sees | Meaning |
 |---|---|
-| `AUTH_TOKENS` set, `API_KEYS` set | Pool serving; clients must send a listed key (`Authorization: Bearer` or `x-api-key`), else `401` |
-| `AUTH_TOKENS` set, `API_KEYS` empty | Pool serving; no client auth |
-| `AUTH_TOKENS` empty | Errors only when CLI auto-discovery finds nothing: default `AUTO_DISCOVER_TOKEN=true` (`Config.AutoDiscoverToken` in `backend/internal/config/config.go`, catalog default `true` in `backend/internal/config/keycatalog.go`, resolved env-only in `backend/internal/config/config_load.go`) fills the pool from the official CLI login files — errors mean discovery found no credentials, or was suppressed via explicit-empty `AUTH_TOKENS=` / `AUTO_DISCOVER_TOKEN=false` |
+| `429` + the lane's own `Retry-After` (clamped to 5m) | the lane is throttled — the normal state of a free lane |
+| `502 lane_credential_required` | the lane started demanding a credential; the fault is the gateway's keyless invariant, not your request |
+| `403 region_blocked` | the lane refuses this region |
+| `400 content_filtered` | the lane's own moderation refused the content |
+| `400 model_unavailable` | the lane refused this model's request shape |
+| `502 lane_error` | upstream 5xx, transport failure, or an error frame inside a 200 stream — no content was produced; retry |
 
-Decision record: `docs/decisions/pool-only-removal.md`.
-
-## Client compatibility
-
-Point any OpenAI- or Anthropic-shaped agentic client at the proxy as a
-custom provider. The table below is the short form (no maintained
-per-client recipes — the table is the contract):
-
-| Client | Base URL | Auth | Notes |
-|---|---|---|---|
-| OMP / pi (OpenAI) | `http://HOST:3457/v1` | `Authorization: Bearer <proxy-key>` | compat baked at build; rerouting needs `registerProvider` |
-| OMP / pi (Anthropic) | `http://HOST:3457` (no `/v1`) | `x-api-key: <proxy-key>` | SDK appends `/v1/messages` |
-| claude-code | `ANTHROPIC_BASE_URL=http://HOST:3457` | `ANTHROPIC_API_KEY=<proxy-key>` | `cc_*` markers stripped (also server-side) |
-| codex | `base_url=http://HOST:3457/v1` in `config.toml` | `env_key` → proxy key | `wire_api="responses"`; `"chat"` is a hard config error |
-| opencode | `provider.<id>.options{baseURL:http://HOST:3457/v1,apiKey}` | `OPENCODE_API_KEY` or options | keep Responses item order + `reasoning_text` |
-| crush / kimi / jcode / goose / hermes | `*_BASE_URL=http://HOST:3457/v1` | corresponding key env → proxy key | never forward vendor env names upstream |
-| openclaw / openhands / swe-agent | `baseUrl/base_url/api_base=http://HOST:3457/v1` | `apiKey/api_key` → proxy key | keep tool history when trimming tools |
-
-Rules that hold for every client: OpenAI `baseUrl` includes `/v1`,
-Anthropic does not; `model` is any served model id (allowlist via
-`MODELS_ALLOW`, per-account pins via `PIN_MODEL`).
-
-**Translation notes** (rules in `docs/decisions/tool-name-translation.md`):
-
-- Non-OMP clients: **rename-only** — foreign tool names become the official
-  signature equivalents on the wire (`bash`→`run_terminal_command`,
-  `read`→`read_files`, `edit`→`str_replace`, `write`→`write_file`,
-  `grep`→`code_search`, `todo`→`write_todos`, `find`→`glob`,
-  `edit-diff`→`apply_patch`; `glob`/`web_search` are identity), client names
-  restored on every response path. Parameters pass through after structural
-  normalization — only names are rewritten.
-- OMP / pi-family: **floor-only replacement** — tool defs become exactly the
-  16 canonical CLI definitions plus the `end_turn` + `decide` pins (18 tools on
-  the wire: `floorOnlyOMP` in `backend/internal/convert/tools_floor.go`,
-  `injectEndTurnTool` in `backend/internal/convert/schemacache_endturn.go`,
-  pinned by `TestIRFloorGoldenShape` in
-  `backend/internal/convert/ir_wireproof_test.go`: 16 floor + `end_turn` +
-  `decide`); response args are reshaped to OMP shape (`tools_reshape.go`).
-  Zero foreign riders reach the wire — the upstream gate keys on tool
-  *definitions* (live bisect 2026-09-30).
-- Missing `end_turn` / `decide` pins are appended, never duplicated; `decide` is
-  stripped before egress (`backend/internal/upstream/clitools.go`).
-- `POST /v1/embeddings` answers `400 unsupported_endpoint` by design — this
-  proxy serves chat completions only. **gemini-cli is not usable** via its
-  gateway env (needs a `/v1beta` surface the proxy doesn't expose).
-
-## Dashboard
-
-Pages: overview, tokens (Accounts), plans (Models), activity (Logs), ads,
-settings, plus setup and a playground. Live updates ride SSE
-(`GET /admin/api/events`, polling fallback); per-page UI snapshots persist
-server-side (`GET`/`PUT /admin/api/pages/{id}`).
-
-Admin API groups (`backend/internal/dashboard/admin_wire.go`,
-`AdminAPIPaths`; machine schema at `backend/internal/dashboard/data/openapi.json`,
-emitted by `backend/cmd/openapi-emit`): `overview`, `tokens`, `models`,
-`traces`, `setup`, `config` (+ `config/meta`, the settings-form schema),
-`settings` (overlay save/reset), `pages`, `logs` (+ `history`, `rollup`,
-`export`/`import`), `quota/history`, `maturity/history`, `metrics`, `usage`,
-`version`, `events`, `auth/status`, `notices`, `ads/summary`, `ads/legs`,
-plus `POST /admin/diag` (config + upstream reachability checks),
-`change-password`, `require-login`, `smoke` (zero-cost probe), and
-`POST /admin/restart`.
-
-Auth: `ADMIN_TOKEN` (factory default `123456` — a startup warning prompts
-rotation). Leave empty only on loopback-only single-user installs. Set
-`DASHBOARD_ENABLED=false` to disable all `/admin` routes (404, headless).
-
-## Egress and country verdict
-
-Upstream resolves country from the **egress IP alone** — no client-settable
-field changes it, and VPN/proxy/Tor/hosting/relay egress reads as
-`anonymous_network`, which caps trust and gates full-access seats
-(`docs/TIERS.md` for the full/limited matrix).
-
-- Knobs that only align *consistency signals* (timezone header, locale):
-  `SESSION_TIMEZONE` (auto by default), `US_CONSISTENCY`. They never move an
-  ASN verdict.
-- `UPSTREAM_EGRESS_PROXY=http(s)|socks5://…` exits *every* upstream call
-  (admission, poll, chat, agent runs) through a clean directly-attributed
-  route. **Restart-only** (transport built once at startup); a relay that
-  looks like a relay reproduces the same refusal — the exit itself must read
-  clean. H2 rides the override.
-- Live workaround runbook (VPS egress flagged, WARP proxy-mode exit
-  verified `accessTier: full` 2026-09-30): **`docs/EGRESS.md`** —
-  `scripts/setup-warp-egress.sh` / `scripts/revert-warp-egress.sh`.
-  Re-check standing after any exit-IP change.
+Direct-only lanes never advise changing your egress: a lane with
+`DirectOnly` has no egress choice, so its refusal copy must not claim one.
 
 ## Configuration
 
@@ -185,95 +126,112 @@ field changes it, and VPN/proxy/Tor/hosting/relay egress reads as
 complete reference (every key); `.env.minimal` is the 6-key starter. The
 dashboard settings form schema is `GET /admin/api/config/meta`
 (`backend/internal/config/keycatalog.go`). Precedence, low to high:
-built-in defaults < JSON `-config` < `.env` < DB overlay < process env.
+built-in defaults < JSON `-config` < `.env` < DB overlay (dashboard-saved) <
+process env.
 
 | Area | Key knobs (defaults) |
 |---|---|
-| Pool | `AUTH_TOKENS` (empty serves errors only when CLI auto-discovery finds nothing), `API_KEYS` (empty = no client auth), `PIN_MODEL`, `MODELS_ALLOW` |
-| Safety | `SAFE_MODE=true` (anti-ban preset: 30m idle rotation, 200ms `REQUEST_JITTER`), `COST_MODE=free`, `TRANSIENT_RETRIES` (transport failures only — never 429/403/401), `ACTING_USER_ID` (leave empty; any foreign id is impersonation) |
-| Sessions | `SESSION_PERSIST=true` (restart resumes, `SESSION_STATE_FILE`, 0600, token never written), `SESSION_TIMEZONE` (auto), `US_CONSISTENCY=false`, `UPSTREAM_EGRESS_PROXY` (restart-only), `SESSION_PARK_ENABLED=true` (≤15m cooldowns park, fatal refusals stay terminal) |
-| Cost/queue | `SLOTS_PER_ACCOUNT=3`, `QUEUE_WAIT=30s`, `QUEUE_DEPTH=16`, `MAX_SPILL_ACCOUNTS=0`, `MATURITY_ENABLED=true` (nightly streak touch), `SMART_PROBE_ENABLED=true` (+ `SMART_PROBE_BACKOFF_MAX=30m`) |
-| Cooldowns | `COOLDOWN_*_MS` family (auth 30m, country-block 15m, ceiling 7d, `COOLDOWN_IP_MAX_READMITS=3` re-admits/Pacific day ±20% jitter) |
-| Access | `LISTEN_ADDR=127.0.0.1:3457`, `ADMIN_TOKEN=123456`, `DASHBOARD_ENABLED=true`, `RATE_LIMIT_PER_IP=0`, `HTTP_READ_TIMEOUT=60s` (restart-only) |
-| Observability | `LOG_LEVEL=debug` (built-in default in `backend/internal/config/keycatalog.go`; `.env.example` ships `info`), `LOG_FORMAT=text`, `LOG_ACCESS=true`, `DEBUG_DUMP=false` (redact-and-dump to `./dump/`, debugging only) |
-| Upstream | `UPSTREAM_BASE_URL=https://www.codebuff.com`, `REGISTRY_REFRESH`, `HTTP2_UPSTREAM` (false = force HTTP/1.1 escape hatch) |
-| Translation | `COMPRESS_PROMPT=false`, `CACHE_CONTROL_INJECTION=true`, `REASONING_IN_CONTENT=""` (built-in default empty = off in `backend/internal/config/keycatalog.go`; all **env-only**: inert as `.env` lines in native installs — export them; compose `env_file` exports them) |
+| Access | `LISTEN_ADDR=127.0.0.1:3457`, `ADMIN_TOKEN=123456`, `DASHBOARD_ENABLED=true`, `DASHBOARD_REQUIRE_LOGIN=true`, `DEVTOOLS_ENABLED=false`, `ADMIN_FORCE_SECURE_COOKIES=false`, `CORS_ALLOWED_ORIGIN=*`, `HTTP_READ_TIMEOUT=60s` (restart-only) |
+| Client auth / limits | `API_KEYS` (empty = open), `RATE_LIMIT_PER_IP=0`, `RATE_LIMIT_BURST=0` (0 = 2× the rate) |
+| Catalog | `MODELS_ALLOW` (empty = all served ids) |
+| Translation | `COMPRESS_PROMPT=false`, `CACHE_CONTROL_INJECTION=true`, `REASONING_IN_CONTENT=""` (empty = off; a word becomes the `<tag>`) |
+| Observability | `LOG_LEVEL=debug` (catalog default; `.env.example` ships `info`), `LOG_FORMAT=text`, `LOG_ACCESS=true`, `LOG_FILE=""` (restart-only) |
+| Store | `DB_PATH` (SQLite file; default `./data/freelane.db`, mode 0600 — it holds settings-overlay secrets) |
 
-First boot imports the effective config into the dashboard DB (`DB_PATH`,
-SQLite, mode `0600`) as `config:` overlay rows plus a
-`config:migrated_env_v1` marker — later boots are no-ops via the marker, and
-explicit process env still wins at runtime. Any `.env` knob must propagate
-dotenv → static → live → SSE hash → store refresh.
+First boot imports the effective config into the dashboard DB as `config:`
+overlay rows plus a `config:migrated_env_v1` marker — later boots are no-ops
+via the marker, and explicit process env still wins at runtime. Any `.env`
+knob must propagate dotenv → static → live → SSE hash → store refresh.
 
-## Sessions and metering
+## Client compatibility
 
-- Sessions are 1-hour, charged once at admission from the wire `prices` map;
-  early `DELETE` refunds; within the hour, re-admission on the same holder
-  costs nothing. The purchase claim (`cli:<uuid>`) is stable across rejoins;
-  on the dead-start 409 (`admission_attempt_closed`) refresh rotates the
-  persisted claim and retries admission **exactly once**
-  (`docs/decisions/claim-rotate-closed.md`).
-- Concurrency is slot-bound (`purchase_capacity` names the holder; the pool
-  sees it, never re-fights it). `model_unavailable` falls back to the
-  cheapest served unmetered row for the token's live meter; withdrawn ids
-  stay recognized and coerced, never deleted.
-- Streak/maturity automation (`MATURITY_*`) and the smart quota prober
-  (`SMART_PROBE_*`, session-less, Pacific-day scheduled) default ON; set
-  false to restore manual-only behavior. Retry/churn storms get accounts
-  banned — probe spaced, never in loops.
+Point any OpenAI- or Anthropic-shaped agentic client at the gateway as a
+custom provider. The table is the short form (the contract, not a set of
+maintained recipes):
+
+| Client | Base URL | Auth | Notes |
+|---|---|---|---|
+| OMP / pi (OpenAI) | `http://HOST:3457/v1` | `Authorization: Bearer <key-or-any>` | proxy key only when `API_KEYS` is set |
+| OMP / pi (Anthropic) | `http://HOST:3457` (no `/v1`) | `x-api-key: <key-or-any>` | SDK appends `/v1/messages` |
+| claude-code | `ANTHROPIC_BASE_URL=http://HOST:3457` | `ANTHROPIC_API_KEY=<key-or-any>` | |
+| codex | `base_url=http://HOST:3457/v1` in `config.toml` | `env_key` → proxy key | `wire_api="responses"`; a Codex `client_version` probe gets the strict model envelope |
+| opencode | `provider.<id>.options{baseURL,apiKey}` | options or env | |
+| Continue / aider | via `freelane-ops -setup` | — | the helper detects installed clients and offers to write the config (with a backup) |
+
+Rules that hold for every client: OpenAI `baseUrl` includes `/v1`, Anthropic
+does not; `model` is any served id (`MODELS_ALLOW` for the operator).
+`POST /v1/embeddings` answers `400 unsupported_endpoint` by design — this
+gateway serves chat completions only.
+
+## Dashboard
+
+An embedded Svelte 5 SPA at `/admin`: login, overview, the model catalog,
+request traces, a logs console with history/rollup/export and import, the
+config overlay editor (settings form schema from `/admin/api/config/meta`),
+metrics, a playground, and setup. Live updates ride SSE
+(`GET /admin/api/events`, polling fallback); per-page UI snapshots persist
+server-side (`GET`/`PUT /admin/api/pages/{id}`).
+
+The admin HTTP surface is one table — `admin_manifest.json`, embedded and
+parsed by `backend/internal/dashboard` — and the SPA endpoint map is checked
+against it by a parity test, so a route cannot exist on one side only.
+
+Auth: `ADMIN_TOKEN` (factory default `123456` — a startup warning prompts
+rotation). Leave empty only on loopback-only single-user installs. Set
+`DASHBOARD_ENABLED=false` to disable all `/admin` routes (404, headless).
+
+## Deploy and update
+
+- Image: `ghcr.io/trefeon/freelane:${VERSION:-latest}`; stable tags also
+  publish `1.9` / `1` aliases; prerelease tags publish nothing.
+- Compose keeps the live DB on the `db_data` volume
+  (`DB_PATH=/app/data/freelane.db` under compose); the bind checkout
+  (`.:/app/state`) is env/logs/legacy-migration source only.
+- Update sequence (read before every recreate): `docker compose stop` →
+  `scripts/backup-state.sh` → `VERSION=<tag> docker compose up -d` →
+  `ADMIN_TOKEN=… scripts/verify-state.sh` (healthz 200, wrong-token 401,
+  strict no-op boot, manifest counts). Never plain-`cp` a live DB trio; stop
+  first or use the backup script.
+- Service install / self-update / client setup: `freelane-ops`
+  (`-install-service`, `-update`, `-setup`).
 
 ## Development
 
-Operating guide: **`AGENTS.md`** (commands, lanes, CI, drift flow — not
+Operating guide: **`AGENTS.md`** (commands, lanes, CI, workflow — not
 repeated here). The short form:
 
-- Protected `main`: branch → PR → required checks green
-  (`dependency-review`, `frontend`, `golangci`, `test`) → squash merge.
-  (CodeQL `analyze` was removed: no GHAS on this repo. Delete the stale
-  required check in repo settings.) Conventional Commits. Never commit
-  secrets, `reference/`, or devdocs.
+- Protected `main`: branch → PR → checks → squash merge. Conventional
+  Commits. Never commit secrets, `reference/`, `reverse/`, or `devdocs/`.
+- The CI workflows target GitHub-hosted runners, and hosted jobs are
+  currently blocked by an account billing annotation (2026-10-16) — while
+  that lasts, the **recorded local gates are the merge gate** (see
+  `docs/CI.md`).
 - `task verify` is the fast gate (gofmt + vet + build + fast-tier tests +
-  frontend check/lint/format); `task test:fast|pool|server|e2e`, `task verify:full`
-  (race + e2e + dist freshness) above it. Hermetic: tests run with
-  `AUTH_TOKENS`/`ADMIN_TOKEN` unset. CI path-filters by domain (docs-only
-  PRs skip heavy suites); Windows-only flakes defer to Linux CI.
+  frontend check/lint/format); `task test:fast|lanes|server|e2e` are the
+  tiers, `task verify:full` (race + e2e + dist freshness) above it.
 - Frontend `dist/` is rebuilt (`npm --prefix frontend run build`) and
   committed whenever `frontend/src` changes — CI diffs bundle freshness.
-- Upstream sync/drift tooling was removed 2026-10-16 with the
-  Freebuff-removal workstream (`docs/decisions/freebuff-removal.md`).
-
-Key scripts: `install.sh`/`install.ps1`, `backup-state.sh` +
-`verify-state.sh` (update gate), `collect-debug.sh`.
+- Architecture is enforced: `backend/internal/archtest/arch_test.go` is an
+  allowlist; an unknown import edge fails loudly.
 
 ## Troubleshooting
 
-`bin/freelane -doctor` (or `POST /admin/diag` on a running server)
-covers environment + config + upstream reachability. For wire forensics:
-`DEBUG_DUMP=true` redacts and dumps to `./dump/`
-(`dump/session-*-admission.dump` carries the admission verdict).
+`bin/freelane -doctor` covers environment + config + DB-path diagnostics.
+For wire forensics, raise `LOG_LEVEL` (the log viewer keeps history) and use
+`scripts/chat-tools-probe.py` against a running gateway for a chat +
+tool-call round-trip check.
 
 | Symptom | Cause → fix |
 |---|---|
 | `401 invalid_api_key` on `/v1/*` | `API_KEYS` set but client key missing/wrong → send a listed key (`Bearer` or `x-api-key`); empty `API_KEYS` skips client auth |
-| `402 Out of credits` on fresh free accounts | `COST_MODE` ≠ free → must stay `free` |
-| `403 country_blocked` / `anonymous_network` | Egress IP verdict (terminal for this account+egress) → move egress (`UPSTREAM_EGRESS_PROXY`, `docs/EGRESS.md`); `US_CONSISTENCY` aligns signals only, never the verdict |
-| `403 banned` | Dead account → drop the token (dashboard), confirm with per-token Test / `-test-token` |
-| `409 purchase_capacity` / `purchase_in_use` | Seat held by another live session → wait for expiry/release; never re-fight a held seat |
-| `409 admission_attempt_closed` | Dead claim — auto-rotated once with one fresh-claim retry; if it persists, read the dump instead of retrying |
-| `429 ip_capped` | Too many distinct users on the egress IP: 3 re-admits per Pacific day, then midnight lock → spread accounts across clean exits |
-| `429 spend_limited` / `rate_limited` | Soft cooldowns, pool-owned → back off; smart-probe 429 doubling caps at `SMART_PROBE_BACKOFF_MAX` |
-| `503 The model is temporarily unavailable` | Upstream refusal, not capacity: rejected envelope (check tool defs — `docs/TIERS.md` §5), waiting room, or outside-hours (`deployment_outside_hours` is retryable) |
-| `model_unavailable` with `availableHours` | Paused window / plan gate → proxy falls back; withdrawn ids coerce, unknown ids refuse |
-| `GET /api/v1/me` → 401 on a healthy free token | Normal — `/me` is paid-only; the session GET is the authoritative free-tier probe (`docs/TIERS.md` §5) |
-| Dashboard login loops / cookie loss | Scheme mismatch — cookies adapt to the connection protocol (`X-Forwarded-Proto: https` behind a TLS front, or `ADMIN_FORCE_SECURE_COOKIES`) |
-
-Updates (read before every recreate): the live store is `DB_PATH` on the
-`db_data` volume (`/app/data/freebuff.db` under compose), the bind checkout
-is env/logs/legacy-migration source. Every update runs
-`docker compose stop` → `scripts/backup-state.sh` → `up -d --build` →
-`ADMIN_TOKEN=… scripts/verify-state.sh` (healthz 200 + wrong-token 401 +
-strict no-op boot + manifest counts). Never plain-`cp` a live DB trio;
-stop first or use the backup script.
+| `404 model_not_found` | an id no lane owns (or one the resolver rewrote) → list `/v1/models` |
+| `400 model_unavailable` | the id is served, but `MODELS_ALLOW` excludes it (or the lane refused the request shape) |
+| `429 rate_limit_exceeded` (local) | `RATE_LIMIT_PER_IP` is set and this IP exceeded it → back off; zero upstream traffic was spent |
+| `502 lane_credential_required` | the upstream stopped serving keyless models → operator action (the lane is misconfigured), not a client key |
+| `403 region_blocked` / `400 content_filtered` | the lane's own region/moderation verdict — a retry or another model, nothing to fix locally |
+| `502 lane_error` | upstream 5xx / transport failure / error frame inside a 200 stream — retry; a `429` is the lane's own throttle, respect its backoff |
+| `400 unsupported_endpoint` on `/v1/embeddings` | by design — chat completions only |
+| Dashboard login loops / cookie loss | scheme mismatch — cookies adapt to the connection protocol (`X-Forwarded-Proto: https` behind a TLS front, or `ADMIN_FORCE_SECURE_COOKIES`) |
 
 ## Repo map
 
@@ -281,46 +239,22 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 
 | Path | Job |
 |---|---|
-| `backend/cmd/freelane` | gateway entry (`-doctor`, `-test-token`, `-validate-tokens`, `-version`) |
-| `backend/cmd/freelane-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-refresh-token`, `-version`) |
-| `backend/cmd/openapi-emit`, `cmd/wiregen` | codegen (admin `openapi.json`; catalog/wirecodes/notices/toolmap) |
-| `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `anthropic*.go`, `engine*.go`) |
-| `backend/internal/pool` | multi-token front door (lease/acquire, routing, lifecycle, quarantine) |
-| `backend/internal/session`, `runs` | per-token admission/poll/persist; per-agent run lifecycle |
-| `backend/internal/upstream` | single-token wire client (transport/TLS/egress, chat envelope, session, ads, auth, `dump.go`, typed errors) |
-| `backend/internal/convert` | pure OpenAI normalization + tool-name translation + OMP floor/reshape |
-| `backend/internal/registry`, `modelcat`, `wirefacts` | model→agent mapping; generated picker mirror; pinned upstream snapshots + codegen contract |
+| `backend/cmd/freelane` | gateway entry (`-doctor`, `-version`, `-config`, `-v`) |
+| `backend/cmd/freelane-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-service-status`, `-version`) |
+| `backend/cmd/openapi-emit` | codegen (dashboard `openapi.json` from the admin manifest) |
+| `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `responses.go`, `anthropic*.go`, `lane.go` dispatch, `models.go`) |
+| `backend/internal/lanes` | the keyless lane table (leaf package; `kilo.go` = the shipped lane) |
+| `backend/internal/lanewire` | per-lane transport (headers, request build, refusal classification, SSE guard) |
+| `backend/internal/convert` | client-body normalization (the IR every surface reuses) |
 | `backend/internal/store`, `config`, `dashboard` | SQLite (schema v5) + settings overlay; load/validate/catalog; view models + committed `dist/` |
 | `frontend/` | Svelte 5 + Tailwind 4 SPA (`src/`, `e2e/`) |
-| `scripts/` | upstream sync/drift, token helpers, backup/verify, WARP egress, probes |
+| `scripts/` | install helpers, backup/verify state, `collect-debug.sh`, chat-tools probe |
 | `.env.example`, `.env.full-example`, `.env.minimal` | knob docs (placeholders only — real keys never tracked) |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 
-Docs index (mirrors the `docs/` tree):
+Docs index: `docs/REPO-MAP.md` (structure), `docs/LANES.md` (operators),
+`docs/CI.md` (CI + local gates), `docs/decisions/` (decision records).
 
-| Doc | Subject |
-|---|---|
-| `docs/UPSTREAM.md` | Vendor surface, wire order, pin procedure, port ledger (single upstream note) |
-| `docs/TIERS.md` | Full vs limited accounts + per-tier proxy handling + free-tier gate (§5) |
-| `docs/EGRESS.md` | Upstream country verdict + WARP workaround runbook (live) |
-| `docs/ANTI-BAN-DESIGN.md` | Anti-ban posture |
-| `docs/STREAMING-PERF.md` | Single-decode streaming + keepalive invariants |
-| `docs/REPO-MAP.md` | Full structure + request-flow guide |
-| `docs/FREE-TIER-GATE.md` | Free-tier gate probe + admission contract (live) |
-| `docs/ADS-TRACE.md` | Ads trace history (self-fenced) |
-| `docs/OMP-TRANSLATION.md` | OMP tool-translation canonical mapping (live) |
-| `docs/UPSTREAM-CARVE.md` | Upstream binary-carve method narrative |
-| `docs/VERSION-CHECK.md` | Version-gate trigger/reference for upstream drift |
-| `docs/DEPLOY-AUTO-REPIN.md` | Hands-free pin + pull + backup + verify deploy path |
-| `docs/DEV-IMPORT.md` | Dev-import ledger |
-| `docs/decisions/` | Publishable ADRs (index + house style in `docs/decisions/README.md`) |
-| `DESIGN.md` | Visual grammar (dashboard) |
-| `AGENTS.md` | Operator guide: commands, workflow, budgets, hygiene |
+## License
 
-## Contributing
-
-Protected `main`: branch → PR → green CI → squash merge, Conventional
-Commits. Read `AGENTS.md` first — it is the operating contract (lanes,
-dist freshness, drift serialization, public-repo hygiene). Never commit
-secrets: real keys live only in untracked `.env`/shell env; pre-push run
-`gitleaks git -v --redact .` + `gitleaks dir -v --redact .`.
+See `LICENSE`.

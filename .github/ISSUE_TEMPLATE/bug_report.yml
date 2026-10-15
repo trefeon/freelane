@@ -20,6 +20,11 @@ body:
     validations:
       required: true
   - type: input
+    id: model
+    attributes:
+      label: Model id and response (lane refusals)
+      placeholder: e.g. kilo/<model-id> -> 502 lane_error, or 429 with Retry-After
+  - type: input
     id: loglevel
     attributes:
       label: LOG_LEVEL / LOG_FORMAT in effect
@@ -54,7 +59,7 @@ body:
       label: Redaction checklist
       description: The proxy redacts secrets in logs — verify before pasting.
       options:
-        - label: No AUTH_TOKENS, API keys, or raw tokens included
+        - label: No ADMIN_TOKEN, API keys, or raw tokens included
           required: true
   - type: input
     id: env

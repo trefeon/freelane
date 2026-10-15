@@ -1,5 +1,5 @@
-# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
-# free). See .github/workflows/ci.yml and docs/CI.md.
+# Runner: GitHub-hosted `ubuntu-latest`; hosted jobs are billing-blocked on
+# this private repo. See .github/workflows/ci.yml and docs/CI.md.
 name: dependency-review
 
 on:

@@ -23,7 +23,7 @@ tasks:
       - npm --prefix frontend run dev
 
   frontend:check:
-    desc: Run frontend e2e tests (Playwright)
+    desc: Run the SPA end-to-end suite (Playwright; needs the built dist)
     cmds:
       - npm --prefix frontend run test:e2e
 

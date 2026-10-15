@@ -3,8 +3,8 @@
 # suite unfiltered before anything publishes: gofmt, build, race tests,
 # modules verify, golangci-lint, plus the SPA build + bundle freshness.
 #
-# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
-# free; see .github/workflows/ci.yml and docs/CI.md).
+# Runner: GitHub-hosted `ubuntu-latest`; hosted jobs are billing-blocked on
+# this private repo. See .github/workflows/ci.yml and docs/CI.md.
 name: verify-tag
 
 on:

@@ -1,7 +1,7 @@
 # Makefile — thin wrapper over Taskfile.yml (the canonical runner, issue #299).
 # `task --list` shows the full set; these mirrors exist only for muscle memory.
 
-.PHONY: all build web-build build-proxy test test-fast test-pool test-server test-e2e test-race lint web-dev dev-proxy verify verify-quick verify-full clean
+.PHONY: all build web-build build-proxy test test-fast test-lanes test-server test-e2e test-race lint web-dev dev-proxy verify verify-quick verify-full clean
 
 all: build
 
@@ -20,8 +20,8 @@ test:
 test-fast:
 	task test:fast
 
-test-pool:
-	task test:pool
+test-lanes:
+	task test:lanes
 
 test-server:
 	task test:server

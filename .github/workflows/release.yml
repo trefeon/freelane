@@ -18,8 +18,8 @@ concurrency:
 # publish anything (verify-tag.yml, unfiltered: gofmt, build, race tests,
 # modules verify, golangci-lint, SPA build + bundle freshness).
 #
-# Runner: GitHub-hosted `ubuntu-latest`. This repository is public, so
-# Actions minutes are free. The `docker` job needs QEMU binfmt registered
+# Runner: GitHub-hosted `ubuntu-latest`; hosted jobs are billing-blocked on
+# this private repo. The `docker` job needs QEMU binfmt registered
 # for its linux/arm64 leg; `docker/setup-qemu-action` does that in-job.
 # Artifact attestations are unaffected by where the build runs:
 # `actions/attest` signs with the job's OIDC token either way.

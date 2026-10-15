@@ -1,7 +1,7 @@
 name: e2e
 
-# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
-# free; see .github/workflows/ci.yml). The Playwright install step pulls its
+# Runner: GitHub-hosted `ubuntu-latest` (billing-blocked on this private
+# repo; see .github/workflows/ci.yml). The Playwright install step pulls its
 # browser bundle and system libraries through apt.
 on:
   push:

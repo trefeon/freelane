@@ -3,6 +3,15 @@
 Source of truth is `frontend/src/app.css`; this file states the rules.
 `MUST` / `MUST NOT` are gates for review. Items marked `SPEC` are documented
 and queued — implement only where zero-risk single-line, else document only.
+
+Scope note (2026-10-16): the gateway serves keyless lanes only — the
+pooled-era surfaces (accounts/tokens, maturity/allowances, plans and
+entitlements, session spawner, batch test, ads, credit quota bars) are being
+removed by the dashboard slice. Treat `SPEC` pointers into those components
+as historical: new UI work targets the surviving surfaces (overview,
+model/lane catalog, traces, logs, settings/config, playground) and MUST NOT
+copy pool-era shapes into them.
+
 Theme law: dark-only terminal cyber ops, obsidian surfaces, hairline borders,
 radius 3px buttons / 4px cards, accent `#28c244`/`#00ff66`, Geist + JetBrains
 Mono, no shadows beyond the focus ring + the `.led-critical` halo + the SPEC
@@ -263,8 +272,7 @@ one danger.
   correct, no change. Toasts (`stores/toast.js:7-10`: max 4 visible,
   10s auto-dismiss for every tone — only an explicit `sticky: true` opts out)
   mirror ONLY action receipts; contextual states (session-expired,
-  default-password, DB-overlay degraded, upstream drift, maturity
-  kill-switch) stay inline as `<Alert>`.
+  default-password, DB-overlay degraded) stay inline as `<Alert>`.
 - SPEC: `Toaster.svelte:60` `shadow-lg` MUST become a hairline
   `border-[var(--fp-border)]` (already present) with no shadow — the theme
   allows no shadow beyond the focus ring and the `.led-critical` halo.

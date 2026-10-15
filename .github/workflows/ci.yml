@@ -1,8 +1,8 @@
-# Runner: GitHub-hosted `ubuntu-latest`. This repository is public, so
-# Actions minutes are free, and hosted runners are the only kind that can
-# execute checks for a fork's pull requests — a self-hosted runner belongs
-# to the repository owner and is never dispatched for outside contributions.
-# job graph and what each job gates: docs/CI.md.
+# Runner: GitHub-hosted `ubuntu-latest`. NOTE (2026-10-16): this repository
+# is PRIVATE, so hosted minutes bill to the account — and hosted jobs are
+# currently blocked by an account billing hold (zero jobs start). Until that
+# clears, the online self-hosted runners are the only functioning CI path.
+# Job graph and what each job gates: docs/CI.md.
 name: CI
 
 on:
