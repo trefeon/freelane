@@ -1,5 +1,10 @@
 # ANTI-BAN design — what keeps accounts alive through this proxy
 
+> **Removal notice (2026-10-16):** the drift-bot flow this note referenced
+> was removed with the Freebuff-removal workstream
+> (`docs/decisions/freebuff-removal.md`); this note is scheduled for removal
+> with the wire client (slice S3).
+
 Threat model first, then the controls. Every claim cites code or observed
 wire behavior. Companion: `docs/UPSTREAM.md` §2 (what genuine clients do)
 and §3 (accepted gaps and why).

@@ -41,12 +41,6 @@ out/
 bin/
 tmp/
 .playwright-mcp/
-# Drift-classification run artifacts. Regenerated per run by
-# scripts/check-upstream.sh; a committed copy is always stale and reads as
-# a current claim in the public tree.
-/.drift-report.json
-/.exact-drift.json
-/.drift-tmp.*
 .ruff_cache/
 
 # ── build outputs (Go binaries) ──

@@ -55,16 +55,9 @@ with the job's OIDC token.
 
 ## Upstream drift
 
-`upstream-drift.yml` is the one automated path that proposes changes. A
-`version_gate` job runs first and only signals: `pinned_version`,
-`live_version`, `live_known`, `version_changed`, `skip`. The version signal
-never changes a script exit code — the gate lives in workflow `if:`
-conditions. Unknown live version fails open to a full classification run that
-opens no PRs. Merge order is wire → registry → dashboard, one green merge
-before the next.
-
-The workflow needs `Settings → Actions → General → "Allow GitHub Actions to
-create and approve pull requests"` enabled to open its own PRs.
+Removed 2026-10-16 with the Freebuff-removal workstream
+(`docs/decisions/freebuff-removal.md`): the vendor is dead and the wire
+client is scheduled for excision, so there is nothing left to drift.
 
 ## Running the same checks locally
 

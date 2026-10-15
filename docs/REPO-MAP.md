@@ -105,18 +105,10 @@ method), `decompile/` (binary-carve method), `re-kit/` (pinned findings),
 
 | Path | Job |
 |---|---|
-| `scripts/check-upstream.sh` | Canonical parity check (pins vs live clone) |
-| `scripts/review-wire-drift.sh` | Single drift classifier: default TSV mode + `--exact` export-level MODEL/PRICE/WIRE JSON report |
-| `scripts/drift-tui.sh` | Picker wireframe signal (classify BEFORE refreshing baseline) |
-| `scripts/sync-upstream.sh` | Registry sync (6 files + parity + tests) |
-| `scripts/repin-all.sh` | Atomic dual-pin bump (pins move together, never alone) |
-| `scripts/watch-freebuff-release.sh` | Release poller (infra cron): wakes `upstream-drift.yml` via `repository_dispatch` on wrapper bump |
-| `scripts/deploy-auto-repin.sh` | Hands-free path: pin + pull + backup + verify gate (cron; see `docs/DEPLOY-AUTO-REPIN.md`) |
-| `scripts/vendor-version.txt` + `wirefacts` snapshots | Dual pins (see upstream doc) |
+| (removed) drift/parity scripts | `check-upstream.sh`, `review-wire-drift.sh`, `drift-tui.sh`, `sync-upstream.sh`, `repin-all.sh`, `watch-freebuff-release.sh`, `deploy-auto-repin.sh`, `vendor-version.txt`, `wire-baseline.tsv` — deleted 2026-10-16 with the Freebuff-removal workstream (`docs/decisions/freebuff-removal.md`) |
 | `scripts/install.sh` / `install.ps1` (+`install.cmd` shim) | Install + token helpers (pooled-only, no bridge branches) |
 | `.github/workflows/ci.yml` | `changes` + `test` + `frontend` (build + dist freshness) + `lint` jobs, path-filtered |
 | `e2e.yml` / `dependency-review.yml` | SPA e2e (main/tags/dispatch), dependency review |
-| `upstream-drift.yml` | 12h cron: version_gate → drift → registry/port/notices/dashboard PRs, serial, never auto-merge |
 | `release.yml` | `v*` tags → shared verify → GoReleaser + SLSA → GHCR |
 | `Taskfile.yml` | Canonical runner (`verify`, `test:fast`, `test:pool/server/e2e`) |
 | `Dockerfile`, `docker-compose.yml` | Multi-stage build (`VERSION` ldflag), `db_data` volume + bind |

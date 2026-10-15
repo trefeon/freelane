@@ -1,5 +1,11 @@
 # Free-Tier Gate (verified live 2026-09-28/29/30; §1 + prices + probe modes re-pinned 2026-10-06 at HEAD `abc2a409`)
 
+> **Removal notice (2026-10-16):** the probe scripts this note references
+> (`free-tier-gate-probe.py`, `device-login.py`, `live-pool-smoke.py`) were
+> deleted with the Freebuff-removal workstream
+> (`docs/decisions/freebuff-removal.md`); this note is scheduled for removal
+> with the wire client (slice S3).
+
 How to tell a **proxy bug** apart from an **upstream refusal** on the free
 tier. All findings below were verified live against the real freebuff.com /
 codebuff.com legs; shapes only, no live tokens or ids.

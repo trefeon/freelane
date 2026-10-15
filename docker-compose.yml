@@ -13,13 +13,9 @@
 # VERSION=1.9.0; see .github/workflows/release.yml: stable tags publish
 # 1.9.0 + 1.9 + 1 + :latest, prereleases publish nothing).
 #
-# Hands-free path: scripts/deploy-auto-repin.sh (cron) does pin + pull +
-# backup + verify gate for you; see docs/DEPLOY-AUTO-REPIN.md.
-#
 # `latest` tag-sync belt-and-braces: after a manual pin, also run
 #   docker tag ghcr.io/trefeon/freelane:<tag> ghcr.io/trefeon/freelane:latest
 # so even an accidental bare `up` lands on the just-deployed build.
-# (The auto-repin script does this itself after every green deploy.)
 #
 # Load-bearing warnings (kept short on purpose — each one earned its line via an outage):
 #  1. VERSION-less `docker compose up` pulls stale `:latest` — always pin VERSION=x (proven revert cause).

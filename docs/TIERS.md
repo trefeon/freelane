@@ -1,5 +1,10 @@
 # Tiers — full vs limited accounts, and what the proxy spoofs per tier
 
+> **Removal notice (2026-10-16):** the pin files this note cites were
+> deleted with the Freebuff-removal workstream
+> (`docs/decisions/freebuff-removal.md`); this note is scheduled for removal
+> with the wire client (slice S3).
+
 Pins at HEAD `abc2a409`: vendor `0.2.12` (`scripts/vendor-version.txt`, single-value
 file); `upstream_sha 8d42f6d5257bb323282c7975f3203a382be1bcea`,
 `vendor_version 0.2.12`, `llm_providers_version 1.0.0`, `bun_version 1.3.14`

@@ -11,9 +11,9 @@
 
 paths:
   # Drop the shellcheck non-error tiers across every workflow. CI runners
-  # ship shellcheck, and it flags pre-existing cosmetics in the long run
-  # blocks of upstream-drift.yml (individual redirects -> SC2129,
-  # `A && B || C` -> SC2015). The defect class this gate exists for — a
+  # ship shellcheck, and it flags pre-existing cosmetics in long run
+  # blocks (individual redirects -> SC2129, `A && B || C` -> SC2015). The
+  # defect class this gate exists for — a
   # workflow GitHub refuses to PARSE — is always an error level and is still
   # reported, as is every warning; only `style` and `info` are dropped.
   #

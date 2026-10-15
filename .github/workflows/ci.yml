@@ -139,9 +139,9 @@ jobs:
   # Workflow syntax gate. GitHub rejects an invalid workflow file at parse
   # time with a 0s, zero-job failure on every push — invisible in the PR
   # checks, because the workflow never produced a job to report into. Two
-  # broken workflows (release.yml, upstream-drift.yml) sat that way for two
-  # weeks: no release and no drift detection ran, and nothing went red on
-  # the PR that broke them. actionlint catches the same class up front.
+  # broken workflows sat that way for two weeks: no release ever shipped,
+  # and nothing went red on the PR that broke them. actionlint catches the
+  # same class up front.
   workflows:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.workflows == 'true'

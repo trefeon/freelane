@@ -76,8 +76,8 @@ Defaults that matter (`.env.example`): `SAFE_MODE=true` (anti-ban preset),
 on the host if you don't want them public. Optional TLS front:
 `docker compose --profile https up -d` (Caddy, `DOMAIN=` for Let's Encrypt).
 
-Get pool tokens with `scripts/gen-freebuff-token.sh`;
-the device-code flow is `scripts/device-login.py start|poll`.
+Get pool tokens with the dashboard login wizard (open `/admin` and use
+"Add account").
 
 ## Modes
 
@@ -239,18 +239,11 @@ repeated here). The short form:
   PRs skip heavy suites); Windows-only flakes defer to Linux CI.
 - Frontend `dist/` is rebuilt (`npm --prefix frontend run build`) and
   committed whenever `frontend/src` changes — CI diffs bundle freshness.
-- Upstream sync: pins are `scripts/vendor-version.txt` + wire snapshots
-  (verified by `scripts/check-upstream.sh`); classify drift with
-  `scripts/review-wire-drift.sh` (default TSV, `--exact` for the
-  export-level JSON report) **before** refreshing baselines; merge drift
-  PRs strictly serially wire → registry → dashboard → re-pin. Status:
-  `docs/UPSTREAM.md`.
+- Upstream sync/drift tooling was removed 2026-10-16 with the
+  Freebuff-removal workstream (`docs/decisions/freebuff-removal.md`).
 
-Key scripts: `sync-upstream.sh`, `check-upstream.sh`,
-`review-wire-drift.sh` (+ `--exact`), `drift-tui.sh`, `repin-all.sh`,
-`install.sh`/`install.ps1`, `backup-state.sh` + `verify-state.sh` (update
-gate), `collect-debug.sh`, `device-login.py`, `gen-freebuff-token.sh`,
-`live-pool-smoke.py`, `free-tier-gate-probe.py` (frozen).
+Key scripts: `install.sh`/`install.ps1`, `backup-state.sh` +
+`verify-state.sh` (update gate), `collect-debug.sh`.
 
 ## Troubleshooting
 

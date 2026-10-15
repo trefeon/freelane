@@ -1,5 +1,11 @@
 # UPSTREAM — vendor surface, wire order, pin procedure, port ledger
 
+> **Removal notice (2026-10-16):** the drift/parity tooling this note
+> references (`check-upstream.sh`, `review-wire-drift.sh`, `repin-all.sh`,
+> `vendor-version.txt`) was deleted with the Freebuff-removal workstream
+> (`docs/decisions/freebuff-removal.md`); this note itself is scheduled for
+> removal together with the wire client (slice S3).
+
 Single upstream note. Pin currency lives in `scripts/vendor-version.txt` +
 `snapshots.json` + the drift bot — prose here names procedures and
 outstanding ports, never current numbers. (Folded here on purge day

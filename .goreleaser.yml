@@ -46,8 +46,6 @@ archives:
         dst: LICENSE
       - src: .env.example
         dst: .env.example
-      - src: scripts/gen-freebuff-token.sh
-        dst: gen-freebuff-token.sh
       - src: scripts/install.sh
         dst: install.sh
       - src: scripts/install.ps1
