@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"freebuff-proxy/backend/internal/convert"
-	"freebuff-proxy/backend/internal/lanes"
-	"freebuff-proxy/backend/internal/lanewire"
+	"freelane/backend/internal/convert"
+	"freelane/backend/internal/lanes"
+	"freelane/backend/internal/lanewire"
 )
 
 // Keyless lanes (ADR docs/decisions/keyless-lanes.md).

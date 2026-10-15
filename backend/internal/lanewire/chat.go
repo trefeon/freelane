@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 
-	"freebuff-proxy/backend/internal/lanes"
+	"freelane/backend/internal/lanes"
 )
 
 // Request is one lane turn. Body is the gateway's already-normalized OpenAI

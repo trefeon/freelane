@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"freebuff-proxy/backend/internal/config"
-	"freebuff-proxy/backend/internal/lanes"
-	"freebuff-proxy/backend/internal/lanewire/testmock"
-	"freebuff-proxy/backend/internal/server"
-	"freebuff-proxy/backend/internal/testutil"
+	"freelane/backend/internal/config"
+	"freelane/backend/internal/lanes"
+	"freelane/backend/internal/lanewire/testmock"
+	"freelane/backend/internal/server"
+	"freelane/backend/internal/testutil"
 )
 
 // laneModelUpstream is the lane's OWN upstream id. A client never sends it

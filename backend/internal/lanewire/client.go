@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"freebuff-proxy/backend/internal/lanes"
+	"freelane/backend/internal/lanes"
 )
 
 // DefaultUserAgent identifies the gateway to a keyless upstream. Lanes do not

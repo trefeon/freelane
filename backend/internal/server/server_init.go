@@ -16,7 +16,7 @@
 package server
 
 import (
-"freelane/backend/internal/admin"
+	"freelane/backend/internal/admin"
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/convert"
 	"freelane/backend/internal/dashboard"
