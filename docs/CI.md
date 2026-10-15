@@ -46,11 +46,13 @@ after a second build.
 
 ## Releases
 
-Manual: run GoReleaser locally on a clean tag (`goreleaser release`); its
-config (`.goreleaser.yml`) is unchanged. Publish GHCR images per its docker
-configuration (or a manual `docker buildx`). No SLSA attestation and no SBOM
-are produced anymore; the release assets are the cross-compiled binaries plus
-`checksums.txt`.
+Manual: run GoReleaser locally on a clean tag (`goreleaser release`) — it
+cuts the cross-compiled binaries plus `checksums.txt` (`.goreleaser.yml` has
+no docker section). The GHCR image is now a manual
+`docker buildx build --push`, published under the same tag convention
+documented in `docker-compose.yml` (stable tags publish `X.Y.Z`, `X.Y`, `X`
+and `latest`; prereleases publish nothing). No SLSA attestation and no SBOM
+are produced anymore.
 
 ## Repository automation notes
 

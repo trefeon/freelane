@@ -21,7 +21,9 @@ Remove the GitHub Actions setup entirely — `ci.yml`, `dependency-review.yml`,
   the plain commands in `docs/CI.md`; the PR body records what actually ran.
 - `-race` and the SPA e2e suite need a Linux/browser host; run them there
   when the change warrants (`verify:full`).
-- Releases are cut manually with GoReleaser on a clean tag.
+- Releases are cut manually: GoReleaser on a clean tag for the binaries +
+  checksums, and a manual `docker buildx build --push` for the GHCR image
+  (the old workflow did both; goreleaser only ever did the binaries).
 
 ## Consequences
 
