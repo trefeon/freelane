@@ -12,7 +12,7 @@ import (
 // modelRefusalMessage is the admission-gate refusal copy, shared by every
 // refusal site so the chat, responses and messages surfaces cannot drift.
 // The pooled transport that used to carry these rows was excised with the
-// Freebuff-removal workstream (docs/decisions/freebuff-removal.md): the
+// removal workstream (docs/decisions/README.md): the
 // served catalog is exactly the keyless lane table, so the copy lists what
 // a client can actually send instead of dumping a dead upstream's catalog.
 func (s *Server) modelRefusalMessage(rawModel string) string {

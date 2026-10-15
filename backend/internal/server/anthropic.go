@@ -21,11 +21,11 @@ import (
 // thinking) is converted to the chat-completions shape, the upstream forced
 // stream is relayed, and the output is translated back to Anthropic message
 // events (message_start → content_block_start/delta → message_delta →
-// message_stop) or a single message object. Ported from the reference
-// freebuff2api-quorinex/anthropic.go and freebuff-reverse
-// internal/channels/freebuff/anthropic.go. Clients authenticate with
-// x-api-key (requireAuth accepts it) and may send anthropic-version; the
-// proxy is liberal and does not validate the version header.
+// message_stop) or a single message object. Adapted from a reference
+// implementation of the same Anthropic-compatible surface. Clients
+// authenticate with x-api-key (requireAuth accepts it) and may send
+// anthropic-version; the proxy is liberal and does not validate the version
+// header.
 
 // registerAnthropicRoutes wires the Anthropic-compatible surface
 // (/v1/messages, /v1/messages/count_tokens) onto the mux. The

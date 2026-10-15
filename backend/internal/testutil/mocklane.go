@@ -23,9 +23,9 @@ func SSEEvent(data string) string { return "data: " + data + "\n\n" }
 // blocked responses, full handler overrides).
 //
 // It replaces the retired pooled MockUpstream: the vendor simulation (session
-// create/poll, agent runs, token probing) died with the pooled transport
-// (docs/decisions/freebuff-removal.md); a lane carries no session and no run,
-// only an OpenAI-shaped chat call.
+// create/poll, agent runs, token probing) died with the pooled side
+// (docs/decisions/README.md); a lane carries no session and no run, only an
+// OpenAI-shaped chat call.
 type MockLane struct {
 	srv *httptest.Server
 

@@ -101,8 +101,8 @@ func NewTestServerStack(t *testing.T, apiKeys []string, mocks []*testutil.MockLa
 
 // newTestServerStack is the ONE internal stack constructor: a lane registry
 // over the mock lane servers plus the server under test. The pooled
-// clients/sessions/pool of the pre-removal stack died with the vendor
-// (docs/decisions/freebuff-removal.md).
+// clients/sessions/pool of the pre-removal stack died with the pooled side
+// (docs/decisions/README.md).
 func newTestServerStack(t *testing.T, apiKeys []string, mocks []*testutil.MockLane, mut func(*config.Config), logger *slog.Logger, ring *logring.Handler, opts ...func(*Server)) (*Server, *lanes.Registry) {
 	t.Helper()
 	cfg := &config.Config{

@@ -100,16 +100,17 @@ func (s *Store) SessionsEmpty() (bool, error) {
 	return n == 0, nil
 }
 
-// legacySessionFile is the on-disk shape of .freebuff-session-state.json
-// (see session.storeFile). Entries stay raw: the store never interprets
-// them, so a newer session schema still imports byte-identically.
+// legacySessionFile is the on-disk shape of the retired pooled-era session
+// state file the Import functions read (the path arrives from the caller —
+// never hardcoded here). Entries stay raw: the store never interprets them,
+// so a newer session schema still imports byte-identically.
 type legacySessionFile struct {
 	Sessions map[string]json.RawMessage            `json:"sessions"`
 	Runs     map[string]map[string]json.RawMessage `json:"runs"`
 }
 
-// ImportLegacySessionFileWithCollisions imports a legacy
-// .freebuff-session-state.json into sessions_persist (archiving the source
+// ImportLegacySessionFileWithCollisions imports a legacy pooled-era
+// session-state JSON file into sessions_persist (archiving the source
 // to .bak) and fires onCollision once per token hash whose stored blobs
 // already exist with different content (the incoming row wins; identical
 // re-imports stay silent). Boot logs each collision at WARN so split-brain

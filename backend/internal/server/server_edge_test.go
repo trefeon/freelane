@@ -4,8 +4,8 @@ package server_test
 // healthz/metrics surfaces, and auth scheme edges on the lane-only runtime.
 // The pooled subjects this file used to carry (quota annotations, session
 // locks, queue healthz fields, country-block memory, model-locked/pin switch
-// metrics, quota gauge label escaping) were retired with the vendor
-// (docs/decisions/freebuff-removal.md). Split from server_test.go because
+// metrics, quota gauge label escaping) were retired with the pooled side
+// (docs/decisions/README.md). Split from server_test.go because
 // that file is already 1700+ lines.
 
 import (
@@ -192,8 +192,8 @@ func truncate(s string, n int) string {
 
 // TestMetricsEmptyLaneTable pins the zero-lane /metrics surface (a valid
 // shipped state): a 200 with the gauge families at zero and no per-token
-// series (the pooled token/quota gauges died with the vendor,
-// docs/decisions/freebuff-removal.md).
+// series (the pooled token/quota gauges died with the retired pooled
+// transport, docs/decisions/README.md).
 func TestMetricsEmptyLaneTable(t *testing.T) {
 	ts, _ := newTestServer(t, nil) // no mocks → no lanes
 	resp, data := doJSON(t, http.MethodGet, ts.URL+"/metrics", nil, nil)

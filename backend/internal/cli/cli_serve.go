@@ -2,8 +2,8 @@
 // subcommand flag is set): config loading, log construction, the built-in
 // keyless lane table, the HTTP server, and graceful drain on shutdown.
 //
-// The pooled Freebuff side was excised with the Freebuff-removal workstream
-// (docs/decisions/freebuff-removal.md): there are no upstream clients, no
+// The pooled side was excised with the removal workstream
+// (docs/decisions/README.md): there are no upstream clients, no
 // sessions, no runs and no pool here anymore — a request is served by the
 // lane its model id names, or it is refused.
 package cli

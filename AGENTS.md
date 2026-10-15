@@ -61,9 +61,8 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
   - `internal/store` — the dashboard SQLite store (schema v5: log entries,
     request records, page state, the settings overlay; mode 0600).
   - `internal/archtest` — the dependency matrix (below).
-  - Utilities: `attrib` (commit-attribution strip), `logring` (bounded log
-    ring), `notify` (webhook sender; currently without importers),
-    `phasetiming`, `ratelimit`, `reasoningcache`, `telemetry` (log
+  - Utilities: `logring` (bounded log
+    ring), `phasetiming`, `ratelimit`, `reasoningcache`, `telemetry` (log
     construction + redaction), `testutil` (test env/mock lane/poll helpers),
     `tokenestimate`, `updatecheck`.
 - `frontend/` — Svelte 5 + Tailwind 4 SPA. The committed bundle

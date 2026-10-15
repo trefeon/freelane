@@ -62,10 +62,10 @@ func ExtractReasoningEffort(payload map[string]any) string {
 
 // ---------------------------------------------------------------------------
 // Reasoning effort normalization (issue #65 clamp + #111 plain wire field).
-// Ported from freebuff/common/src/constants/reasoning-effort.ts
-// (clampReasoningEffort). The DeepSeek thinking translation is server-side
-// (codebuff-fork/web/src/llm-api/deepseek-request-body.ts), so the proxy
-// never emits a thinking block — plain reasoning_effort goes on the wire.
+// Ported from the retired stack's reasoning-effort constants
+// (clampReasoningEffort). The DeepSeek thinking translation was server-side,
+// so the proxy never emits a thinking block — plain reasoning_effort goes on
+// the wire.
 // ---------------------------------------------------------------------------
 
 // reasoningLadder is the one reasoning-effort vocabulary, strictly ascending.
@@ -77,8 +77,8 @@ var reasoningLadder = [...]string{"minimal", "low", "medium", "high", "xhigh", "
 const defaultReasoningEffort = "high"
 
 // effortLadders is the per-model reasoning-effort ladder, mirrored from the
-// vendor's freebuff-models.ts rows (retired modelcat.Catalog: single source
-// of truth while the pooled side existed). A model absent from this table
+// retired pooled catalog's model rows (its single source of truth while the
+// pooled side existed). A model absent from this table
 // accepts and ignores reasoning_effort (or was never laddered), so callers
 // use the full ladder for it: deepseek-v4-flash/pro, stealth/ox-alpha and
 // z-ai/glm-5.3-flash run ['low','high','max'] (medium is not a distinct
@@ -89,12 +89,11 @@ const defaultReasoningEffort = "high"
 // upstream); z-ai/glm-5.2 and kimi-k3-eco accept but ignore
 // reasoning_effort, so no clamp.
 //
-// Clamping mirrors upstream's resolveFreebuffReasoningEffort
-// (upstream/freebuff/common/src/constants/freebuff-models.ts): clamp-DOWN,
-// keyed on the actually-served model, medium→high on DeepSeek V4 and Ox
-// Alpha. For rows with no ladder upstream returns null and passes the client
-// value through untouched (MIMO/MiniMax treat any rung as thinking-on;
-// GLM/Kimi ignore it) — clamping those rows to "high" is the
+// Clamping mirrors the retired upstream's reasoning-effort resolver:
+// clamp-DOWN, keyed on the actually-served model, medium→high on DeepSeek
+// V4 and Ox Alpha. For rows with no ladder upstream returns null and passes
+// the client value through untouched (MIMO/MiniMax treat any rung as
+// thinking-on; GLM/Kimi ignore it) — clamping those rows to "high" is the
 // alias-equivalent normalization.
 //
 // Models absent from the table get the full ladder (no clamping).
@@ -271,17 +270,14 @@ func extractLeakedThinkTags(content string) (string, string) {
 //     "high"). The DeepSeek thinking translation is server-side per issue
 //     #111 — the proxy never emits a thinking block.
 //   - "medium" on mediumless ladders rewrites to "high" — a deliberate
-//     proxy translation policy, NOT an upstream rule: upstream's authority
-//     (resolveFreebuffReasoningEffort) special-cases medium→high ONLY for
-//     DeepSeek, and clamps everything else DOWN (GLM medium → low = zero
-//     thinking chars, measured). Real CLI clients can never send medium on
-//     those ladders (refused at /reasoning), so this rewrite only ever
-//     fires for stale/non-CLI preferences, where mapping to high preserves
+//     proxy translation policy, NOT an upstream rule: the retired upstream's
+//     authority special-cased medium→high ONLY for DeepSeek, and clamped
+//     everything else DOWN (GLM medium → low = zero thinking chars,
+//     measured). Real CLI clients can never send medium on those ladders
+//     (refused at /reasoning), so this rewrite only ever fires for
+//     stale/non-CLI preferences, where mapping to high preserves
 //     the user's evident intent (high > low for deliberation) instead of
 //     silently downgrading to a rung that emits no thinking at all.
-//   - The normalized effort is mirrored into codebuff_metadata
-//     freebuff_reasoning_effort on the upstream chat body — the field the
-//     server's effort authority actually reads.
 //   - reasoning.enabled === false or thinking.type "disabled" suppresses the
 //     effort entirely (no reasoning_effort, no thinking field).
 func normalizeReasoning(payload, out map[string]any) {
@@ -318,7 +314,7 @@ func normalizeReasoning(payload, out map[string]any) {
 	default:
 		var clamped string
 		if isMediumlessLadderModel(model) && eff == "medium" {
-			// CLI resolveFreebuffReasoningEffort: medium is intentionally
+			// Retired upstream resolver: medium is intentionally
 			// absent from these ladders (DeepSeek V4, Ox Alpha) and rewrites
 			// to high — never down to low (the generic clamp would say low).
 			clamped = "high"

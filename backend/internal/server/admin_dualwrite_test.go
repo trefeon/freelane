@@ -189,5 +189,5 @@ func TestOverlayWriteRequireLoginDivergenceRejects(t *testing.T) {
 
 // TestTokenMarkerDelta is retired with the pooled token overlay mapping: the
 // config:AUTH_TOKENS presence marker and its write-through delta died with
-// the pooled side (docs/decisions/freebuff-removal.md), and admin_dualwrite
+// the pooled side (docs/decisions/README.md), and admin_dualwrite
 // no longer exports TokenMarkerDelta/TokenMarkerKey.

@@ -7,22 +7,19 @@
 #
 # Menu: (1) Easy install (recommended)  (2) Manual binary  (3) Docker Compose
 #
-# Order of operations (fail fast on the token BEFORE downloading anything):
+# Order of operations:
 #   1. pick the install method
-#   2. TOKEN PREREQUISITE: reuse the CLI credentials file if you already have
-#      one; otherwise 1-click browser login (headless OAuth) or manual paste,
-#      all before we download the proxy.
-#   3. install the proxy (release binary, or clone + docker compose)
-#   4. write .env - always, for every option: copied from .env.example (fetched
-#      from GitHub if the archive did not ship one), then filled with your token,
-#      LISTEN_ADDR for containers, and the account-safety knobs.
+#   2. install the proxy (release binary, or clone + docker compose)
+#   3. write .env - always, for every option: copied from .env.example (fetched
+#      from GitHub if the archive did not ship one), then adapted to the chosen
+#      option (LISTEN_ADDR for containers).
 #
 # Layout (default install; no --dir / --prefix flags):
 #   binary   Linux & git-bash: ~/.local/bin/freelane
 #            macOS: /usr/local/bin/freelane (sudo only when needed,
 #            prompted, never silent; falls back to ~/.local/bin)
 #   companion freelane-ops ships beside it (operator one-offs: -setup,
-#            -update, -install-service, -refresh-token; never serves traffic)
+#            -update, -install-service; never serves traffic)
 #   config   Linux: $XDG_CONFIG_HOME/freelane/.env (~/.config/...)
 #            macOS: ~/Library/Application Support/freelane/.env
 #            Windows: %APPDATA%\freelane\.env
@@ -41,7 +38,6 @@
 #   --prefix=<dir> / --prefix <d> binary directory (default: platform dirs
 #                                 above; a non-writable default falls back to
 #                                 ~/.local/bin after a visible sudo prompt)
-#   --skip-token                  do not touch AUTH_TOKENS
 #   --no-env                      do not create/update .env
 #   --force                       re-download / overwrite even if present
 #   --env-file=<path>             write .env to <path>
@@ -51,8 +47,8 @@
 #                                 installer never installs or waits for a CLI
 #   -h|--help                     this header
 #
-# What it does NOT do: install system services, or touch your token except
-# writing it into the config-dir .env (0600, never committed).
+# What it does NOT do: install system services. The .env it writes is 0600
+# (never committed).
 set -euo pipefail
 
 REPO="trefeon/freelane-proxy"
@@ -60,17 +56,12 @@ RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 DIR=""
 DIR_GIVEN=0
 PREFIX=""
-SKIP_TOKEN=0
 NO_ENV=0
 FORCE=0
-LOGOUT=0
 ENV_FILE=""
 METHOD=""
 NO_PROMPT=0
 NO_CLI_INSTALL=0
-TOKEN_VALUE=""       # filled by the token prerequisite, written into .env later
-TOKEN_SOURCE=""
-CLI_UA="ai-sdk/openai-compatible/1.0.0/codebuff"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,26 +69,18 @@ while [ $# -gt 0 ]; do
     --dir) DIR="${2:-}"; DIR_GIVEN=1; shift 2 ;;
     --prefix=*) PREFIX="${1#*=}"; shift ;;
     --prefix) PREFIX="${2:-}"; shift 2 ;;
-    --skip-token) SKIP_TOKEN=1; shift ;;
     --no-env) NO_ENV=1; shift ;;
     --force) FORCE=1; shift ;;
-    --logout) LOGOUT=1; shift ;;
     --env-file=*) ENV_FILE="${1#*=}"; shift ;;
     --env-file) ENV_FILE="${2:-}"; shift 2 ;;
     --method=*) METHOD="${1#*=}"; shift ;;
     --method) METHOD="${2:-}"; shift 2 ;;
     --no-prompt) NO_PROMPT=1; shift ;;
     --no-cli-install) NO_CLI_INSTALL=1; shift ;;
-    --help) grep '^#' "$0" | head -54; exit 0 ;;
+    --help) sed -n '2,/^set -euo pipefail/p' "$0" | grep '^#'; exit 0 ;;
     *) echo "unknown arg: $1 (see header)" >&2; exit 1 ;;
   esac
 done
-
-if [ "$LOGOUT" = "1" ]; then
-  for p in "$HOME/.config/manicode/credentials.json" "$HOME/.config/codebuff/credentials.json"; do
-    [ -f "$p" ] && rm -f "$p" && ok "Cleared existing login credentials ($p)."
-  done
-fi
 
 c() { printf '\033[36m%s\033[0m\n' "$*"; }
 ok() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -172,19 +155,10 @@ pkg_install() {
   fi
 }
 
-# --- 0. warning --------------------------------------------------------------
-echo ""
-echo "WARNING: using your FreeBuff token through this proxy conflicts with FreeBuff/Codebuff" >&2
-echo "terms of service. Accounts get suspended or banned (403 account_banned, dashboard shows" >&2
-echo "'suspended'). Bans are per account, usually permanent, and there is no self-service" >&2
-echo "unban. Use ONE account, keep usage modest, do not run the proxy 24/7, and expect the" >&2
-echo "account to be banned eventually. You accept this risk by continuing." >&2
-echo "" >&2
-
 # --- 1. deployment method ----------------------------------------------------
 if [ -z "$METHOD" ]; then
   menu METHOD "How do you want to install freelane?" \
-    1 "Easy install (recommended) - binary + token + safety defaults, one flow" \
+    1 "Easy install (recommended) - download the release, write .env, one flow" \
     2 "Manual binary - download the latest release, fine-grained choices" \
     3 "Docker Compose - run in a container on this host" \
     "1"
@@ -200,166 +174,9 @@ esac
 if [ -z "$DIR" ]; then DIR="$(pwd)"; fi
 mkdir -p "$DIR"
 
-# --- 3. TOKEN PREREQUISITE (before installing anything) -----------------------
-# The proxy is useless without a FreeBuff token. Order: reuse an existing
-# credentials.json if present, else 1-click headless browser OAuth, else manual
-# paste - all before we download the proxy.
-CREDS_PATHS="$HOME/.config/manicode/credentials.json $HOME/.config/codebuff/credentials.json"
-[ -n "${USERPROFILE:-}" ] && CREDS_PATHS="$CREDS_PATHS $USERPROFILE/.config/manicode/credentials.json"
-
-creds_file() {
-  for p in $CREDS_PATHS; do [ -f "$p" ] && { echo "$p"; return 0; }; done
-  return 1
-}
-
-read_token() {
-  local creds="$1" t=""
-  if command -v python3 >/dev/null 2>&1; then
-    t="$(python3 -c '
-import json, sys
-try:
-    d = json.load(open(sys.argv[1], encoding="utf-8"))
-    acct = d.get("default") or next(iter(d.values()), {})
-    t = acct.get("authToken") if isinstance(acct, dict) else None
-    if t: sys.stdout.write(t)
-except Exception:
-    pass
-' "$creds" 2>/dev/null || true)"
-  fi
-  printf '%s' "$t"
-}
-
-token_from_creds() {
-  local creds tok
-  creds="$(creds_file)" || return 1
-  tok="$(read_token "$creds")"
-  [ -n "$tok" ] && [ "${#tok}" -gt 12 ] || return 1
-  TOKEN_VALUE="$tok"
-  TOKEN_SOURCE="$creds"
-  return 0
-}
-
-# urlencode <str> - minimal percent-encoding for query-string values (no deps).
-urlencode() {
-  printf '%s' "$1" | sed \
-    -e 's/%/%25/g' \
-    -e 's/ /%20/g' \
-    -e 's/&/%26/g' \
-    -e 's/+/%2B/g' \
-    -e 's/=/%3D/g' \
-    -e 's/#/%23/g' \
-    -e 's/:/%3A/g' \
-    -e 's/,/%2C/g' \
-    -e 's|/|%2F|g' \
-    -e 's/?/%3F/g'
-}
-
-obtain_headless_token() {
-  [ "$NO_PROMPT" = "1" ] && { warn "Non-interactive mode: skipping browser login; AUTH_TOKENS stays empty."; return 1; }
-  c "Requesting login URL for browser authentication..."
-  local fp="enhanced-$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
-  local code_resp
-  code_resp=$(curl -sS -X POST "https://freebuff.com/api/auth/cli/code" \
-    -H "User-Agent: $CLI_UA" \
-    -H "Content-Type: application/json" \
-    -d "{\"fingerprintId\":\"$fp\"}" 2>/dev/null || true)
-  local login_url fp_hash expires_at
-  login_url=$(echo "$code_resp" | sed -n 's/.*"loginUrl": *"\([^"]*\)".*/\1/p')
-  fp_hash=$(echo "$code_resp" | sed -n 's/.*"fingerprintHash": *"\([^"]*\)".*/\1/p')
-  expires_at=$(echo "$code_resp" | sed -n 's/.*"expiresAt": *"\([^"]*\)".*/\1/p')
-  local auth_code
-  auth_code=$(printf '%s' "$login_url" | sed -n 's/.*auth_code=\([^&]*\).*/\1/p')
-  if [ -n "$auth_code" ]; then
-    login_url="https://freebuff.com/onboard?auth_code=$auth_code"
-  fi
-
-  if [ -z "$login_url" ]; then
-    warn "Could not obtain login URL from upstream server."
-    return 1
-  fi
-
-  # percent-encode the poll params (expiresAt is ISO-8601, may carry ':'/'+')
-  local enc_fp enc_hash enc_exp
-  enc_fp="$(urlencode "$fp")"
-  enc_hash="$(urlencode "$fp_hash")"
-  enc_exp="$(urlencode "$expires_at")"
-
-  echo ""
-  ok "Opening browser for FreeBuff GitHub login..."
-  echo "URL: $login_url"
-  echo ""
-  if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$login_url" 2>/dev/null &
-  elif command -v open >/dev/null 2>&1; then
-    open "$login_url" 2>/dev/null &
-  else
-    warn "Cannot open browser automatically. Please open the URL above manually."
-  fi
-
-  c "Waiting for authentication in browser (timeout: 300s)..."
-  local start_time elapsed status_resp tok
-  start_time=$(date +%s)
-  while true; do
-    elapsed=$(( $(date +%s) - start_time ))
-    if [ "$elapsed" -ge 300 ]; then
-      warn "Login timed out after 300s."
-      return 1
-    fi
-    sleep 5
-    status_resp=$(curl -sS -H "User-Agent: $CLI_UA" "https://freebuff.com/api/auth/cli/status?fingerprintId=$enc_fp&fingerprintHash=$enc_hash&expiresAt=$enc_exp" 2>/dev/null || true)
-    tok=$(echo "$status_resp" | sed -n 's/.*"authToken": *"\([^"]*\)".*/\1/p')
-    if [ -n "$tok" ] && [ "${#tok}" -gt 12 ]; then
-      TOKEN_VALUE="$tok"
-      TOKEN_SOURCE="headless OAuth login"
-      ok "Authentication successful! Token acquired."
-      return 0
-    fi
-  done
-}
-
-paste_token() {
-  [ "$NO_PROMPT" = "1" ] && { warn "No token and --no-prompt: AUTH_TOKENS stays empty. Chat will not work until you set it."; return 1; }
-  echo ""
-  warn "Manual token entry: paste your FreeBuff authToken from credentials.json"
-  local pasted=""
-  ask pasted "Paste your authToken (Enter to skip)" ""
-  [ -n "$pasted" ] || { warn "Skipped - you can set AUTH_TOKENS in .env later."; return 1; }
-  pasted="$(echo "$pasted" | tr -d '[:space:]"')"
-  if [ "${#pasted}" -gt 8 ]; then
-    TOKEN_VALUE="$pasted"
-    TOKEN_SOURCE="pasted"
-    ok "Token accepted (value hidden)."
-  else
-    warn "That does not look like a token; skipped."
-    return 1
-  fi
-}
-
-if [ "$SKIP_TOKEN" = "1" ] || [ "$NO_ENV" = "1" ]; then
-  warn "Token step skipped by flag."
-else
-  echo ""
-  c "Step 1/3: FreeBuff token (required before installing the proxy)"
-  if token_from_creds; then
-    ok "Existing freebuff CLI login found ($TOKEN_SOURCE) - reusing its token."
-  elif [ "$NO_PROMPT" = "0" ]; then
-    echo "  1) Generate token now via browser login (recommended, zero extra dependencies)"
-    echo "  2) Paste an existing FreeBuff authToken"
-    tok_choice=""
-    ask tok_choice "Choose" "1"
-    case "$tok_choice" in
-      1|"") obtain_headless_token || paste_token || warn "Continuing without a token." ;;
-      2) paste_token || warn "Continuing without a token." ;;
-      *) obtain_headless_token || paste_token || warn "Continuing without a token." ;;
-    esac
-  else
-    obtain_headless_token || paste_token || warn "Continuing without a token - the proxy will start but chat will fail until AUTH_TOKENS is set."
-  fi
-fi
-
-# --- 4. dependencies for the chosen method ------------------------------------
+# --- 3. dependencies for the chosen method ------------------------------------
 echo ""
-c "Step 2/3: install the proxy"
+c "Step 1/2: install the proxy"
 if [ "$METHOD" = "docker" ]; then
   command -v docker >/dev/null 2>&1 || die "docker not found - install Docker first (https://docs.docker.com/engine/install/)."
   docker compose version >/dev/null 2>&1 || die "docker compose v2 not found - install the compose plugin."
@@ -380,7 +197,7 @@ else
   ok "Dependencies OK (curl, tar, sha256sum)"
 fi
 
-# --- 5. install / materialize the files (so .env.example exists to copy) -------
+# --- 4. install / materialize the files (so .env.example exists to copy) -------
 CONFIG_DIR=""
 BIN=""
 OPS_BIN=""
@@ -610,9 +427,9 @@ else
   fi
 fi
 
-# --- 6. .env - always produced, adapted to the chosen option -------------------
+# --- 5. .env - always produced, adapted to the chosen option -------------------
 echo ""
-c "Step 3/3: configuration (.env)"
+c "Step 2/2: configuration (.env)"
 ENVPATH="$ENV_FILE"
 [ -z "$ENVPATH" ] && ENVPATH="$CONFIG_DIR/.env"
 
@@ -636,10 +453,9 @@ ensure_template() {
   rm -f "$tdir/.env.example.tmp" 2>/dev/null || true
   cat > "$tdir/.env.example" <<'MINIENV'
 # freelane config (minimal fallback - see the README for every key)
-AUTH_TOKENS=
 LISTEN_ADDR=127.0.0.1:3457
-COST_MODE=free
-IDLE_ROTATION_TIMEOUT=0
+ADMIN_TOKEN=123456
+API_KEYS=
 MINIENV
   warn ".env.example template: minimal fallback at $tdir/.env.example"
 }
@@ -663,10 +479,9 @@ ensure_env_file() {
     else
       cat > "$ENVPATH" <<'MINIENV'
 # freelane config (minimal fallback - see the README for every key)
-AUTH_TOKENS=
 LISTEN_ADDR=127.0.0.1:3457
-COST_MODE=free
-IDLE_ROTATION_TIMEOUT=0
+ADMIN_TOKEN=123456
+API_KEYS=
 MINIENV
       warn ".env created (minimal fallback - .env.example was not reachable)"
     fi
@@ -690,40 +505,6 @@ set_env() {
   fi
 }
 
-get_env() {
-  sed -n "s|^$1=||p" "$ENVPATH" 2>/dev/null | head -1
-}
-
-# Old .env.example copies shipped AUTH_TOKENS=cb_xxx,cb_yyy. A placeholder is
-# never a valid token: the proxy starts fine and /healthz is 200, but every chat
-# fails with 502 wrapping "Invalid API key or user not found" - one of the most
-# common "my setup does not work" reports.
-is_placeholder_token() {
-  case "$1" in
-    cb_xxx*|*cb_yyy*|tok1*|changeme*|your-token*|your_token*|"<"*|*xxx,*|*xxx) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# token (obtained in step 1); empty stays empty (the gateway serves errors
-# until pool tokens are configured — set AUTH_TOKENS, don't ship it empty).
-if [ "$NO_ENV" = "0" ]; then
-  CURRENT_TOKEN="$(get_env AUTH_TOKENS)"
-  if [ -n "$TOKEN_VALUE" ]; then
-    set_env "AUTH_TOKENS" "$TOKEN_VALUE"
-    ok "AUTH_TOKENS written to $ENVPATH (value hidden, source: $TOKEN_SOURCE)"
-  elif [ -n "$CURRENT_TOKEN" ] && is_placeholder_token "$CURRENT_TOKEN"; then
-    warn "$ENVPATH contains a PLACEHOLDER token, not a real one."
-    warn "Left as-is it would start fine but fail every chat with 'Invalid API key'."
-    set_env "AUTH_TOKENS" ""
-    warn "Cleared it (empty fails loudly with a clear 401 instead)."
-  elif [ -n "$CURRENT_TOKEN" ]; then
-    ok "AUTH_TOKENS already set in $ENVPATH, keeping it"
-  elif [ "$SKIP_TOKEN" = "0" ]; then
-    warn "AUTH_TOKENS not set - run 'freebuff' to log in, then re-run this script or edit $ENVPATH"
-  fi
-fi
-
 # containers must not bind loopback only (compose sets this too; plain
 # `docker run --env-file .env` relies on the value being in the file)
 if [ "$METHOD" = "docker" ] && [ "$NO_ENV" = "0" ]; then
@@ -731,19 +512,7 @@ if [ "$METHOD" = "docker" ] && [ "$NO_ENV" = "0" ]; then
   ok "LISTEN_ADDR=:3457 (a container binding 127.0.0.1 is unreachable from the host)"
 fi
 
-# account-safety knobs
-if [ "$NO_ENV" = "0" ]; then
-  if [ "$NO_PROMPT" = "1" ]; then
-    KNOB_IDLE="30m"
-  else
-    echo ""
-    c "Account-safety knobs (recommended to keep your account alive):"
-    ask KNOB_IDLE "Pause background work after idle (e.g. 30m, 0 = never)" "30m"
-  fi
-  [ -n "$KNOB_IDLE" ] && { set_env "IDLE_ROTATION_TIMEOUT" "$KNOB_IDLE"; ok "IDLE_ROTATION_TIMEOUT=$KNOB_IDLE"; }
-fi
-
-# --- 7. start (docker) --------------------------------------------------------
+# --- 6. start (docker) --------------------------------------------------------
 if [ "$METHOD" = "docker" ]; then
   cd "$REPO_DIR"
   if [ ! -f .env ] && [ -f "$ENVPATH" ]; then cp "$ENVPATH" .env; fi
@@ -761,7 +530,7 @@ if [ "$METHOD" = "docker" ]; then
   done
   BRIDGE_GW="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo 172.17.0.1)"
   GATEWAY=""
-  for net in $(docker network ls --format '{{.Name}}' | grep -i freebuff | head -3); do
+  for net in $(docker network ls --format '{{.Name}}' | grep -i freelane | head -3); do
     GATEWAY="$(docker network inspect "$net" --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
     [ -n "$GATEWAY" ] && break
   done
@@ -773,8 +542,8 @@ if [ "$METHOD" = "docker" ]; then
   echo "  form with these values (Dashboard -> Providers -> Add)"
   echo "============================================================"
   echo ""
-  echo "  Name          : freebuff"
-  echo "  Prefix        : freebuff"
+  echo "  Name          : freelane"
+  echo "  Prefix        : freelane"
   echo "  API Type      : Chat Completions          (NOT Responses API)"
   echo "  API Key       : any non-empty value"
   echo "  Model ID      : (leave empty - the proxy has /v1/models)"
@@ -785,7 +554,7 @@ if [ "$METHOD" = "docker" ]; then
   echo "============================================================"
 fi
 
-# --- 8. next steps & doctor check -------------------------------------------
+# --- 7. next steps & doctor check -------------------------------------------
 echo ""
 ok "Installation complete! Config: $ENVPATH"
 echo ""
@@ -805,7 +574,7 @@ if [ -n "${BIN:-}" ] && [ -x "$BIN" ]; then
 fi
 
 c "Next steps:"
-echo "  Open the dashboard first: http://localhost:3457/admin - finish tokens plus config there"
+echo "  Open the dashboard first: http://localhost:3457/admin - finish the configuration there"
 if [ "$METHOD" = "docker" ]; then
   echo "  1. View container status:  cd $REPO_DIR && docker compose ps"
   echo "  2. Follow container logs:  docker compose logs -f"

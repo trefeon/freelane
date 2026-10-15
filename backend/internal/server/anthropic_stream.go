@@ -93,7 +93,7 @@ func (s *Server) relayAnthropicStream(ctx context.Context, w http.ResponseWriter
 		finishReason: "end_turn",
 		toolMap:      stats.toolMap,
 	}
-	// Streaming XML tool-call extraction: MiMo/Hermes/Qwen/CodeBuff models
+	// Streaming XML tool-call extraction: MiMo/Hermes/Qwen models
 	// emit <tool_call>/<codebuff_tool_call>/<function_call> blocks inline in
 	// delta.content; the extractor converts them to native tool-call
 	// fragments the existing accumulateAnthropicChunk translates into

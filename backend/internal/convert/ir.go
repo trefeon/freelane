@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// ir.go — canonical request-translation IR, reduced by the Freebuff-removal
-// S2 slice.
+// ir.go — canonical request-translation IR, reduced by the S2 removal slice.
 //
 // The request leg used to live entirely in JSON mutations with implicit
 // contracts. This file makes the surviving contract explicit as data:

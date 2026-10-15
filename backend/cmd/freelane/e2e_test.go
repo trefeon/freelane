@@ -1,7 +1,7 @@
 // E2E subprocess smoke for the freelane serve binary: the real binary is
 // built (go build, never `go test -c`), started against a temp-dir .env, its
 // keyless surface is probed (/healthz + /v1/models), and it must drain
-// gracefully on a shutdown signal. The pooled Freebuff e2e lanes (mock
+// gracefully on a shutdown signal. The pooled e2e lanes (mock
 // upstream, chat admission, -test-token probes, ops -setup/-update) died with
 // the vendor; the surviving operator modes are covered by
 // lifecycle_cmd_test.go and the per-package unit tests.

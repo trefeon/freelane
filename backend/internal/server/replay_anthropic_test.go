@@ -2,8 +2,8 @@ package server_test
 
 // Hermetic "real user usage" replay tests for the Anthropic /v1/messages and
 // /v1/messages/count_tokens surfaces. Each test drives the proxy's live HTTP
-// surface exactly the way one harness client does, with testutil.MockUpstream
-// as the fake codebuff.com upstream. Wire shapes mirror the
+// surface exactly the way one harness client does, against the mock lane
+// upstream. Wire shapes mirror the
 // devdocs/reviews/user-flow-map.md replay-<client>-<scenario> scenarios:
 // claude-code (Bearer + anthropic-beta, 2-turn tool loop), goose (x-api-key,
 // system[].cache_control, always-present max_tokens, streaming tool use),

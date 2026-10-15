@@ -11,7 +11,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// SSE framing (ported from freebuff-api-kiprana sse.py encode_sse).
+// SSE framing (encode_sse rules inherited from the retired gateway).
 // ---------------------------------------------------------------------------
 
 // EncodeSSE renders one SSE frame: "data: " + data (callers pass compact
@@ -110,7 +110,7 @@ var cleanMapPool = sync.Pool{
 // path), so callers must copy it if they retain it past the current
 // processing step.
 //
-// Ported from freebuff-api-kiprana sanitize_stream_chunk.
+// Mirrors the retired gateway's sanitize_stream_chunk.
 func SanitizeChunk(line []byte) ([]byte, bool) {
 	return SanitizeChunkOpts(line, DefaultOptions())
 }

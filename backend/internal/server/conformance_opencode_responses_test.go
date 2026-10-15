@@ -274,7 +274,7 @@ func TestConformanceOpencodeResponsesStream(t *testing.T) {
 	// auto, store passthrough, max_output_tokens → max_completion_tokens,
 	// and the reasoning effort — opencode requests "medium";
 	// deepseek-v4-flash's effort ladder is {'high'}, so the proxy clamps
-	// medium → high on the wire (resolveFreebuffReasoningEffort semantics,
+	// medium → high on the wire (pooled-era effort-mapping semantics,
 	// #112 — same rule TestReplayCodexResponsesSse pins).
 	if !mock.BodyContains(`"role":"system"`) || !mock.BodyContains("You are opencode, a coding agent.") {
 		t.Error("upstream body missing instructions → system message")

@@ -531,9 +531,8 @@ func TestClampReasoningEffort(t *testing.T) {
 
 func TestEffortsForModel(t *testing.T) {
 	// Every id the ServedModels gate serves, plus paused rows with frozen
-	// ladders, with its upstream-verified ladder
-	// (upstream/freebuff/common/src/constants/freebuff-models.ts,
-	// modelcat catalog, pinned a2fd480: 1.3 returned 2026-09-28 as a
+	// ladders, with its upstream-verified ladder (retired pooled catalog,
+	// pinned a2fd480: 1.3 returned 2026-09-28 as a
 	// plan-gated row, 1.2 paywalled beside it; both ladders are
 	// EFFORTS_THROUGH_HIGH since 2026-09-29, by product decision).
 	for model, want := range map[string][]string{
@@ -604,8 +603,8 @@ func TestNormalizeRequestEffortClamp(t *testing.T) {
 	if got := effortFor("deepseek/deepseek-v4-pro", "low"); got != "low" {
 		t.Errorf("deepseek-v4-pro low = %q, want low", got)
 	}
-	// medium on a DeepSeek route rewrites to high (resolveFreebuffReasoningEffort),
-	// never down to low.
+	// medium on a DeepSeek route rewrites to high (retired upstream
+	// semantics), never down to low.
 	if got := effortFor("deepseek/deepseek-v4-flash", "medium"); got != "high" {
 		t.Errorf("deepseek-v4-flash medium = %q, want high", got)
 	}

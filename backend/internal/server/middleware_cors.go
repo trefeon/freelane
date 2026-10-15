@@ -19,7 +19,7 @@ func (s *Server) corsOrigin() string {
 // the allow headers on /v1/* responses. An OPTIONS request for any /v1/*
 // path is answered with 204 before the route table sees it (so unknown
 // /v1/* subpaths still get a clean preflight, matching the reference
-// proxy-freebuff OPTIONS → 204). Admin routes pass through untouched.
+// proxy's OPTIONS → 204). Admin routes pass through untouched.
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/") {

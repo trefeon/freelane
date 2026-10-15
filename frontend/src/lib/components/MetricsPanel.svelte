@@ -16,7 +16,7 @@
    * Data: GET /admin/api/usage?range=… (range totals + per-entry detail;
    * the in-memory ring resets on restart by design). The pooled-era metrics
    * endpoint (retries, fingerprint rotations, per-account distribution)
-   * died with the pool in the Freebuff removal — nothing here reads it.
+   * died with the pool in the removal — nothing here reads it.
    *
    * @prop {number} [cursor=0] — shared "Refresh all" cursor (Activity)
    * @prop {(text?: string) => void} [onOpenLogs] — log cross-link

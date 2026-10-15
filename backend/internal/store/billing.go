@@ -2,9 +2,9 @@
 // Phase 2.4).
 //
 // Decision record (plan §2.4 either/or): the proxy keeps record-only spend
-// (the pool ledger counts usage tokens; upstream $ ceilings stay
-// server-enforced) plus DELETE freebucksRefund replay (session EndSession
-// receipts) — and this machine tracks one turn's reservation delta ONLY.
+// (usage tokens counted; upstream $ ceilings stay server-enforced) plus the
+// refund replay driven by EndSession receipts — and this machine tracks one
+// turn's reservation delta ONLY.
 // It is never a balance, never persisted, and never consulted for
 // admission: no shadow ledgers (invariant §2.8) either way.
 //

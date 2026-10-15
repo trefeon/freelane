@@ -3,8 +3,8 @@
 // paths it answers, its auth mode, its probe cadence, the measured per-model
 // spec lock and the alias map.
 //
-// A lane is the gateway's only transport since the pooled Freebuff side was
-// excised (docs/decisions/freebuff-removal.md): a model id resolves to the
+// A lane is the gateway's only transport since the pooled side was
+// excised (docs/decisions/README.md): a model id resolves to the
 // lane that owns it, or the request is refused. A lane never carries a pool
 // token, never admits a session and never mutates pool state — there is no
 // pool left to mutate.

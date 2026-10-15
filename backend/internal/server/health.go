@@ -10,7 +10,7 @@ import (
 
 // handleHealthz reports uptime and the served keyless lane catalog. The
 // pooled fields (per-token snapshot, session locality, routing mode) died
-// with the pooled transport (docs/decisions/freebuff-removal.md).
+// with the pooled transport (docs/decisions/README.md).
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

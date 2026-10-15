@@ -9,7 +9,7 @@
  *
  * Lane era (S4): the pooled-era endpoint families (tokens, pool next-account,
  * maturity, quota, ads, setup, notices, metrics) died with their backend in
- * the Freebuff removal; only the surviving keyless-lane surface is mapped.
+ * the removal; only the surviving keyless-lane surface is mapped.
  */
 
 /** URL prefix of the dashboard SPA and its admin API. */

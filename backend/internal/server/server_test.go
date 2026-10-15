@@ -187,11 +187,11 @@ func TestChatStream(t *testing.T) {
 		t.Errorf("x-freebuff-instance-id = %q on the chat POST, want absent (#106)", got)
 	}
 	recorded := mock.RecordedChatBodies[0]
-	// The lane carries the converted OpenAI body only: the vendor envelope
+	// The lane carries the converted OpenAI body only: the pooled envelope
 	// (codebuff_metadata, run ids, client ids) died with the pooled
 	// transport.
 	if strings.Contains(recorded, "codebuff_metadata") {
-		t.Errorf("lane body carries the vendor envelope: %s", recorded)
+		t.Errorf("lane body carries the pooled envelope: %s", recorded)
 	}
 	for _, want := range []string{`"model":"` + modelA + `"`, `"stream":true`, `"messages"`} {
 		if !strings.Contains(recorded, want) {

@@ -11,8 +11,8 @@ no knob, no generated file and no dashboard change.
 ## Context
 
 - The gateway is single-upstream: `server → pool → session+runs → upstream →
-  convert`, where `upstream` speaks the codebuff.com wire for one pooled token
-  (`upstream.Client` in `backend/internal/upstream/client.go` @0ffba19c).
+  convert`, where `upstream` spoke the codebuff.com wire for one pooled token
+  (`upstream.Client` @0ffba19c, deleted with the pooled side).
 - A keyless upstream is a different transport with a different catalog source
   and **no pool**: no token, no session admission, no agent run, no credit
   meter. Bolting it onto `upstream` would mean every pooled invariant
@@ -146,7 +146,7 @@ edge or package fails loudly, by design. Four rows:
 |---|---|---|
 | `internal/lanes` | none | Lane facts (endpoint, spec lock, aliases). A leaf like `modelcat`: it owns facts and knows nothing about the wire, the pool or the server. Zero lanes registered is the shipped state. |
 | `internal/lanewire` | `internal/lanes` | The transport reads the lane table it speaks. Downward, acyclic; it never imports `convert`, `pool` or `upstream`. |
-| `internal/lanewire/testmock` | `internal/lanewire` | Mock lane server, mirroring `internal/upstream/testmock`. Test-only simulation kept out of the production client. |
+| `internal/lanewire/testmock` | `internal/lanewire` | Mock lane server, mirroring the retired pool-side test mock. Test-only simulation kept out of the production client. |
 | `internal/server` | +`internal/lanes`, `+internal/lanewire` | Dispatch and catalog rows. The dispatcher is the only place that knows a lane can exist. |
 
 The keyless guarantee is structural, not a policy: `lanewire.Client` has no

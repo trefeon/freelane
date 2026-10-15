@@ -26,9 +26,9 @@ import (
 //	models.go            /v1/models catalog
 //	lane.go              the keyless lane transport dispatch
 //
-// The pooled Freebuff side was excised with the Freebuff-removal
-// workstream (docs/decisions/freebuff-removal.md): a turn is served by the
-// lane its model id names, or it is refused — there is no lease, no session
+// The pooled side was excised with the removal workstream
+// (docs/decisions/README.md): a turn is served by the lane its model id
+// names, or it is refused — there is no lease, no session
 // and no run anymore.
 //
 // Kindly keep it that way: a protocol-specific branch added here is a
@@ -49,8 +49,8 @@ type relayFunc func(ctx context.Context, w http.ResponseWriter, up io.Reader, st
 // request/done log lines.
 //
 // A model no lane owns is refused here with the 404 model_not_found copy:
-// the pooled Freebuff transport that used to serve it is gone
-// (docs/decisions/freebuff-removal.md), and pretending otherwise would be
+// the pooled transport that used to serve it is gone
+// (docs/decisions/README.md), and pretending otherwise would be
 // the one thing this surface must never do. The handlers gate earlier (a
 // genuinely unknown id never reaches this core); this branch covers the
 // race where a reload removed a lane between the handler's gate and this

@@ -9,8 +9,8 @@ package server_test
 // Anthropic path always sends anthropic-version plus
 // anthropic-beta "prompt-caching-2024-07-31" (cache enabled) with
 // system[].cache_control:{type:"ephemeral"} (AnthropicUtils.ts:66-88).
-// Each test drives the live HTTP surface with testutil.MockUpstream as the
-// fake codebuff.com upstream and asserts the byte shape clients parse.
+// Each test drives the live HTTP surface against the mock lane upstream and
+// asserts the byte shape clients parse.
 
 import (
 	"io"

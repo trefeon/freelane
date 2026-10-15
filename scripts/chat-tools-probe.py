@@ -3,8 +3,8 @@
 
 Purpose: with model X through the local gateway, does plain chat work,
 does the model call tools, and WHAT METHOD does the call use end to end.
-Proxy-side only: no upstream token is needed (needs FP_API_KEY, proxy up).
-Direct-mode (upstream) legs live in scripts/free-tier-gate-probe.py.
+Proxy-side only: no upstream account is needed (needs FP_API_KEY for the
+gateway's own API_KEYS gate, and the proxy up).
 
 Setup (keys stay in the environment, never in files or output):
   export FP_API_KEY=<proxy client key>
@@ -25,7 +25,6 @@ What METHOD means here (proxy-side observable chain):
 
 Examples:
   FP_API_KEY=$K scripts/chat-tools-probe.py --model deepseek/deepseek-v4-flash
-  FP_API_KEY=$K scripts/chat-tools-probe.py --model z-ai/glm-5.3-flash --tool-set official --verbose
   FP_API_KEY=$K scripts/chat-tools-probe.py --model deepseek/deepseek-v4-flash --tool-set custom my.tool --force-tool my.tool --no-stream
 
 Exit codes:
@@ -75,20 +74,6 @@ CLASSIC_TOOLS = [
         {"task": str_prop("Task summary")}, ("task",))),
 ]
 
-OFFICIAL_NAMES = [
-    "read_files", "str_replace", "write_file", "run_terminal_command",
-    "code_search", "glob", "list_directory", "write_todos", "web_search",
-    "read_url", "ask_user", "suggest_followups", "gravity_index",
-    "render_ui", "skill", "report_project_profile",
-]
-
-
-def official_tools():
-    return [(n, "Official tool " + n,
-             obj_schema({"input": str_prop("Tool input")}))
-            for n in OFFICIAL_NAMES]
-
-
 def custom_tools(names):
     return [(n, "Custom probe tool " + n,
              obj_schema({"input": str_prop("Tool input")}))
@@ -105,8 +90,7 @@ def parse_args(argv):
                         help="proxy base URL (default %(default)s)")
     parser.add_argument("--tool-set", nargs="+", default=["classic"],
                         metavar="SET",
-                        help="classic | official | custom NAME... "
-                             "(default: classic)")
+                        help="classic | custom NAME... (default: classic)")
     parser.add_argument("--stream", dest="stream", action="store_true",
                         default=None,
                         help="run the streaming tool leg only")
@@ -132,19 +116,13 @@ def resolve_tools(spec):
                   file=sys.stderr)
             sys.exit(2)
         return CLASSIC_TOOLS
-    if mode == "official":
-        if len(spec) > 1:
-            print("usage: --tool-set official takes no names",
-                  file=sys.stderr)
-            sys.exit(2)
-        return official_tools()
     if mode == "custom":
         if len(spec) < 2:
             print("usage: --tool-set custom NAME... needs at least one name",
                   file=sys.stderr)
             sys.exit(2)
         return custom_tools(spec[1:])
-    print("usage: --tool-set must start with classic|official|custom",
+    print("usage: --tool-set must start with classic|custom",
           file=sys.stderr)
     sys.exit(2)
 

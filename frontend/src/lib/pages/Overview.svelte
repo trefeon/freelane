@@ -6,7 +6,7 @@
    * GET /admin/api/usage?range=24h (traffic KPIs and the per-lane request
    * counts joined through each model's wire id). The pooled-era cards
    * (accounts, cooldown, maturity, announcements) died with their backend
-   * in the Freebuff removal — nothing on this page reads a dead endpoint.
+   * in the removal — nothing on this page reads a dead endpoint.
    */
   import { onMount } from "svelte";
   import { SvelteMap } from "svelte/reactivity";

@@ -6,8 +6,8 @@ package server_test
 // replay-qwen-chat-nonstream, replay-pi-chat-thinking,
 // replay-aider-chat-toolcalls-ignored, replay-aider-chat-reasoning-effort,
 // replay-goose-chat-include-usage). Each test drives the live HTTP surface
-// with testutil.MockUpstream as the fake codebuff upstream and asserts the
-// byte shape clients parse: delta sequence, terminal finish_reason, the
+// against the mock lane upstream and asserts the byte shape clients parse:
+// delta sequence, terminal finish_reason, the
 // final usage chunk, [DONE], and the request translation recorded upstream
 // (stream_options passthrough, reasoning_effort clamping, tool-name mapping
 // round-trip).

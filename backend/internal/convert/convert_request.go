@@ -6,8 +6,8 @@ import (
 )
 
 // upstreamKeys is the whitelist of chat-completions body keys forwarded to
-// the upstream, plus messages/model which are always kept. Ported from
-// freebuff-api-kiprana's _UPSTREAM_CHAT_KEYS. Note "stream" is NOT
+// the upstream, plus messages/model which are always kept. It mirrors the
+// retired gateway's _UPSTREAM_CHAT_KEYS. Note "stream" is NOT
 // whitelisted: the upstream layer forces stream:true itself.
 var upstreamKeys = map[string]bool{
 	"frequency_penalty":     true,

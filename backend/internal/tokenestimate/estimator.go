@@ -1,11 +1,10 @@
 // Package tokenestimate implements a local, deterministic token estimator
-// aligned with the FreeBuff upstream context estimator (see
-// CodebuffAI/freebuff packages/agent-runtime/src/util/token-counter.ts):
-// the chars/3 character heuristic (deliberately NOT a BPE tokenizer), plus
+// aligned with the retired upstream context estimator: the chars/3
+// character heuristic (deliberately NOT a BPE tokenizer), plus
 // per-message overhead, a flat per-image cost, and structured counting of
 // tool calls/results so base64 media is never tokenized as plain text.
 //
-// The upstream rule (token-counter.ts estimatedTextLength/countTokens) is:
+// The upstream rule (estimatedTextLength/countTokens) is:
 //
 //	estimatedTextLength(text) = text.length + (utf8Bytes(text) - text.length) * 3
 //	countTokens(text)         = ceil(estimatedTextLength(text) / 3)
@@ -25,9 +24,8 @@ import (
 	"strings"
 )
 
-// Constants mirror the FreeBuff upstream estimator as of 2026-08-17
-// (packages/agent-runtime/src/util/token-counter.ts). They are heuristics,
-// not Anthropic-published formula values.
+// Constants mirror the retired upstream estimator as of 2026-08-17. They
+// are heuristics, not Anthropic-published formula values.
 const (
 	// charsPerToken is CHARS_PER_TOKEN: the divisor of the UTF-8-expanded
 	// character estimate (token-counter.ts / CHARS_PER_TOKEN).
@@ -96,9 +94,10 @@ func utf16Len(s string) int {
 
 // CountAnthropicRequest estimates input tokens for an Anthropic
 // messages/count_tokens request body: system text + tool definitions + each
-// message (per-message overhead plus structured content), mirroring FreeBuff's
-// estimateContextTokensLocally. It returns an error for request shapes the
-// proxy cannot consume (missing messages, document blocks).
+// message (per-message overhead plus structured content), mirroring the
+// retired upstream estimateContextTokensLocally. It returns an error for
+// request shapes the proxy cannot consume (missing messages, document
+// blocks).
 func (e *Estimator) CountAnthropicRequest(raw map[string]any) (int, error) {
 	total := 0
 	if system, ok := raw["system"]; ok && system != nil {
@@ -263,8 +262,8 @@ func (e *Estimator) countToolResultContent(content any) (int, error) {
 }
 
 // anthropicToolCount is the tool representation the model effectively
-// receives, kept in the same field order FreeBuff counts ({name,
-// description, input_schema}) so the JSON is byte-stable.
+// receives, kept in the same field order the upstream estimator counts
+// ({name, description, input_schema}) so the JSON is byte-stable.
 type anthropicToolCount struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`

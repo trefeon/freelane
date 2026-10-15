@@ -12,7 +12,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Non-streaming accumulator (ported from freebuff-api-kiprana
+// Non-streaming accumulator (ported from the retired gateway's
 // CompletionAccumulator).
 // ---------------------------------------------------------------------------
 
@@ -489,7 +489,7 @@ const (
 	xmlShapeNone xmlStreamShape = iota
 	xmlShapeToolCall
 	xmlShapeToolCalls
-	xmlShapeCodebuff
+	xmlShapeVendorToolCall
 	xmlShapeFunctionCall
 	xmlShapePipe
 	xmlShapeFence
@@ -500,20 +500,20 @@ const (
 
 // xmlStreamClosers maps literal block shapes to their closing tag.
 var xmlStreamClosers = map[xmlStreamShape]string{
-	xmlShapeToolCall:     "</tool_call>",
-	xmlShapeToolCalls:    "</tool_calls>",
-	xmlShapeCodebuff:     "</" + ToolXMLName + ">",
-	xmlShapeFunctionCall: "</function_call>",
+	xmlShapeToolCall:       "</tool_call>",
+	xmlShapeToolCalls:      "</tool_calls>",
+	xmlShapeVendorToolCall: "</" + ToolXMLName + ">",
+	xmlShapeFunctionCall:   "</function_call>",
 }
 
 // xmlStreamCloserBytes mirrors xmlStreamClosers as byte slices for the hot
 // closerEnd lookup (bytes.Index over the pooled buffer — no per-chunk string
 // conversion).
 var xmlStreamCloserBytes = map[xmlStreamShape][]byte{
-	xmlShapeToolCall:     []byte("</tool_call>"),
-	xmlShapeToolCalls:    []byte("</tool_calls>"),
-	xmlShapeCodebuff:     []byte("</" + ToolXMLName + ">"),
-	xmlShapeFunctionCall: []byte("</function_call>"),
+	xmlShapeToolCall:       []byte("</tool_call>"),
+	xmlShapeToolCalls:      []byte("</tool_calls>"),
+	xmlShapeVendorToolCall: []byte("</" + ToolXMLName + ">"),
+	xmlShapeFunctionCall:   []byte("</function_call>"),
 }
 
 // xmlStreamLiteralOpeners lists the literal opener tags that may split
@@ -716,10 +716,10 @@ func (x *XMLToolCallExtractor) findOpener(s string) int {
 	best := -1
 	// Literal openers.
 	for shape, open := range map[xmlStreamShape]string{
-		xmlShapeToolCall:     "<tool_call>",
-		xmlShapeToolCalls:    "<tool_calls>",
-		xmlShapeCodebuff:     "<" + ToolXMLName + ">",
-		xmlShapeFunctionCall: "<function_call>",
+		xmlShapeToolCall:       "<tool_call>",
+		xmlShapeToolCalls:      "<tool_calls>",
+		xmlShapeVendorToolCall: "<" + ToolXMLName + ">",
+		xmlShapeFunctionCall:   "<function_call>",
 	} {
 		if i := strings.Index(s, open); i >= 0 && (best < 0 || i < best) {
 			best = i
@@ -877,7 +877,7 @@ func xmlFenceCloseEnd(s []byte, from int) int {
 // buf, or -1 while the block is still open.
 func (x *XMLToolCallExtractor) closerEnd() int {
 	switch x.shape {
-	case xmlShapeToolCall, xmlShapeToolCalls, xmlShapeCodebuff, xmlShapeFunctionCall:
+	case xmlShapeToolCall, xmlShapeToolCalls, xmlShapeVendorToolCall, xmlShapeFunctionCall:
 		if i := bytes.Index(x.buf, xmlStreamCloserBytes[x.shape]); i >= 0 {
 			return i + len(xmlStreamClosers[x.shape])
 		}

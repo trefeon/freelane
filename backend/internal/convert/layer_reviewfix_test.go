@@ -17,7 +17,7 @@ import (
 
 // allowedInternal is the exact set of internal packages convert production
 // files may import: none. convert is stdlib-only by construction (the
-// vendor-gate attrib dependency died with the Freebuff-removal S2 slice).
+// vendor-gate attrib dependency died with the S2 removal slice).
 var allowedInternal = map[string]bool{}
 
 // TestConvertDoesNotImportPackageBoundary scans the package's non-test

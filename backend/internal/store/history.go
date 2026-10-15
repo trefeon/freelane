@@ -411,6 +411,6 @@ func escapeLike(s string) string {
 
 // (Retired with the pooled side: the legacy-history carry machinery —
 // ImportLegacyHistoryDB/CountLegacyHistoryRows, the two-tier ATTACH/staged
-// copy, and the freebuff-named legacy path candidates — had no production
+// copy, and the vendor-named legacy path candidates — had no production
 // caller left after cli_serve's carry calls were removed, so it was deleted
-// rather than kept as dead weight; docs/decisions/freebuff-removal.md.)
+// rather than kept as dead weight; docs/decisions/README.md.)

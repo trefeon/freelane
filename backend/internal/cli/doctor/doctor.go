@@ -3,8 +3,8 @@
 // actually consumes — that the config/env load validates, which .env file was
 // read (or which candidates were searched), the resolved settings-DB path,
 // and whether the listen address can be bound. Upstream reachability, egress
-// region and pooled-token probes died with the Freebuff vendor
-// (docs/decisions/freebuff-removal.md).
+// region and pooled-token probes died with the retired pooled vendor
+// (docs/decisions/README.md).
 package doctor
 
 import (

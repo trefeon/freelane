@@ -148,7 +148,7 @@ func TestImportLegacySessionCollisions(t *testing.T) {
 // only copy — a second rename would orphan it as .bak.bak).
 func TestImportLegacySessionBackupNoArchive(t *testing.T) {
 	dir := t.TempDir()
-	bak := filepath.Join(dir, ".freebuff-session-state.json.bak")
+	bak := filepath.Join(dir, ".session-state.json.bak")
 	fixture := `{"version":1,"sessions":{"abc123":{"instance_id":"inst-9"}},"runs":{}}`
 	if err := os.WriteFile(bak, []byte(fixture), 0o600); err != nil {
 		t.Fatalf("write .bak: %v", err)

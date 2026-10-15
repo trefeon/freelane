@@ -13,8 +13,8 @@ package server_test
 // response.function_call_arguments.* (WIRE-NOTES.md §5), and
 // response.completed REQUIRES response.id plus, when usage is present,
 // input_tokens/output_tokens/total_tokens (WIRE-NOTES.md §5). Each test
-// drives the live HTTP surface with testutil.MockUpstream as the fake
-// codebuff.com upstream and asserts the byte shape the client parses.
+// drives the live HTTP surface against the mock lane upstream and asserts
+// the byte shape the client parses.
 
 import (
 	"encoding/json"

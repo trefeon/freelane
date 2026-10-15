@@ -328,7 +328,7 @@ func TestResponsesStreamToolCall(t *testing.T) {
 	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-r3", 102,
-		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"search_web","arguments":"{\"q\":\"freebuff\"}"}}]},"finish_reason":null}]`)) +
+		`"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"search_web","arguments":"{\"q\":\"keyless\"}"}}]},"finish_reason":null}]`)) +
 		testutil.SSEEvent(chunk("chatcmpl-r3", 102, `"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]`))
 	ts, _ := newTestServer(t, nil, mock)
 
@@ -342,7 +342,7 @@ func TestResponsesStreamToolCall(t *testing.T) {
 		`"type":"response.output_item.added"`,
 		`"type":"function_call"`,
 		`"type":"response.function_call_arguments.delta"`,
-		`"delta":"{\"q\":\"freebuff\"}"`,
+		`"delta":"{\"q\":\"keyless\"}"`,
 		`"type":"response.output_item.done"`,
 		`"type":"response.completed"`,
 	} {
@@ -1255,4 +1255,4 @@ func TestTransientRetrySkippedOnCanceledContext(t *testing.T) {
 
 // TestTraceSessionIDThreaded is retired with the pooled run lifecycle: the
 // run's trace_session_id and the "runs: run started" log line died with the
-// pooled transport (docs/decisions/freebuff-removal.md).
+// pooled transport (docs/decisions/README.md).

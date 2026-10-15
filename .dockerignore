@@ -33,7 +33,6 @@ tokens.txt
 credentials.json
 creds.json
 auth.json
-.freebuff-session-state.json*
 *.session-state.json
 *.tmp
 *.bak

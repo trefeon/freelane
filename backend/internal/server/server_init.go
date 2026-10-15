@@ -8,8 +8,8 @@
 //   - request sanitization via backend/internal/convert before the lane call
 //   - keyless lane dispatch (ADR docs/decisions/keyless-lanes.md): a request
 //     is served by the lane its model id names, or it is refused — the
-//     pooled Freebuff side was excised with the Freebuff-removal workstream
-//     (docs/decisions/freebuff-removal.md)
+//     pooled side was excised with the removal workstream
+//     (docs/decisions/README.md)
 //   - error mapping to the OpenAI error shape, including the lane refusal
 //     vocabulary (throttled / region-blocked / credential-demanding lanes)
 //   - SSE relay (sanitized chunks + [DONE]) and non-streaming accumulation

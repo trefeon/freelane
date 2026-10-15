@@ -34,7 +34,7 @@ func SanitizeBeforeConvert(payload map[string]any, turn string) int {
 }
 
 // EchoWireBody emits the wire bytes to the debug log when echo is enabled
-// (FREEBUFF_ECHO_WIRE_BODY=1 or =true). Off by default; never affects bytes.
+// (FREELANE_ECHO_WIRE_BODY=1 or =true). Off by default; never affects bytes.
 func EchoWireBody(tag string, wire []byte) {
 	if !echoWireEnabled() {
 		return
@@ -43,7 +43,7 @@ func EchoWireBody(tag string, wire []byte) {
 }
 
 func echoWireEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("FREEBUFF_ECHO_WIRE_BODY")))
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("FREELANE_ECHO_WIRE_BODY")))
 	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
 

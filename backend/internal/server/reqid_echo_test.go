@@ -79,5 +79,5 @@ func TestAccessResponseEchoesMintedReqID(t *testing.T) {
 // TestChatAccessLineCarriesTokenLabel is retired with the pooled token
 // label: the access line's token=<1-based pool index> field was stashed from
 // the acquired lease (stashAccessToken) and lane turns hold no lease and no
-// account index (docs/decisions/freebuff-removal.md). The req-id echo on the
+// account index (docs/decisions/README.md). The req-id echo on the
 // same access path stays pinned by TestAccessResponseEchoesMintedReqID.

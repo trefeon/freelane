@@ -20,7 +20,7 @@ Pure-Go SQLite (`modernc.org/sqlite`, no cgo) + `pressly/goose 00001..00005`
 (`backend/internal/store/store.go:sqliteDSN`):
 `busy_timeout 5000, journal_mode WAL, synchronous NORMAL, _txlock immediate`
 on every connection, single-writer `writeMu`, file `DB_PATH` else
-`./data/freebuff.db` (`0600`), live store `/app/data/freebuff.db` on the
+`./data/freelane.db` (`0600`), live store `/app/data/freelane.db` on the
 `db_data` volume. Corrupt/missing file degrades to live-only, never fails boot.
 
 Knob chain (`backend/internal/config/settings_overlay.go`, `config_load.go`) —

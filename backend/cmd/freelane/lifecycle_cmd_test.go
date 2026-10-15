@@ -37,7 +37,7 @@ var lifecycleSemver = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)
 //	-doctor loads the config and reports the local environment — the .env it
 //	read, the settings-DB path, and the listen address — exiting 0 when no
 //	check failed. It touches no upstream: every reachability probe died with
-//	the pooled Freebuff vendor.
+//	the pooled side.
 func TestLifecycleSetupDoctorVersion(t *testing.T) {
 	switch os.Getenv("GO_WANT_LIFECYCLE_HELPER") {
 	case "version":

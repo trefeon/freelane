@@ -606,8 +606,9 @@ func RedactHeaders(h http.Header) map[string][]string {
 }
 
 // isSensitiveHeader reports whether a header key must be redacted: the
-// fixed secret set plus every x-freebuff-* header (session tokens, instance
-// ids, model and acting-user metadata are all sensitive request context).
+// fixed secret set plus every vendor-prefixed session header (legacy
+// pooled-session tokens, instance ids, model and acting-user metadata are
+// all sensitive request context).
 func isSensitiveHeader(k string) bool {
 	lower := strings.ToLower(k)
 	if _, ok := sensitiveHeaders[lower]; ok {
@@ -616,19 +617,21 @@ func isSensitiveHeader(k string) bool {
 	return strings.HasPrefix(lower, "x-freebuff-")
 }
 
-// cbTokenRE matches FreeBuff token values (the cb_ prefix the CLI mints;
-// the payload uses the same base64url-plus-punctuation alphabet as Bearer
-// tokens, so the charset must match bearerTokenRE's).
+// cbTokenRE matches legacy pooled-client token values (the cb_ prefix the
+// retired CLI minted; the payload uses the same base64url-plus-punctuation
+// alphabet as Bearer tokens, so the charset must match bearerTokenRE's).
 var cbTokenRE = regexp.MustCompile(`cb_[A-Za-z0-9._~+/=-]+`)
 
 // bearerTokenRE matches Authorization-style "Bearer <token>" sequences
 // (tokens are base64url + . _ ~ + / = characters).
 var bearerTokenRE = regexp.MustCompile(`Bearer [A-Za-z0-9._~+/=-]+`)
 
-// RedactSecrets replaces FreeBuff token values embedded in s with
-// "[redacted]": cb_-prefixed tokens and "Bearer <token>" sequences, both
-// anywhere in the string. Apply it to every logged upstream body so raw
+// RedactSecrets replaces legacy pooled-client token values embedded in s
+// with "[redacted]": cb_-prefixed tokens and "Bearer <token>" sequences,
+// both anywhere in the string. Apply it to every logged upstream body so raw
 // token material can never reach the log sink.
+// (The cb_ and vendor-prefixed header literals stay: a stale client still
+// carrying the old CLI credentials must never leak them into a log.)
 func RedactSecrets(s string) string {
 	s = cbTokenRE.ReplaceAllString(s, "[redacted]")
 	s = bearerTokenRE.ReplaceAllString(s, "[redacted]")
@@ -661,6 +664,6 @@ func truncate(s string, n int) string {
 }
 
 // (Retired with the pooled side: the ModelUnavailableSkips counter and its
-// freebuff_proxy_model_unavailable_skips_total series described the
-// per-model model_unavailable admission window cache, which died with the
-// pooled transport — docs/decisions/freebuff-removal.md.)
+// model_unavailable_skips metrics series described the per-model
+// model_unavailable admission window cache, which died with the pooled
+// transport — docs/decisions/README.md.)

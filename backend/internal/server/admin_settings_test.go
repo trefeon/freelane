@@ -938,9 +938,9 @@ func maskedSecretShape(v string) bool {
 
 // TestSettingsPostMaturityKeys is retired with the pooled maturity knobs
 // (MATURITY_ENABLED/TARGET_DAYS/TOUCH_MODEL tracked pooled account standing;
-// the pool died with the vendor, docs/decisions/freebuff-removal.md).
+// the pool died with the pooled side, docs/decisions/README.md).
 
 // TestSettingsPostPinModelMigratesToStableKeys is retired with the pooled
 // PIN_MODEL account-key migration: the pool that owned account indexes and
-// the write-time "0:model" resolution died with the vendor
-// (docs/decisions/freebuff-removal.md).
+// the write-time "0:model" resolution died with the pooled side
+// (docs/decisions/README.md).

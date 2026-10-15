@@ -10,13 +10,12 @@ import (
 	"testing"
 )
 
-// TestParseToolCallVendorCbToolName pins the vendor's canonical XML tool
-// call format (reference common/src/tools/constants.ts toolNameParam): the
-// codebuff_tool_call JSON is keyed by cb_tool_name and the remaining keys
-// ARE the tool input (cb_easp is the stop sentinel and must never leak into
-// arguments).
+// TestParseToolCallVendorCbToolName pins the retired client stack's canonical
+// XML tool-call format: the codebuff_tool_call JSON is keyed by cb_tool_name
+// and the remaining keys ARE the tool input (cb_easp is the stop sentinel and
+// must never leak into arguments).
 func TestParseToolCallVendorCbToolName(t *testing.T) {
-	t.Run("codebuff_tool_call json format", func(t *testing.T) {
+	t.Run("vendor canonical json format", func(t *testing.T) {
 		raw := "Plan:\n<codebuff_tool_call>\n{\"cb_tool_name\":\"bash\",\"command\":\"pwd\",\"cb_easp\":true}\n</codebuff_tool_call>\nDone."
 		cleaned, calls := extractXMLToolCalls(raw)
 		if cleaned != "Plan:\n\nDone." {

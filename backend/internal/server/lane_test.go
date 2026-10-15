@@ -88,7 +88,7 @@ func laneChatBody(model string) []byte {
 // surface: with no lane registered, /v1/models is the plain OpenAI list
 // envelope over an EMPTY data array — deterministic across two independently
 // built stacks, no lane-derived envelope key, and no row at all (the pooled
-// catalog died with the vendor, docs/decisions/freebuff-removal.md). The
+// catalog died with the pooled side, docs/decisions/README.md). The
 // test name is kept: the empty lane table is a valid shipped state, and this
 // pins exactly what it serves.
 func TestModelsSurfaceIsUnchangedWithNoLanesRegistered(t *testing.T) {
@@ -263,7 +263,7 @@ func TestLaneAliasRoutesToTheSameUpstreamID(t *testing.T) {
 // TestUnmatchedModelIsRefused pins the lane-only routing contract: a model no
 // lane owns is refused with the 404 model_not_found copy and never reaches
 // any lane. (It rode the pool before the pooled transport was excised,
-// docs/decisions/freebuff-removal.md.)
+// docs/decisions/README.md.)
 func TestUnmatchedModelIsRefused(t *testing.T) {
 	laneMock := testmock.New()
 	defer laneMock.Close()

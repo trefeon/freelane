@@ -182,8 +182,7 @@ func truncateRunes(s string, maxBytes int) string {
 
 // ---------------------------------------------------------------------------
 // DeepSeek prompt-cache cache_control injection (issue #84).
-// Ported from freebuff-reverse/internal/channels/freebuff/model.go
-// injectCacheControl.
+// Ported from the retired channel's injectCacheControl.
 // ---------------------------------------------------------------------------
 
 // InjectCacheControl adds {"type":"ephemeral"} cache_control to every content

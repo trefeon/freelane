@@ -12,12 +12,12 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Tool-schema normalization (ported from proxy-freebuff/lib/convert.js,
-// normalizeToolSchemas / normalizeSchemaMap, lines ~40-154).
+// Tool-schema normalization (ported from the retired proxy's convert module:
+// normalizeToolSchemas / normalizeSchemaMap semantics).
 // ---------------------------------------------------------------------------
 
-// maxSchemaDepth caps recursive JSON-schema normalization. Ported from
-// proxy-freebuff's normalizeSchemaMap, which resolves with depth 12.
+// maxSchemaDepth caps recursive JSON-schema normalization, matching the
+// retired proxy's normalizeSchemaMap, which resolved with depth 12.
 const maxSchemaDepth = 12
 
 // capHint returns a+b for use as a make() size hint, or 0 when the sum would

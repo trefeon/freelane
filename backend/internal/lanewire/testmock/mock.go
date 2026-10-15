@@ -1,8 +1,7 @@
 // Package testmock serves a simulated keyless lane for lanewire tests. The
 // simulation lives outside the production transport — the client branches on
-// nothing and the mock reaches into nothing — mirroring
-// backend/internal/upstream/testmock, which keeps the codebuff simulation out
-// of the wire client.
+// nothing and the mock reaches into nothing — mirroring the retired pooled
+// mock, which kept its simulation out of the wire client.
 //
 // The mock exists to pin the two things a mocked lane can actually prove:
 // the header assembly (notably the ABSENT Authorization) and the refusal

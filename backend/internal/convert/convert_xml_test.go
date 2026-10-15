@@ -43,11 +43,11 @@ func TestExtractXMLToolCalls(t *testing.T) {
 		}
 	})
 
-	// Issue #144: the upstream's own canonical XML tag (codebuff_tool_call,
-	// common/src/tools/constants.ts) must be extracted like the model-native
+	// Issue #144: the retired client stack's canonical XML tag
+	// (codebuff_tool_call) must be extracted like the model-native
 	// Hermes/Qwen/MiMo formats — models stream it when they ignore the stop
-	// sequences, and the CLI parses it with util/stream-xml-parser.ts.
-	t.Run("codebuff_tool_call xml format", func(t *testing.T) {
+	// sequences.
+	t.Run("vendor canonical xml format", func(t *testing.T) {
 		raw := "Plan:\n<codebuff_tool_call>\n<function=bash>\n<parameter=command>pwd</parameter>\n</function>\n</codebuff_tool_call>"
 		cleaned, calls := extractXMLToolCalls(raw)
 		if cleaned != "Plan:" {

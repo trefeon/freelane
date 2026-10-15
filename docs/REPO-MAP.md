@@ -3,7 +3,7 @@
 Where everything lives and how a request flows. Commands live in `AGENTS.md`
 §3 (not repeated here); decisions in `docs/decisions/`; lane operations in
 `docs/LANES.md`. All paths repo-relative, verified against the keyless-only
-tree (removal slices S1–S3 + S2 landed).
+tree (removal slices S1–S5 landed).
 
 ## What this is
 
@@ -37,17 +37,15 @@ an allowlist; an unknown edge fails loudly.
 |---|---|
 | `lanes` | The keyless lane table (ADR `keyless-lanes.md`): `Lane`, `ModelDef`, `Registry`, `LaneOf` with strict alias-first precedence; `builtin.go` registers the shipped lane(s) (`kilo.go` = Kilo Gateway); `resolve.go` owns `ResolveModel` (strips `:`/`()` effort tags and `[1m]`/`[200k]` markers before any lookup). **Leaf, stdlib only** — it owns facts and knows nothing about the wire or the server. |
 | `lanewire` | Per-lane transport: `Client` (header assembly — never an `Authorization`; redirect downgrade refusal), `New` (rejects a static `Authorization` header), `ChatCompletions` (request build + model rewrite to the lane's own upstream id), `Classify` + typed `*lanewire.Error` (the refusal taxonomy), the SSE first-frame guard, `testmock` (mock lane server). |
-| `convert` | Pure client-body normalization: `convert.go`/`convert_request.go` (request sanitize), the request IR (`ir_*.go` — Decode → Own → Emit with legalization diagnostics), SSE chunk handling (`sse.go`, `sse_typed.go` — `SanitizeChunkMapped` returns bytes + the decoded map so each relay decodes once), effort ladders (`effort.go`), wire-name legalization/restore (`toolmap_request.go`, `ir_legalize.go`), schema normalization (`schemacache_store.go`), XML tool-call extraction (`accumulator.go`, `sse_typed.go`), accumulator, response-side helpers. Every surface reuses this layer end to end; stdlib-only since the Freebuff-removal S2 slice. |
+| `convert` | Pure client-body normalization: `convert.go`/`convert_request.go` (request sanitize), the request IR (`ir_*.go` — Decode → Own → Emit with legalization diagnostics), SSE chunk handling (`sse.go`, `sse_typed.go` — `SanitizeChunkMapped` returns bytes + the decoded map so each relay decodes once), effort ladders (`effort.go`), wire-name legalization/restore (`toolmap_request.go`, `ir_legalize.go`), schema normalization (`schemacache_store.go`), XML tool-call extraction (`accumulator.go`, `sse_typed.go`), accumulator, response-side helpers. Every surface reuses this layer end to end; stdlib-only since the S2 removal slice. |
 | `server` | The HTTP surface. `server_routes.go` (`Handler`: route table, request-id mint + access log, outermost per-IP rate limit, CORS, gzip); `server_init.go` (`New`, `WithLanes`/`WithHistory`/`WithVersion`); `openai.go` + `openai_stream.go` + `openai_chunk_pipeline.go` (chat completions, JSON + SSE relay, embeddings refusal); `responses.go` + `responses_stream.go`; `anthropic.go` + `anthropic_count.go`/`anthropic_json.go`/`anthropic_stream.go`/`anthropic_errors.go`; `models.go` (`/v1/models` list + retrieve, `MODELS_ALLOW` gate, Codex strict envelope for `client_version` probes, `defaultModel`); `lane.go` (lane dispatch: `forceStreaming`, refusal → client status mapping, `X-Freelane-Served-Model`); `engine.go`/`engine_sse.go` (the shared normalize→lane→relay core `chatCore` + keepalive); `middleware_auth.go` (`requireAuth`, Bearer/`x-api-key`), `middleware_cors.go`, `middleware_logs.go`; `health.go` (`/healthz`, `/metrics`); `strict_tools.go`, `surface.go`, `error_taxonomy.go`, `usage_record.go`. |
 | `admin` | The `/admin` surface moved out of `server`: `RegisterAdminRoutes` mounts every `dashboard.AdminRoutes` row with its auth level (`none`/`dashboard`/`sensitive`/`adminToken`) and the CSRF gate on mutating rows; `admin_env.go` (raw `.env` view), `admin_settings.go`/`admin_dualwrite.go` (settings overlay writes), `admin_pages.go`, `admin_auth.go`, `restart.go`. |
 | `dashboard` | View models + the admin contract: `admin_manifest.json` (the single enumeration of admin routes, embedded; SPA map parity-checked), `data/openapi.json` (emitted by `cmd/openapi-emit`; regen via `go generate ./backend/internal/dashboard/`), `admin_wire.go` (`AdminAPIPaths`), logs/traces/usage/rollup renderers, SSE events, committed `dist/` bundle. |
 | `config` | Load/validate; `config.go` struct + `config_keys.go` raw JSON shape; `keycatalog.go` (the dashboard settings-form catalog + defaults); `config_load.go` (dotenv → static → live → SSE hash → store refresh chain; settings overlay at `settings_overlay.go`). A knob absent from the catalog is honored by the loader but invisible in the dashboard. |
-| `store` | Dashboard backend (one pure-Go SQLite file, schema v5): log entries, request records, page state, the settings overlay (including secrets — file mode 0600), plus legacy pooled-era tables kept until the DB-disposition decision. `DB_PATH` (default `./data/freelane.db`); `legacy_paths.go` reads old installs' files. Leaf by construction. |
+| `store` | Dashboard backend (one pure-Go SQLite file, schema v5): log entries, request records, page state, the settings overlay (including secrets — file mode 0600), plus legacy pooled-era tables kept until the DB-disposition decision. `DB_PATH` (default `./data/freelane.db`). Leaf by construction. |
 | `cli` | Serve/boot wiring (`cli_serve.go`, incl. the first-boot env→DB overlay import) + subcommands: `doctor/` (env + config + DB path checks), `port/`, `service/` (install/uninstall/status), `setup/` (client config helper), `update/` (self-update). |
 | `archtest` | `TestBackendDependencyMatrix` + `TestKnownForbiddenEdges`: the layer allowlist. |
-| `attrib` | Shared commit-attribution strip (leaf; used by `convert`). |
 | `logring` | Bounded in-memory log ring feeding the dashboard log viewer + `/metrics` counters. |
-| `notify` | Best-effort webhook sender (leaf; **currently has zero importers** — flagged for the identity sweep). |
 | `phasetiming` | Per-request phase timers (context-carried; records upstream TTFB and total). |
 | `ratelimit` | Client-side per-IP token bucket (`New`, `Limiter.Allow`). |
 | `reasoningcache` | Reasoning LRU/TTL keyed by canonical tool key. |
@@ -80,9 +78,9 @@ share `chatCore`, `forceStreaming` and the relay plumbing.
 
 ## Frontend (`frontend/`)
 
-Svelte 5 + Tailwind 4 SPA (`src/App.svelte`, hash+path routing):
-overview, tokens (accounts), models (catalog), traces, logs, config, metrics,
-playground, setup, plus the hidden `devtools`/`review` views. API:
+Svelte 5 + Tailwind 4 SPA (`src/App.svelte`, hash+path routing): overview,
+models, activity (logs/metrics/traces), settings, playground — the page set
+lives in `src/lib/nav.js`, which also redirects the retired page ids. API:
 `src/lib/api/paths.js`
 (endpoint map, parity-checked against `admin_manifest.json`), `client.js`
 (fetch helpers, `fl_csrf` double-submit, 401 → session-expired latch).
@@ -112,13 +110,10 @@ before merge (second build produces zero diff).
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | Multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 | `.env.example`, `.env.full-example`, `.env.minimal` | Knob documentation (placeholders only — real keys never tracked) |
 
-## Pending slices (do not treat as shipped)
+## Pending work (do not treat as shipped)
 
-- **Dashboard rework** — the committed `dist` bundle still renders
-  pooled-era cards; the lane views / last-probe surface arrive with the
-  dashboard slice (openapi + `dist` rebuild).
-- **Identity sweep** — remaining stale strings, the orphaned `notify`
-  package, the installer token step, and the DB-disposition decision.
+- **DB disposition** — the legacy pooled-era tables stay in the schema until
+  the DB-disposition decision drops or migrates them.
 
 ## State: where each datum lives
 

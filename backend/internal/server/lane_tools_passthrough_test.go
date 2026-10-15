@@ -1,6 +1,6 @@
 package server_test
 
-// Behavioral guard for the client-tools wire contract (Freebuff-removal S2):
+// Behavioral guard for the client-tools wire contract (S2 removal layer):
 // a lane request carrying OMP-signature tools (bash + read with the OMP `i`
 // parameter, eval — the shapes the deleted floor helpers pinned) must forward
 // the client's OWN tool definitions untouched. No 16-tool floor replacement,

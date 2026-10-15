@@ -74,7 +74,7 @@ export type MockOverrides = Partial<
  *
  * The pooled-era families (overview, tokens, pool next-account, maturity,
  * quota, ads, setup, notices, metrics, upstream-drift) died with their
- * backend in the Freebuff removal; their routes are gone from this layer so
+ * backend in the removal; their routes are gone from this layer so
  * a spec that still needs one fails loudly instead of reading a stale
  * fixture.
  *

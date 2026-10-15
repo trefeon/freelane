@@ -24,11 +24,10 @@ var resolvableContextTags = map[string]bool{"1m": true, "200k": true}
 // variants: those are per-account upstream provisions, so a client that
 // holds a -max grant requests the id literally.
 //
-// Relocated here from the retired registry package (registry_resolve.go)
-// when the pooled side was excised: the suffix rule is about the CLIENT's
-// request (the effort tag a picker appends, Claude Code's context marker),
-// not about any pool entitlement, and lanes is the package that must reject
-// ids the resolver would rewrite.
+// Relocated here when the pooled side was excised: the suffix rule is about
+// the CLIENT's request (the effort tag a picker appends, Claude Code's
+// context marker), not about any pool entitlement, and lanes is the package
+// that must reject ids the resolver would rewrite.
 func ResolveModel(model string) string {
 	model = strings.TrimSpace(model)
 	if model == "" {

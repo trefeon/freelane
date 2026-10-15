@@ -11,7 +11,7 @@
 // package or a new edge slip through as "not yet forbidden". An allowlist
 // fails loudly on ANY unknown edge or package, forcing a conscious decision.
 //
-//   - Leaves (config, lanes, notify, phasetiming, ratelimit,
+//   - Leaves (config, lanes, phasetiming, ratelimit,
 //     reasoningcache, store, tokenestimate, updatecheck, cli/port,
 //     cli/update, cli/service, lanewire/testmock): zero
 //     internal imports. They own facts; they do not know about the rest of
@@ -49,7 +49,6 @@ const modulePrefix = "freelane/backend/"
 var allowed = map[string][]string{
 	// ---- bottom layer: own facts, know nothing ----
 	"internal/config":         {}, // bottom layer; see config/layer_imports_test.go
-	"internal/notify":         {},
 	"internal/phasetiming":    {},
 	"internal/ratelimit":      {},
 	"internal/reasoningcache": {},

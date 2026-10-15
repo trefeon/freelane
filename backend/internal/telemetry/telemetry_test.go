@@ -192,10 +192,11 @@ func TestRedactHeadersNonCanonicalKey(t *testing.T) {
 	}
 }
 
-// TestRedactHeadersFreebuffPrefix verifies every x-freebuff-* header is
-// redacted (session tokens, instance ids and account metadata are sensitive
-// request context) while unrelated headers pass through untouched.
-func TestRedactHeadersFreebuffPrefix(t *testing.T) {
+// TestRedactHeadersVendorPrefix verifies every vendor-prefixed header is
+// redacted (legacy pooled-session tokens, instance ids and account metadata
+// are sensitive request context) while unrelated headers pass through
+// untouched.
+func TestRedactHeadersVendorPrefix(t *testing.T) {
 	h := http.Header{}
 	h.Set("X-Freebuff-Session-Id", "sess-abc")
 	h.Set("x-freebuff-model", "deepseek-v4-pro")
@@ -361,7 +362,7 @@ func TestAttrValueEscaping(t *testing.T) {
 	h := &textHandler{w: &buf, level: slog.LevelInfo}
 	logger := slog.New(h)
 	logger.Info("request handled",
-		"model", "codebuff-1\nlevel=ERROR injected",
+		"model", "lane-1\nlevel=ERROR injected",
 		"path", "/v1/chat/completions",
 		"user_agent", "tab\t\"quoted\"\x1b[31mred",
 	)
@@ -369,7 +370,7 @@ func TestAttrValueEscaping(t *testing.T) {
 	out := buf.String()
 	// The injected token must survive only in its strconv.Quote-escaped form
 	// inside the quoted value, never as a raw newline splitting the record.
-	if !strings.Contains(out, `model="codebuff-1\nlevel=ERROR injected"`) {
+	if !strings.Contains(out, `model="lane-1\nlevel=ERROR injected"`) {
 		t.Errorf("model attr not escaped via strconv.Quote, got: %q", out)
 	}
 	if n := strings.Count(out, "\n"); n != 1 {

@@ -16,8 +16,8 @@ import (
 // Keyless lanes (ADR docs/decisions/keyless-lanes.md).
 //
 // A lane is a TRANSPORT, not a mode: no pool token, no session, no run, no
-// credit meter. The pooled Freebuff side was excised with the
-// Freebuff-removal workstream (docs/decisions/freebuff-removal.md): a turn
+// credit meter. The pooled side was excised with the
+// removal workstream (docs/decisions/README.md): a turn
 // is served by the lane the client's model id names, or it is refused. The
 // shipped lane table is installed by the boot path (lanes.Builtins).
 
@@ -106,8 +106,8 @@ func (s *Server) versionLabel() string {
 //
 // What it deliberately does NOT do is fake a pool accounting: there is no
 // lease to release, no run to FINISH and no spend to record — the pooled
-// transport that owned those died with the vendor
-// (docs/decisions/freebuff-removal.md). It does finish the request's own
+// transport that owned those is gone
+// (docs/decisions/README.md). It does finish the request's own
 // observability: the chat trace line and the dashboard usage record, exactly
 // as the pooled path left them.
 func (s *Server) laneChat(ctx context.Context, w http.ResponseWriter, r *http.Request, lane lanes.Lane, model lanes.ModelDef, requested string, normalized []byte, toolMap convert.ToolMapper, kind string, relay relayFunc, st *chatTraceState) {

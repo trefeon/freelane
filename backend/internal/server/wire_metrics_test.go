@@ -15,7 +15,7 @@ import (
 // retired with the pooled rate-limit-event ledger: the
 // freelane_proxy_rate_limit_events_total series was fed by per-token pool
 // snapshots, which died with the pooled transport
-// (docs/decisions/freebuff-removal.md). The surviving /metrics families are
+// (docs/decisions/README.md). The surviving /metrics families are
 // pinned by TestMetricsFamiliesContract, and label escaping by
 // TestMetricsLogEvents below.
 

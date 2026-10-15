@@ -1,11 +1,11 @@
 package server_test
 
 // The pooled chat-path tests this file used to pin are retired with the
-// vendor (docs/decisions/freebuff-removal.md): the waiting room, session
+// pooled side (docs/decisions/README.md): the waiting room, session
 // admission and its 409s (session_superseded, model_ip_limited), bans,
 // per-model rate-limit memory, the capacity-deferred retry budget, run
 // accounting, and the free-mode refusal taxonomy all died with the pooled
-// Freebuff transport. Lane routing and the lane refusal mapping are pinned
+// transport. Lane routing and the lane refusal mapping are pinned
 // in lane_test.go; what stays here is the OpenAI-surface request/relay
 // shape the lane runtime still owns.
 

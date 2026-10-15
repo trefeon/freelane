@@ -1,9 +1,8 @@
 // Package lanewire is the per-lane HTTP transport: header assembly, request
 // build, the SSE read, and the refusal classification for one keyless
-// upstream. It is the sibling of backend/internal/upstream (which speaks the
-// account-authenticated codebuff wire for a single pooled token) and shares
-// its shape without sharing its credential model: a lane client never holds
-// a token and never sends an Authorization header.
+// upstream. It shares the shape of the retired pooled transport without
+// sharing its credential model: a lane client never holds a token and never
+// sends an Authorization header.
 //
 // It knows the lane table (backend/internal/lanes) and nothing else — no
 // pool, no session, no server. That is what makes a lane provably keyless:

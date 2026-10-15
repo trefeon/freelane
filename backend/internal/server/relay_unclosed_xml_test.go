@@ -236,5 +236,5 @@ func TestRelayReviewFixResponsesJSONNoReasoningItem(t *testing.T) {
 // TestRelayReviewFixRateLimitedLogLevel and
 // TestRelayReviewFixCostModeHintMatchesValidator are retired with the pooled
 // writeError matrix: the per-code Info/Warn split and the pooled code hints
-// died with the pooled transport (docs/decisions/freebuff-removal.md). The
+// died with the pooled transport (docs/decisions/README.md). The
 // surviving error writers are pinned by the lane refusal tests.

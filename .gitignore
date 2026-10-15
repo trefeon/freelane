@@ -1,4 +1,4 @@
-# ── third-party reference clones (CodebuffAI/freebuff, 9router, etc.) ──
+# ── third-party reference clones (external projects kept for study) ──
 reference/
 /upstream/
 
@@ -27,7 +27,7 @@ id_rsa*
 id_ed25519*
 
 dump/
-# ── SQLite history & databases (DB_PATH default ./data/freebuff.db; ADR-0016) ──
+# ── SQLite history & databases (DB_PATH default ./data/freelane.db; ADR-0016) ──
 /data/
 *.db
 *.db-*
@@ -128,8 +128,6 @@ docs/*
 !docs/maintenance/
 
 # ── proxy session persistence (SHA-256 token keys + instance state) ──
-.freebuff-session-state.json
-.freebuff-session-state.json.*
 *.session-state.json
 
 # local agent tool state (skills.sh installs, session artifacts)
@@ -178,7 +176,6 @@ authorized_keys
 *transcript*
 *conversation*.json
 message-history.json
-freebuff-chat-*.md
 .history/
 
 # ── local docker compose overrides ──

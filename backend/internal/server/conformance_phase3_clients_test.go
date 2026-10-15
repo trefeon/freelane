@@ -13,7 +13,7 @@ import (
 // Phase 3 client surfaces: Codex apply_patch strictness (§3.3), OpenClaw
 // transport fit (§3.5), Hermes chat baseline (§3.6). The floor-only wire
 // convergences and Claude Code's official-name mapping died with the pooled
-// transport (freebuff-removal S2): every wire-legal client name now rides
+// transport (S2 removal layer): every wire-legal client name now rides
 // verbatim and restores by identity.
 
 // phase3ContentTurn serves one upstream text turn for non-streaming relays.

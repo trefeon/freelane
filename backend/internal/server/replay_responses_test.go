@@ -322,8 +322,8 @@ func TestReplayCodexResponsesSse(t *testing.T) {
 	}
 	if !mock.BodyContains(`"reasoning_effort":"high"`) {
 		// codex requests effort "medium"; deepseek-v4-flash's effort ladder is
-		// {'high'}, so the proxy clamps medium → high on the wire (CLI
-		// resolveFreebuffReasoningEffort semantics, #112): the request is
+		// {'high'}, so the proxy clamps medium → high on the wire (the CLI-era
+		// pooled effort mapping, #112): the request is
 		// honored, the wire carries the nearest allowed rung.
 		t.Error("upstream body missing reasoning_effort (want clamped high for deepseek-v4-flash)")
 	}

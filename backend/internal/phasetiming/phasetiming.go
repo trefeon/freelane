@@ -1,16 +1,15 @@
 // Package phasetiming carries per-request latency phases through the
 // request context so each layer of the request path can record the phases
 // it observes without depending on the others: the server records
-// acquire/ttfb/total around its own calls, while the pool (and the session
-// manager beneath it) records the session-refresh and run-acquire phases it
-// performs inside Acquire. Zero dependencies beyond the standard library.
+// ttfb/total around its own calls; the pooled-era acquire/session-refresh/
+// run-acquire names survive only as phase labels the dashboard still renders
+// for historical records. Zero dependencies beyond the standard library.
 //
 // Phases are recorded as millisecond durations computed from a caller-
-// supplied start instant (Since), mirroring the upstream reference
-// implementation (freebuff-reverse internal/orchestration/runner.go:
-// session_acquire_ms / prepare_total_ms / transport_ttfb_ms). Recording is
-// goroutine-safe, but in practice every writer runs on the request
-// goroutine, so a phase is written exactly once per request.
+// supplied start instant (Since), mirroring the retired pooled stack's phase
+// names (session_acquire_ms / prepare_total_ms / transport_ttfb_ms).
+// Recording is goroutine-safe, but in practice every writer runs on the
+// request goroutine, so a phase is written exactly once per request.
 package phasetiming
 
 import (

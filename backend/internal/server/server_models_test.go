@@ -616,7 +616,7 @@ func TestModelRetrieve(t *testing.T) {
 // list mirrors handleMetrics (server/health.go): process/catalog/limiter
 // gauges and counters, plus the ring-conditional log_events_total. The
 // pooled series (per-token messages/requests/quota/session) died with the
-// pooled transport (docs/decisions/freebuff-removal.md). The contract covers
+// pooled transport (docs/decisions/README.md). The contract covers
 // the live namespace only.
 func TestMetricsFamiliesContract(t *testing.T) {
 	// metricsFamilies maps family name -> TYPE value (the full contract
