@@ -1,119 +1,84 @@
-# CI runners
+# CI
 
-Every job in `.github/workflows/` runs on **self-hosted** runners, not on
-GitHub-hosted `ubuntu-latest`.
+Every job runs on GitHub-hosted `ubuntu-latest`. This repository is public, so
+Actions minutes are free, and hosted runners are the only kind that execute
+checks for a pull request opened from a fork — a self-hosted runner belongs to
+the repository owner and is never dispatched for outside contributions.
 
-```
-runs-on: [self-hosted, Linux, X64, freelane-ci]
-```
+## What gates a pull request
 
-## Why
+`.github/workflows/ci.yml` fans out from a single `changes` job
+(`dorny/paths-filter`) so a PR only pays for the domain it touches. A
+`frontend/`-only PR skips the Go race suite and golangci-lint; a `backend/`-only
+PR skips the SPA build.
 
-This repository is **private**. GitHub's Actions billing is free for public
-repositories and for self-hosted runners, but private-repository usage on
-GitHub-hosted runners draws on the account quota and then bills. With the
-account's Actions billing in a failed-payment / spending-limit state, every
-GitHub-hosted job is stopped before a runner is ever assigned:
-
-> The job was not started because recent account payments have failed or your
-> spending limit needs to be increased.
-
-Self-hosted minutes are free, so routing to a self-hosted runner removes the
-dependency on the account's billing state entirely.
-
-There is no label workaround for the hosted side: adding `ubuntu-latest` as a
-custom label on a self-hosted runner does **not** receive `ubuntu-latest` jobs
-— GitHub resolves the hosted label before runner matching. The workflow YAML
-has to say `self-hosted`.
-
-## The runners
-
-Two runners, `freelane-ci-1` and `freelane-ci-2`, registered to **this
-repository only** (not the account, not the org), each carrying the default
-`self-hosted,Linux,X64` labels plus the custom `freelane-ci`.
-
-They run on the owner's Linux host (4 vCPU / 15 GB), which is why the count is
-two: enough for `ci.yml`'s `test` and `frontend` jobs to overlap after the
-`changes` filter, without thrashing the box.
-
-Host requirements, all verified on that machine:
-
-| Need | Used by | Present |
+| Context | Gates | What it runs |
 |---|---|---|
-| `gcc` / `make` (cgo) | `-race` builds in `ci.yml`, `verify-tag.yml` | yes |
-| `passwordless sudo` | `npx playwright install --with-deps` in `e2e.yml` | yes |
-| `docker` group + QEMU binfmt | `docker/build-push-action` multi-arch (`linux/amd64`, `linux/arm64`) in `release.yml` | yes |
-| Go / Node toolchains | `actions/setup-go`, `actions/setup-node` download into the runner's own tool cache | yes |
-| ~10 GB free disk | tool cache, `_work`, Playwright browsers | yes |
+| `changes` | always | path filter; emits the `backend` / `frontend` / `workflows` booleans every other job keys off |
+| `test` | backend changes | full `go test ./backend/...` |
+| `frontend` | frontend changes | `npm ci`, `svelte-check`, eslint, prettier, `vite build`, then `git diff --exit-code -- backend/internal/dashboard/dist` |
+| `lint` | backend changes | `gofmt` diff, `go vet`, `golangci-lint` |
+| `workflows` | `.github/**` changes | `actionlint` over every workflow |
+| `dependency-review` | always | `actions/dependency-review-action` |
 
-## Operating the runners
+`lint` folds what used to be a separate golangci job; there is no `analyze`
+job, and CodeQL is not enabled.
 
-Both listeners are `systemd --user` units with `Restart=always`, and lingering
-is enabled, so they survive logout and reboot without a login session:
+## The dashboard bundle is committed
+
+`backend/internal/dashboard/dist/` is tracked by design: the binary serves it
+through `go:embed`, so a stale bundle would ship stale UI. The `frontend` job
+rebuilds it and fails on any diff. **Rebuild the bundle in the same commit as
+any `frontend/src` change** — `npm --prefix frontend run build` writes straight
+into that directory.
+
+## The workflow syntax gate
+
+GitHub rejects an unparseable workflow at push time with a 0s, zero-job failure,
+which never surfaces as a red check on the PR that broke it. `actionlint` in
+the `workflows` job catches that class up front. `.github/actionlint.yaml`
+drops the shellcheck STYLE tier only (`SC2xxx` cosmetic redirects in the long
+run blocks); a parse error is always reported.
+
+There is no `self-hosted-runner.labels` block, because nothing runs on a
+self-hosted runner. If you retarget a workflow to your own runner, add its
+label set back there or actionlint will flag every `runs-on` as unknown.
+
+## Release
+
+Tag pushes bypass the branch- and PR-triggered runs, so `release.yml` calls
+`verify-tag.yml` as a reusable workflow first — the same hermetic suite,
+unfiltered — and only then builds with GoReleaser and pushes to GHCR. The
+`docker` job registers QEMU binfmt in-job for its `linux/arm64` leg. Artifact
+attestations are unaffected by where the build runs: `actions/attest` signs
+with the job's OIDC token.
+
+## Upstream drift
+
+`upstream-drift.yml` is the one automated path that proposes changes. A
+`version_gate` job runs first and only signals: `pinned_version`,
+`live_version`, `live_known`, `version_changed`, `skip`. The version signal
+never changes a script exit code — the gate lives in workflow `if:`
+conditions. Unknown live version fails open to a full classification run that
+opens no PRs. Merge order is wire → registry → dashboard, one green merge
+before the next.
+
+The workflow needs `Settings → Actions → General → "Allow GitHub Actions to
+create and approve pull requests"` enabled to open its own PRs.
+
+## Running the same checks locally
 
 ```sh
-systemctl --user list-units 'actions-runner-*'
-systemctl --user restart actions-runner-1.service
-journalctl --user -u actions-runner-1.service -n 100 --no-pager
+go build ./backend/... && go vet ./backend/...
+gofmt -l backend/
+go test ./backend/...
+npm --prefix frontend ci
+npm --prefix frontend run check        # svelte-check, ~3s
+npm --prefix frontend run lint
+npm --prefix frontend run format:check
+npm --prefix frontend run test:unit
+npm --prefix frontend run build        # refreshes the committed dist
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 ```
 
-Registration state, and what to do when GitHub says the runner is offline:
-
-```sh
-gh api repos/<owner>/freelane-proxy/actions/runners --jq \
-  '.runners[] | "\(.name)\t\(.status)\t\(.labels|map(.name)|join(","))"'
-```
-
-A runner that shows `offline` is either stopped on the host or was
-unregistered. To rebuild from scratch (destructive — it removes every local
-runner directory and both registrations):
-
-```sh
-# 1. unregister both runners from GitHub
-for id in $(gh api repos/<owner>/freelane-proxy/actions/runners \
-              --jq '.runners[] | select(.name|startswith("freelane-ci")) | .id'); do
-  gh api --method DELETE "repos/<owner>/freelane-proxy/actions/runners/$id"
-done
-
-# 2. on the runner host: re-fetch, re-register, re-install the units
-#    (token is read from stdin, never passed as an argument or written down)
-gh api --method POST \
-  repos/<owner>/freelane-proxy/actions/runners/registration-token --jq .token \
-  | ssh <runner-host> 'COUNT=2 bash ~/rebuild-runners.sh'
-ssh <runner-host> 'bash ~/install-runner-services.sh'
-```
-
-## Job timeouts are host-paced, not hosted-paced
-
-The `timeout-minutes` values here are sized for a 4-vCPU home box, not for
-GitHub-hosted `ubuntu-latest`. Measured on the first real run after the
-switch, with a cold Go/npm cache:
-
-| Job | Hosted budget | Needed | Now |
-|---|---|---|---|
-| `ci.yml` `lint` | 10 | ~11 (cold `golangci-lint` compile) | 30 |
-| `ci.yml` `test` | 20 | ~16 | 40 |
-| `ci.yml` `frontend` | 15 | ~16 (cold `npm ci` + svelte-check) | 40 |
-| `verify-tag.yml` `test`/`frontend` | 20 | same as ci | 40 |
-| `e2e.yml` `spa` | 20 | >35 (18 specs × up to 3 retries, 1 worker) | 90 |
-| `release.yml` `release` | 20 | GoReleaser cross-builds | 45 |
-| `release.yml` `docker` | 20 | multi-arch under QEMU | 60 |
-
-A cancelled job also loses its cache save, so a too-tight budget makes the
-NEXT run slower too. Warm runs are several minutes quicker.
-
-`e2e.yml` is the exception that proves the rule: `playwright.config.ts` sets
-`retries: process.env.CI ? 2 : 0` and `workers: 1`, so a flaky spec costs
-three attempts across 18 spec files on one worker. Its budget is deliberately
-generous, and the workflow is off the PR path (main / tags / dispatch) so the
-merge gate pays nothing for it.
-
-## What changes for contributors
-
-- PRs from forks do not run here: the runners are repository-scoped, and
-  `pull_request` from a fork gets no runner.
-- Build and test time is longer than on a hosted 4-core runner when two jobs
-  overlap; expect the `-race` suite to dominate.
-- Anything the workflow executes runs on the owner's machine with that user's
-  privileges and Docker access. That is the trade for free minutes, and it is
-  why the runners are scoped to this single-owner repository.
+`-race` needs cgo and is Linux-only in practice; CI is the authority for it.

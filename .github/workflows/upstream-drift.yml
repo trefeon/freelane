@@ -93,11 +93,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runner: self-hosted `freelane-ci` — private repo, so GitHub-hosted
-  # minutes bill (see .github/workflows/ci.yml and docs/CI.md).
+  # Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
+  # free; see .github/workflows/ci.yml and docs/CI.md).
   version_gate:
     name: Version gate (npm wrapper)
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     outputs:
       pinned_version: ${{ steps.gate.outputs.pinned_version }}
       live_version: ${{ steps.gate.outputs.live_version }}
@@ -195,7 +195,7 @@ jobs:
     # (a skipped job exposes empty outputs, and the downstream
     # `duplicate != 'true'` clauses pass vacuously).
     if: needs.version_gate.outputs.version_changed == 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     outputs:
       duplicate: ${{ steps.check.outputs.duplicate }}
       duplicate_pr: ${{ steps.check.outputs.duplicate_pr }}
@@ -241,7 +241,7 @@ jobs:
     name: Detect upstream drift
     needs: [version_gate, version_dedupe]
     if: needs.version_gate.outputs.skip != 'true' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     outputs:
       has_drift: ${{ steps.report.outputs.has_drift }}
       has_registry_drift: ${{ steps.report.outputs.has_registry_drift }}
@@ -397,7 +397,7 @@ jobs:
     name: Generated files match wiregen output
     needs: [version_gate, version_dedupe]
     if: needs.version_gate.outputs.skip != 'true' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -430,7 +430,7 @@ jobs:
     name: Open sync PR (registry drift)
     needs: [version_gate, version_dedupe, drift]
     if: needs.version_gate.outputs.skip != 'true' && needs.version_gate.outputs.version_changed == 'true' && needs.drift.outputs.has_registry_drift == 'true' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
@@ -542,7 +542,7 @@ jobs:
     name: Open port PR (wire drift)
     needs: [version_gate, version_dedupe, drift]
     if: needs.version_gate.outputs.skip != 'true' && needs.version_gate.outputs.version_changed == 'true' && needs.drift.outputs.exact_functional != '0' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
@@ -704,7 +704,7 @@ jobs:
     # merges after green gates. Per-version skip plus close-superseded
     # mirror the other jobs: one rolling notices PR per wrapper version.
     if: needs.version_gate.outputs.skip != 'true' && needs.version_gate.outputs.version_changed == 'true' && needs.drift.outputs.exact_functional == '0' && needs.drift.outputs.exact_notice != '0' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
@@ -839,7 +839,7 @@ jobs:
     # and opens a single per-version re-pin PR. Never auto-merge; the re-pin
     # PR merges last (wire -> registry -> dashboard -> re-pin).
     if: needs.version_gate.outputs.skip != 'true' && needs.version_gate.outputs.version_changed == 'true' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
@@ -1025,7 +1025,7 @@ jobs:
     # Runs only on a positively-confirmed wrapper bump; the embed PR is
     # additionally limited to semantic changes (see Refresh step).
     if: needs.version_gate.outputs.skip != 'true' && needs.version_gate.outputs.version_changed == 'true' && needs.version_dedupe.outputs.duplicate != 'true'
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write

@@ -96,7 +96,7 @@ test.describe("dashboard accounts (hermetic mocks)", () => {
     page,
   }) => {
     const f = loadFixtures();
-    // The live pair (akmalrzn15): the perk is credited to the WALLET every
+    // The live pair: the perk is credited to the WALLET every
     // Pacific day, so it rides the wallet line verbatim and never inflates
     // the server's daily pool.
     const tokens = JSON.parse(JSON.stringify(f.tokens));

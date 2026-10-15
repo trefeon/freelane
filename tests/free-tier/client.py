@@ -50,7 +50,11 @@ AGENT_MAP = {
 }
 
 TOKEN_PATHS = [
-    os.path.expanduser("D:/tmp/fb-device-token.json"),
+    os.path.expanduser(
+        os.environ.get(
+            "FB_DEVICE_TOKEN_FILE", "~/.config/freelane/device-token.json"
+        )
+    ),
     os.path.expanduser("~/.config/manicode/credentials.json"),
     os.path.expanduser("~/.config/freebuff/credentials.json"),
 ]
@@ -119,13 +123,13 @@ def get_canonical_system_prompt():
 
 def load_canonical_tools():
     """Loads the canonical 16 official tool schemas from the fixture file."""
-    # Look for fixture in repo backend testdata
+    # Look for fixture in repo backend testdata, then an explicit override
     search_paths = [
         os.path.join(
             os.path.dirname(__file__),
             "../../backend/internal/upstream/testdata/cli-tools.json",
         ),
-        "D:/tmp/cli_tools.json",
+        os.environ.get("FB_CLI_TOOLS_FILE", ""),
     ]
     for p in search_paths:
         if os.path.exists(p):

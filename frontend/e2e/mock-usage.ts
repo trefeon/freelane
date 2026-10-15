@@ -174,8 +174,8 @@ export function meteredToken(
   });
 }
 
-// The live production pair (2026-09-23): akmalrzn15 = balance 40,
-// daily 15 left of 25 with 10 spent, wallet 25; hermescresioa = 30 with the
+// The live production pair (2026-09-23): the primary account = balance 40,
+// daily 15 left of 25 with 10 spent, wallet 25; the second = 30 with the
 // same daily pool and a 15 wallet. `balance` IS
 // `daily.remaining + wallet.balance`, the streak perk's 15/day is already
 // inside the wallet figure, and the daily limit stays the server's 25.
@@ -184,7 +184,7 @@ export function liveAllowanceToken(
   over: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return tokenRow(idx, {
-    email: "akmalrzn15@gmail.com",
+    email: "primary@example.com",
     streak: 8,
     today_used: true,
     freebucks_daily_bonus: 15,

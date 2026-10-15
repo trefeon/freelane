@@ -3,8 +3,8 @@
 # suite unfiltered before anything publishes: gofmt, build, race tests,
 # modules verify, golangci-lint, plus the SPA build + bundle freshness.
 #
-# Runner: self-hosted `freelane-ci` — private repo, so GitHub-hosted minutes
-# bill (see .github/workflows/ci.yml and docs/CI.md).
+# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
+# free; see .github/workflows/ci.yml and docs/CI.md).
 name: verify-tag
 
 on:
@@ -14,7 +14,7 @@ jobs:
   test:
     permissions:
       contents: read
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     # Host-paced: 4-vCPU self-hosted runner, full -race suite (see ci.yml).
     timeout-minutes: 40
     steps:
@@ -47,7 +47,7 @@ jobs:
   frontend:
     permissions:
       contents: read
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

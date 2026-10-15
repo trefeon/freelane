@@ -214,22 +214,22 @@ describe("freebucksDisplayModel (allowances card, one figure per fact)", () => {
     reset_at_utc: "2026-09-24T00:00:00Z",
     reset_time_zone: "UTC",
   };
-  // Live pair: akmalrzn15 40 = 15 daily + 25 wallet; hermescresioa
+  // Live pair: the primary account 40 = 15 daily + 25 wallet; the second
   // 30 = 15 daily + 15 wallet — the streak perk's 15/day is already inside
   // the wallet figure, so the daily limit stays at the server's 25.
-  const AKMAL = {
+  const PRIMARY = {
     streak: 8,
     freebucks_daily_bonus: 15,
     freebucks: { balance: 40, daily: DAILY, wallet: { balance: 25 } },
   };
-  const HERMES = {
+  const SECOND = {
     streak: 7,
     freebucks_daily_bonus: 15,
     freebucks: { balance: 30, daily: DAILY, wallet: { balance: 15 } },
   };
 
-  it("akmalrzn15: spendable 40 = 15 daily + 25 wallet", () => {
-    const m = freebucksDisplayModel(AKMAL, NOW);
+  it("primary: spendable 40 = 15 daily + 25 wallet", () => {
+    const m = freebucksDisplayModel(PRIMARY, NOW);
     assert.equal(m.spendable, 40);
     assert.equal(m.dailyLeft, 15);
     assert.equal(m.dailyLimit, 25);
@@ -272,18 +272,18 @@ describe("freebucksDisplayModel (allowances card, one figure per fact)", () => {
     assert.equal(m.resetLine.rel, "");
   });
   it("daily reset line: absolute instant counts down in the reset zone", () => {
-    const { resetLine } = freebucksDisplayModel(AKMAL, NOW);
+    const { resetLine } = freebucksDisplayModel(PRIMARY, NOW);
     assert.equal(resetLine.shape, "countdown");
     assert.equal(resetLine.rel, "12h 0m");
     assert.match(resetLine.clock, /^Sep 24, 12:00 AM \(.+\)$/);
   });
   it("perk note: the vendor copy verbatim, only with a positive bonus", () => {
     assert.equal(
-      freebucksDisplayModel(AKMAL, NOW).perkNote,
+      freebucksDisplayModel(PRIMARY, NOW).perkNote,
       "🎁 Streak perk: +15 Freebucks every Pacific day",
     );
     // Below the week the vendor unlock countdown rides the same note.
-    const early = { ...HERMES, streak: 3 };
+    const early = { ...SECOND, streak: 3 };
     assert.equal(
       freebucksDisplayModel(early, NOW).perkNote,
       "🎁 4 more days to unlock +15 Freebucks every Pacific day",
@@ -291,11 +291,11 @@ describe("freebucksDisplayModel (allowances card, one figure per fact)", () => {
     // No bonus on the meter (or a session-only bonus): nothing lands on the
     // wallet line at all.
     assert.equal(
-      freebucksDisplayModel({ freebucks: AKMAL.freebucks }, NOW).perkNote,
+      freebucksDisplayModel({ freebucks: PRIMARY.freebucks }, NOW).perkNote,
       null,
     );
     assert.equal(
-      freebucksDisplayModel({ ...AKMAL, freebucks_daily_bonus: 0 }, NOW)
+      freebucksDisplayModel({ ...PRIMARY, freebucks_daily_bonus: 0 }, NOW)
         .perkNote,
       null,
     );

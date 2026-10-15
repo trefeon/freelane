@@ -31,3 +31,11 @@ regexes = [
   '''inst-(parked|live)-[0-9]+''',
   '''inst-abc-123''',
 ]
+
+# Sequential-hex client-key hash used by the history write-path tests
+# (history_unified_test.go). It is a fixed 16-char literal, not a credential.
+[[allowlists]]
+description = "synthetic client-key hash fixture"
+regexes = [
+  '''0123456789abcdef''',
+]

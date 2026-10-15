@@ -12,9 +12,9 @@ side by side to see which side refuses.
 
 Token setup (never commit tokens, never print them):
   python3 scripts/device-login.py start   # open the printed URL, approve
-  python3 scripts/device-login.py poll    # saves D:/tmp/fb-device-token.json
+  python3 scripts/device-login.py poll    # saves fb-device-token.json
   export FB_AUTH_TOKEN=<authToken from that file>   # preferred, or:
-  scripts/free-tier-gate-probe.py --mode direct --token-file D:/tmp/fb-device-token.json ...
+  scripts/free-tier-gate-probe.py --mode direct --token-file <path outside repo>/fb-device-token.json ...
   # --token-file must point OUTSIDE the repo. The poll-saved file also
   # carries the account "id", used as x-freebuff-acting-user-id when
   # --acting-user-id is not given.
@@ -228,7 +228,7 @@ def parse_args(argv):
     parser.add_argument("--token-file", default="",
                         help="path OUTSIDE the repo to JSON with authToken "
                              "(from device-login.py poll)")
-    parser.add_argument("--base", default="http://vps-us:3457",  # vps-us gateway
+    parser.add_argument("--base", default="http://127.0.0.1:3457",  # local gateway
                         help="proxy base URL for --mode proxy|both")
     parser.add_argument("--api-key", default="",
                         help="proxy API key; default $FP_API_KEY")

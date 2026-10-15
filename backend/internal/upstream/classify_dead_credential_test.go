@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestClassifyDeadCredential404 pins the live vps-us wedge (2026-10-08):
+// TestClassifyDeadCredential404 pins the live production wedge (2026-10-08):
 // a dead pooled credential answers 404 {"error":"Invalid API key or user
 // not found"}, not 401. Classified generically it took no cooldown and
 // stayed in the rotation, so "Probed 2: 1 ok, 1 rejected" produced an

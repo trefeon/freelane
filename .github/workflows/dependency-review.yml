@@ -1,7 +1,5 @@
-# Runner: self-hosted `freelane-ci` — this repo is private, so GitHub-hosted
-# minutes bill and the account's Actions billing is currently in a
-# failed-payment/spending-limit state. See .github/workflows/ci.yml and
-# docs/CI.md.
+# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
+# free). See .github/workflows/ci.yml and docs/CI.md.
 name: dependency-review
 
 on:
@@ -17,7 +15,7 @@ concurrency:
 
 jobs:
   dependency-review:
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

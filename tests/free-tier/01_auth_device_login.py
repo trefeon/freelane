@@ -2,7 +2,7 @@
 """Suite 01: Authentication & Device Login Flow.
 
 Capabilities:
-1. Auto-detection of existing tokens (environment, D:/tmp/fb-device-token.json, ~/.config/manicode/credentials.json).
+1. Auto-detection of existing tokens (environment, ~/.config/freelane/device-token.json or $FB_DEVICE_TOKEN_FILE, ~/.config/manicode/credentials.json).
 2. Live validation check (verifying if auto-detected token is alive via session GET).
 3. Interactive device login flow (requests device code, outputs verbatim loginUrl, polls live until approval).
 4. Saves authenticated credentials to disk.

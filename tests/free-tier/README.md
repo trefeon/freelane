@@ -52,7 +52,7 @@ python tests/free-tier/run_all.py --steps 4,5
 ### `01_auth_device_login.py` (Authentication & Auto-Detection)
 - Auto-detects existing tokens from:
   1. `FB_AUTH_TOKEN` environment variable
-  2. `D:/tmp/fb-device-token.json`
+  2. `~/.config/freelane/device-token.json` (override with `$FB_DEVICE_TOKEN_FILE`)
   3. `~/.config/manicode/credentials.json`
 - Tests liveness with `GET /api/v1/freebuff/session`.
 - If missing or dead, launches the interactive device OAuth code flow:

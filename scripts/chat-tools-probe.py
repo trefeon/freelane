@@ -44,7 +44,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE_DEFAULT = "http://vps-us:3457"  # vps-us gateway
+BASE_DEFAULT = "http://127.0.0.1:3457"  # local gateway
 READ_LIMIT = 1 << 20
 
 

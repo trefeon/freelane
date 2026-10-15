@@ -1,8 +1,8 @@
 name: e2e
 
-# Runner: self-hosted `freelane-ci` (private repo → GitHub-hosted minutes
-# bill; see .github/workflows/ci.yml). The Playwright install step needs
-# passwordless sudo for its system libraries — the runner host has it.
+# Runner: GitHub-hosted `ubuntu-latest` (public repo → Actions minutes are
+# free; see .github/workflows/ci.yml). The Playwright install step pulls its
+# browser bundle and system libraries through apt.
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   spa:
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     # Host-paced (see ci.yml), and deliberately generous: playwright.config.ts
     # sets `retries: process.env.CI ? 2 : 0`, so any flaky spec costs three
     # attempts, and the suite is 18 spec files with a single worker on a

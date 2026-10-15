@@ -20,8 +20,9 @@ and §3 (accepted gaps and why).
    ~15 min across two proxies sharing tokens → both accounts hard-banned).
    Upstream counts purchase claims, not just spend.
 4. **Account sharing.** Same token from two egresses/concurrency patterns
-   (vps-sg + vps-us shared `AUTH_TOKENS` 05:36–06:0x) reads as sharing/farm.
-   `superseded` ping-pong is the visible symptom; the ban is the invisible one.
+   (two proxies sharing one `AUTH_TOKENS` pool, 05:36–06:0x) reads as
+   sharing/farm. `superseded` ping-pong is the visible symptom; the ban is
+   the invisible one.
 5. **Signup integrity.** 9 signup-block reasons + Turnstile/reCAPTCHA
    (`common/src/constants/freebuff-signup-block.ts`, `env-schema.ts`) —
    fresh/shallow accounts (no established GitHub) get suspended. The
@@ -56,7 +57,7 @@ and §3 (accepted gaps and why).
 |---|---|---|---|
 | 1 | Fanout | One seat per account: single active premium session bound; slots pace bursts; superseded stays terminal, never ping-pong | `pool/`, `session/session_poll.go:118`, `upstream/session.go` takeover-absent |
 | 2 | Churn | Admission POSTs never transport-retry; `model_unavailable` window cache (no 409 churn); poll cadence = CLI 30s±20%, backoff 20s→300s | `upstream/client_chat.go` R5 guard, `session/model_unavailable.go`, `pool/pool_lifecycle.go:26-47` |
-| 3 | Sharing | One proxy per account set, ever. No concurrent proxies, no token reuse across hosts | Operational rule (memory: vps-us exclusively) |
+| 3 | Sharing | One proxy per account set, ever. No concurrent proxies, no token reuse across hosts | Operational rule (memory: one designated proxy exclusively) |
 | 4 | Wire mismatch | Byte-parity headers/UAs/envelope/fingerprint-shape at tip; verbatim loginUrl; Bearer-only agent-runs | `upstream/*`, `wirefacts/*`, `docs/UPSTREAM.md` §2 |
 | 5 | Fraud-shaped rows | Never fire click/ack/pixel/offer without the UI event; honest-values-only auction/impression | `upstream/ads*.go`, tests `TestAuctionBodyPinsHonestSignals` |
 | 6 | Dead accounts | Quarantine on terminal states (`banned`, `account_suspended`, `country_blocked`); pool skips quarantined | `pool/` quarantine, `upstream/classify.go:36-46,160` |

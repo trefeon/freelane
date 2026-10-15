@@ -19,7 +19,7 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("FP_BASE", "http://vps-us:3457")  # vps-us gateway
+BASE = os.environ.get("FP_BASE", "http://127.0.0.1:3457")  # local gateway
 MODEL = os.environ.get("FP_MODEL", "deepseek/deepseek-v4-flash")
 TOOL = os.environ.get("FP_TOOL", "demo.get-time")
 KEY = os.environ.get("FP_API_KEY", "")

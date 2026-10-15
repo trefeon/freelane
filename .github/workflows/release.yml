@@ -18,12 +18,11 @@ concurrency:
 # publish anything (verify-tag.yml, unfiltered: gofmt, build, race tests,
 # modules verify, golangci-lint, SPA build + bundle freshness).
 #
-# Runner: self-hosted `freelane-ci`. This repo is private, so GitHub-hosted
-# minutes bill and the account's Actions billing is currently in a
-# failed-payment/spending-limit state. The `docker` job needs QEMU binfmt for
-# its linux/arm64 leg — the runner host has it registered. Artifact
-# attestations are unaffected by where the build runs: `actions/attest` signs
-# with the job's OIDC token either way.
+# Runner: GitHub-hosted `ubuntu-latest`. This repository is public, so
+# Actions minutes are free. The `docker` job needs QEMU binfmt registered
+# for its linux/arm64 leg; `docker/setup-qemu-action` does that in-job.
+# Artifact attestations are unaffected by where the build runs:
+# `actions/attest` signs with the job's OIDC token either way.
 jobs:
   # Reusable-workflow call as a job: the whole point of the tag gate is that
   # verify-tag.yml runs unfiltered before anything publishes.
@@ -34,7 +33,7 @@ jobs:
 
   release:
     needs: [verify]
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     # Host-paced (see ci.yml). GoReleaser cross-builds every target here.
     timeout-minutes: 45
     steps:
@@ -70,7 +69,7 @@ jobs:
   # via the raw tag below, enabled only on stable tags as a second guard.
   docker:
     needs: [verify]
-    runs-on: [self-hosted, Linux, X64, freelane-ci]
+    runs-on: ubuntu-latest
     # Multi-arch build (amd64 + emulated arm64) under QEMU on a 4-vCPU host.
     timeout-minutes: 60
     if: github.ref_type == 'tag' && !contains(github.ref_name, '-')

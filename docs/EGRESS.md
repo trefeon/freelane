@@ -10,8 +10,8 @@ Bundled automation (run on the VPS, proxy mode only):
   disconnects warp, stops the relay, restarts on direct egress.
 
 
-Status: **live**. Proxy serves from vps-us with upstream egress via local
-Cloudflare WARP (proxy mode) + `UPSTREAM_EGRESS_PROXY` override.
+Status: **live**. Proxy serves from the production host with upstream egress
+via local Cloudflare WARP (proxy mode) + `UPSTREAM_EGRESS_PROXY` override.
 Verified 2026-09-30: admission through the WARP exit returns
 `accessTier: full` (no country cap); direct VPS egress reads as
 `anonymous_network` (hosting ASN) and loses Tier-1 full-access seats.
@@ -35,15 +35,15 @@ maximally consistent — `transport.Proxy = nil` is deliberate
 (`backend/internal/upstream/client.go`: upstream hard-blocks proxy/VPN/Tor
 egress). None of them move an ASN verdict. Only the source IP does.
 
-## Environment facts (vps-us, verified 2026-09-30)
+## Environment facts (production host, verified 2026-09-30)
 
-- Upstream (`www.codebuff.com`) is IPv4-only → it sees the VPS IPv4
-  (`192.154.111.198`, hosting ASN). The box IPv6 is irrelevant.
+- Upstream (`www.codebuff.com`) is IPv4-only → it sees the host's public IPv4
+  (`<production-ipv4>`, hosting ASN). The box IPv6 is irrelevant.
 - `egress_region` (Cloudflare trace) says US — country is fine; the
   *privacy verdict* (`anonymous_network`) is the2014 block, not geo.
-- WARP exit (verified live): `2a09:bac1:76e0:430::2c7:5d`, Cloudflare range,
-  admitted with full tier. Reputation can shift — re-verify after any
-  standing change (below).
+- WARP exit (verified live): an IPv6 in the range `cloudflare.com` announces
+  (`<warp-exit-ipv6>`), admitted with full tier. Reputation can shift —
+  re-verify after any standing change (below).
 
 ## Setup (proxy mode only — never full-tunnel on a remote box)
 
@@ -94,8 +94,8 @@ curl -s --max-time 15 --socks5-hostname "$GATEWAY:40001" ifconfig.me
 
 ```sh
 printf '%s\n' 'UPSTREAM_EGRESS_PROXY=socks5://172.18.0.1:40001' \
-  >> ~/freelane/.env   # use the actual $GATEWAY
-cd ~/freelane && docker compose restart && sleep 12
+  >> <deploy-dir>/.env   # use the actual $GATEWAY
+cd <deploy-dir> && docker compose restart && sleep 12
 ```
 
 Fire exactly one chat turn, then read the admission verdict from the dump
@@ -114,8 +114,8 @@ with `malformed HTTP response`, the override build predates that fix.
 ## Revert (30 seconds, back to direct)
 
 ```sh
-sed -i '/^UPSTREAM_EGRESS_PROXY=/d' ~/freelane/.env
-cd ~/freelane && docker compose restart
+sed -i '/^UPSTREAM_EGRESS_PROXY=/d' <deploy-dir>/.env
+cd <deploy-dir> && docker compose restart
 ```
 
 ## Standing watch

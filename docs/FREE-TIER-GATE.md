@@ -157,7 +157,7 @@ do not exist in the script and must not be cited.
   Spends one hour of Freebucks credit; run once per model under test, then release
   the slot.
 - `proxy` (free): gateway `/healthz` slots, then one non-streamed chat turn through
-  the local gateway (`--base`, default `http://vps-us:3457`; key from `--api-key`
+  the local gateway (`--base`, default `http://127.0.0.1:3457`; key from `--api-key`
   or `FP_API_KEY`). Needs no upstream token.
 - `both`: proxy leg first, then direct dry-run side-by-side. Use it to isolate proxy
   bugs from upstream refusals.

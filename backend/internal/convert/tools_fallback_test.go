@@ -14,7 +14,7 @@ import (
 // with "not found" — documented, not silent.
 func TestFloorFallbackRestore(t *testing.T) {
 	// The eval/learn OMP-signature pair forces the floor-only path without
-	// any capture file (was: D:/tmp/ompcap capture, skipped in CI).
+	// any capture file (was: a local capture, skipped in CI).
 	mk := func(name string) map[string]any {
 		return map[string]any{
 			"type": "function",

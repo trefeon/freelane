@@ -11,7 +11,7 @@ import (
 // CLI description + parameters under the mapped wire name, so the gate sees
 // CLI definitions. Hermetic: the intent-`i` schemas are synthesized inline —
 // the same `i` field plus the eval/learn signature pair isOMPToolset keys on
-// (was: D:/tmp/ompcap capture, skipped in CI).
+// (was: a local capture, skipped in CI).
 func TestNormalizeOMPToolsToCanonicalDefinitions(t *testing.T) {
 	ompTool := func(name string, props map[string]any) map[string]any {
 		props["i"] = map[string]any{"type": "string"}

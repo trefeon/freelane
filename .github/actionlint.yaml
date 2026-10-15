@@ -1,14 +1,9 @@
 # actionlint runs in the `workflows` CI job (see ci.yml).
 #
-# self-hosted-runner.labels declares the labels our own runner carries, so
-# `runs-on: [self-hosted, Linux, X64, freelane-ci]` type-checks instead of
-# being reported as an unknown label. Regenerate when the runner's label set
-# changes: the live set is
-#   gh api repos/trefeon/freelane-proxy/actions/runners \
-#     --jq '.runners[].labels[].name'
-self-hosted-runner:
-  labels:
-    - freelane-ci
+# No self-hosted-runner block: every job runs on GitHub-hosted
+# `ubuntu-latest`, whose label set actionlint already knows. A contributor
+# who runs a self-hosted runner and retargets a workflow will need to add
+# the label set back here.
 
 # Drops the shellcheck STYLE tier only. CI runners ship shellcheck, and it
 # flags pre-existing cosmetic patterns in the long run: blocks in

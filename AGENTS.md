@@ -126,11 +126,10 @@ dotenv → static → live → SSE hash → store refresh.
 
 1. Feature branch off `origin/main` in a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work) → PR → exact required-check
-   contexts green (`dependency-review`, `frontend`, `lint`, `test` — audit via
-   `gh api repos/trefeon/freelane-proxy/branches/main/protection
-   --jq .required_status_checks.contexts`; ci.yml jobs are `changes`, `test`,
-   `frontend`, `lint` — no `analyze` job, CodeQL off; golangci is a step
-   inside `lint`) → squash merge,
+   contexts green (`dependency-review`, `frontend`, `lint`, `test`; ci.yml jobs
+   are `changes`, `test`, `frontend`, `lint` — no `analyze` job, CodeQL off;
+   golangci is a step inside `lint`; `main` has no branch protection, so treat
+   the job list above as the gate) → squash merge,
    then **always return to `main` and delete merged branches**. Never claim
    green without a fresh `gh pr checks` run (`gh pr checks --watch` live-waits,
    never sleep-poll). `gh pr update-branch` takes NO `--merge` flag on this
@@ -143,11 +142,25 @@ dotenv → static → live → SSE hash → store refresh.
    `git fetch origin --prune`, `git pull origin main`, `git branch -d <branch>`
    (`-D` when squash-merged, the tip is never an ancestor).
 
+   **Merge gate (read the checks, never infer them).** Run
+   `gh pr checks <N>` and read the `test` row's own `pass`/`fail` BEFORE
+   `gh pr merge`. `mergeStateStatus: UNKNOWN` is NOT `CLEAN` and MUST NOT be
+   read as approval — UNKNOWN just means checks have not settled. Never
+   merge because the PR *before* it went green: each PR's run was fired
+   against its own base, so an inherited red is stale and a fresh red is
+   real. When a merged PR later shows red, identify the FAILING TEST by name
+   (`gh run view <id> --log-failed | grep -- '--- FAIL'`) and check whether
+   that run's base SHA predates the fix, before calling it collateral.
+   `CI: success` on main is NOT "main is green": `e2e`, `upstream-drift`,
+   and `release` run outside the PR gate and are red independently. Report
+   per-workflow, never as a single verdict.
+
 2. Conventional Commits (`feat|fix|chore|docs|…(scope): subject`).
-3. Never stage/commit unless asked (FAST lane with standing P1 exempt). Never commit secrets, `reference/`, or devdocs.
-   The dev trail (internal plans, machine-local overrides, protection/ruleset
-   snapshots, pre-rewrite history bundle) lives in the **private sibling repo
-   `trefeon/freelane-proxy`** — put dev-only artifacts there, never here.
+3. Never stage/commit unless asked (FAST lane with standing P1 exempt). Never commit secrets, `reference/`, `reverse/`, or `devdocs/`.
+   The dev trail (internal plans, machine-local overrides, repo-metadata
+   snapshots) lives in the gitignored `devdocs/` directory and in the reverse-
+   engineering lab under gitignored `reverse/` — put dev-only artifacts there,
+   never in a tracked file.
 4. No local docker. Preview on a review host from a `/tmp` worktree (never the shared
    checkout — it carries uncommitted user work):
    `docker build --network=host` + compose up, then `GET /healthz` → 200.
@@ -210,8 +223,36 @@ dotenv → static → live → SSE hash → store refresh.
    `vendor-version.txt`). Serial merge order wire → registry → dashboard → re-pin,
    one green merge before the next (full chain: item 6; trigger/gate reference:
    `docs/VERSION-CHECK.md`).
-12. FAST lane — docs/comment-only, ≤3 files, ≤50 added lines, clean tree, no code/config/`dist`: MAY commit direct to main (owner-only) with pre-push leak scan on touched files (`gitleaks detect --source <file> --no-git`); `verify:quick` suffices. Everything else rides the branch → PR flow in item 1. Unchanged under FAST: §5 hygiene, dist-freshness, serial drift merges, no force-push.
-13. CI runners are SELF-HOSTED (`runs-on: [self-hosted, Linux, X64, freelane-ci]`), never `ubuntu-latest`: this repo is private, so GitHub-hosted minutes bill, and the account's Actions billing being in a failed-payment/spending-limit state stops every hosted job before a runner is assigned. Self-hosted minutes are free, so the gate is independent of billing. There is no label workaround — a custom `ubuntu-latest` label on a self-hosted runner does NOT pick up hosted jobs. Setup, host prerequisites, operation and rollback: `docs/CI.md`. When a required context is missing rather than red, check `gh api repos/<owner>/freelane-proxy/actions/runners` for an OFFLINE runner before blaming the branch.
+12. FAST lane — docs/comment-only, ≤3 files, ≤50 added lines, clean tree, no code/config/`dist`: MAY commit direct to main (maintainer-only, and never on a PR from an outside contributor) with pre-push leak scan on touched files (`gitleaks detect --source <file> --no-git`); `verify:quick` suffices. Everything else rides the branch → PR flow in item 1. Unchanged under FAST: §5 hygiene, dist-freshness, serial drift merges, no force-push.
+13. CI runners are GitHub-hosted (`runs-on: ubuntu-latest`). The repository is public, so Actions minutes are free, and hosted runners are the only kind that execute checks for a fork's pull requests — a self-hosted runner belongs to the maintainer and is never dispatched for outside contributions. Do not retarget a workflow to a self-hosted runner without adding its label set to `.github/actionlint.yaml`. Job graph, path gating, the committed-bundle freshness rule and the local equivalents: `docs/CI.md`.
+
+14. Branch/stash retirement is evidence-gated, never age-gated. This repo
+   squash-merges, so ancestry-based signals are BLIND here: a merged PR's tip
+   is never an ancestor of `main`, and an unmerged PR looks identical. Never
+   classify a branch by `git rev-list --count origin/main..<branch>` or
+   `merge-base --is-ancestor`; never cite a `git diff origin/main..<branch>`
+   file count as evidence of unmerged content (an old branch's diff against a
+   moved `main` is dominated by age drift — hundreds of files, all noise).
+   The only sound tests are: (a) GitHub PR state via
+   `gh pr view <N> --json state,mergedAt`; (b) what the branch's OWN commit
+   changes — `git show --stat <branch>`; and (c) the concrete values it
+   carries — e.g. a wire-pin branch is classified by
+   `git show <branch>:scripts/vendor-version.txt`, not by its age. A branch
+   is deletable only when it is merged per (a) OR carries no value newer than
+   `main` per (c). Anything holding unpushed work is kept regardless: verify
+   with `git stash list` and push the branch AND the stash, because a stash
+   and a branch are independent snapshots, not copies.
+14. Reverting a PR MUST be audited hunk-by-hunk before it ships. Squash
+   commits bundle unrelated PRs, so `git revert <sha>` can unwind more than
+   the target change — a revert that looked like one line of session logic
+   also stripped `IMMEDIATE_SPILL`/`ROUTING_POLICY` out of `keycatalog.go`,
+   which would silently drop those knobs from the dashboard settings form
+   (built deterministically from the catalog) while the loader still honored
+   them from `.env`. Always `git diff origin/main` the staged revert and
+   restore any hunk outside the target PR's scope (`git checkout origin/main
+   -- <file>`). Related: the catalog is the operator surface and the loader
+   is not — a catalog/loader mismatch can pass every Go test and still break
+   the admin UI.
 
 ## 5. Budgets and freezes (as observed)
 
@@ -230,6 +271,12 @@ dotenv → static → live → SSE hash → store refresh.
   reproduce on pristine `main` before blaming the branch.
 - `archtest.test.exe` "Access is denied" on Windows is the AV block; hand-verify
   via import grep, CI Linux is the real proof.
+
+- Flake attribution requires a clean-tree control. NEVER attribute a failure
+  to the branch under test without first reproducing it on unmodified
+  `origin/main` in a separate worktree. A test that flakes on pristine `main`
+  is baseline, not regression — proving that costs one worktree and avoids
+  both a wasted fix and a false "my change broke it".
 - Public repo hygiene (ZERO private leaks — this repo is public):
   - NEVER commit hostnames (review/prod hosts), public or private IPs,
     key-file names containing hostnames, local usernames/paths

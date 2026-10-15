@@ -7,7 +7,7 @@ Step 1 (no auth needed) prints a browser login link:
 
 Step 2 polls until approval, then saves the fresh credential:
   python3 scripts/device-login.py poll
-  -> writes D:/tmp/fb-device-token.json (authToken + id + email).
+  -> writes $FB_DEVICE_TOKEN_FILE (default ~/.config/freelane/device-token.json).
 
 The saved file lives outside the repo on purpose: it holds a real
 credential and must never be committed. Nothing here prints secrets.
@@ -22,8 +22,17 @@ import urllib.parse
 import urllib.request
 
 UA = "ai-sdk/openai-compatible/1.0.0/codebuff"
-STATE_PATH = "D:/tmp/fb-device-pending.json"
-TOKEN_PATH = "D:/tmp/fb-device-token.json"
+STATE_PATH = os.environ.get(
+    "FB_DEVICE_PENDING_FILE", os.path.expanduser("~/.config/freelane/device-pending.json"))
+TOKEN_PATH = os.environ.get(
+    "FB_DEVICE_TOKEN_FILE", os.path.expanduser("~/.config/freelane/device-token.json"))
+
+
+def _write(path, payload):
+    """Write JSON to `path`, creating the parent directory if needed."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(payload, f)
 
 
 def start():
@@ -34,9 +43,8 @@ def start():
         headers={"Content-Type": "application/json", "User-Agent": UA}, method="POST")
     with urllib.request.urlopen(req, timeout=30) as r:
         data = json.loads(r.read().decode())
-    with open(STATE_PATH, "w") as f:
-        json.dump({"fingerprintId": fp_id, "fingerprintHash": data["fingerprintHash"],
-                   "expiresAt": str(data["expiresAt"])}, f)
+    _write(STATE_PATH, {"fingerprintId": fp_id, "fingerprintHash": data["fingerprintHash"],
+                        "expiresAt": str(data["expiresAt"])})
     print("OPEN THIS IN BROWSER: " + data["loginUrl"])
 
 
@@ -53,9 +61,8 @@ def poll():
             with urllib.request.urlopen(req, timeout=30) as r:
                 user = (json.loads(r.read().decode()).get("user") or {})
                 if user.get("authToken"):
-                    with open(TOKEN_PATH, "w") as f:
-                        json.dump({"authToken": user["authToken"], "id": user.get("id"),
-                                   "email": user.get("email"), "name": user.get("name")}, f)
+                    _write(TOKEN_PATH, {"authToken": user["authToken"], "id": user.get("id"),
+                                        "email": user.get("email"), "name": user.get("name")})
                     print(f"APPROVED on attempt {attempt}, saved {TOKEN_PATH} "
                           f"(account: {user.get('email') or user.get('name') or '?'})")
                     return

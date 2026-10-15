@@ -395,7 +395,7 @@ func TestSmartProbeDisabledConfigStaysQuiet(t *testing.T) {
 }
 
 // TestSmartProbeQuarantinedStaysIdleForever is the prod-incident regression
-// (vps-us 15650d33): after boot the tick probed the healthy token but the
+// (incident 15650d33): after boot the tick probed the healthy token but the
 // banned-and-quarantined token NEVER fired — no dispatch, no error, for
 // hours — while the dashboard showed "No Freebucks data" plus a stuck
 // "Updating balance…". Pin the scheduler half across repeated passes: the

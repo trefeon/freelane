@@ -70,32 +70,17 @@ Desktop.ini
 # ── local RE tool clones (third-party method repos, never committed) ──
 .re-tools/
 
-# ── reverse/rig: lab rig backup allowlist (moved from devtools/ 2026-10-06;
-# vetted: gitleaks hits are exactly the 3 mitm private keys, trufflehog 0
-# verified, all Bearers [redacted], tokens env-only). Stays OUT: *.pem/*.key
-# (global rules keep keys out regardless), nothing else excluded.
-reverse/rig/*
-!reverse/rig/README.md
-!reverse/rig/chain-20260929.log
-!reverse/rig/chain-repro.py
-!reverse/rig/fb-smoke.json
-!reverse/rig/fb-smoke2.json
-!reverse/rig/fb-smoke3.json
-!reverse/rig/ffsmoke/
-!reverse/rig/probe/
-!reverse/rig/probe729.py
-!reverse/rig/mitm/
-reverse/rig/mitm/*
-!reverse/rig/mitm/mitm.py
-!reverse/rig/mitm/summarize.py
-!reverse/rig/mitm/hosts-toggle.ps1
-!reverse/rig/mitm/leaf.ext
-!reverse/rig/mitm/flows-prev.log
-!reverse/rig/mitm/flows.log
-# NOTE: parent uses reverse/rig/* (not reverse/rig/) so the exceptions match;
-# mitm/ needs the two-level form (excluded dir cannot re-include files).
+# ── reverse-engineering lab: captures, carved CLIs, device fingerprints,
+# live account responses. Never published: it holds credential exchanges
+# and account PII. A pristine copy is kept locally; the public tree starts
+# at the protocol documentation under docs/.
+/reverse/
+
+# ── dev trail: plans, notes, machine-local overrides, repo-metadata
+# snapshots. Owner-local only — the public repo carries none of this.
+/devdocs/
 # Host-specific dev deploy scripts (ssh targets, LAN names) stay local.
-scripts/dev-acer.sh
+scripts/dev-*.sh
 frontend/verify-ui.mjs
 frontend/test-results/
 test-results/
@@ -130,26 +115,6 @@ plan.md
 PLAN.md
 *.plan.md
 
-# dev docs: private-repo backup allowlist (vetted 2026-10-06: gitleaks 40MB
-# clean + trufflehog 52MB 0 findings + hostname/IP/key grep clean). Stays OUT:
-# backup-pre-rewrite.bundle (38M, pre-scrub hosts), data/*.db*, *api-key*,
-# .env/keys, reference/ (8GB — not git-pushable), binaries.
-devdocs/*
-!devdocs/re-kit/
-!devdocs/00-README.md
-!devdocs/01-freebucks-meter.md
-!devdocs/02-session-wire.md
-!devdocs/03-repo-implementation.md
-!devdocs/04-open-questions.md
-!devdocs/AGENTIC-WORKFLOW.md
-!devdocs/backup-gitleaks.toml
-!devdocs/maps/
-!devdocs/plans/
-!devdocs/protection-backup.json
-!devdocs/rulesets-backup.json
-!devdocs/token_ref/
-# NOTE: parent uses devdocs/* (not devdocs/) so the exceptions can match.
-
 # ── docs/ is public: only top-level .md files are committed ──
 docs/*
 !docs/*.md
@@ -163,8 +128,6 @@ docs/*
 !docs/upstream/
 !docs/api/
 !docs/maintenance/
-# ── reverse-engineering kit (tracked intentionally, mirrors devdocs/re-kit) ──
-!reverse/
 
 # ── proxy session persistence (SHA-256 token keys + instance state) ──
 .freebuff-session-state.json
