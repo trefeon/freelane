@@ -259,3 +259,34 @@ header, and the per-request header map drops one if a caller tries.
   throttled, ultra-550b times out) and one demotion recorded:
   `stepfun/step-5-preview-free` **left the free set** (401
   `PAID_MODEL_AUTH_REQUIRED`).
+
+## Amendment — 2026-10-17 — provider classes re-admitted (owner sign-off)
+
+The owner's written instruction of 2026-10-17 ("full adopt all provider")
+directs adopting the complete provider surface of the reference
+implementation (`dsh-our-free-model`, MIT): the 76-provider aggregate registry
+(BYO-key), the 13 account channels, and the framework around them. This
+appends the sign-off the Zen paragraph above requires, for the adopted
+provider/channel paths, and re-admits credentialed classes under these
+bounds:
+
+- **Keyless lanes** remain the anonymous core, unchanged.
+- **Aggregate providers** are credential-scoped to the operator or the
+  requesting user (a row is callable only with a non-empty key; 4 of 76 are
+  catalog-only). Keys are NEVER stored cleartext; the reference's 0600
+  cleartext settings file is explicitly **not** the pattern to copy.
+- **Account channels** are operator/user-owned vendor accounts: every channel
+  is inert until an operator completes its login flow; nothing auto-creates
+  accounts; the ZCode-style interactive captcha is never auto-solved (a
+  headful browser with a human is the only supported path, or the claim is
+  unsupported).
+- **Client-fingerprint paths** (e.g. the Zen keyless row's declared
+  `x-opencode-client` header, vendor-shaped UAs, IDE header families) are
+  permitted by this sign-off; each such path carries its ban-risk note in the
+  port map (`devdocs/plans/2026-10-17-dsh-port-map.md`) and the channel
+  inventory (`devdocs/plans/dsh-port/channels.md`).
+
+Still excised, unchanged: a freelane-operated pooled account fleet that
+serves anonymous clients. Probing and spec-locking rules are unchanged.
+Zen's blanket ban is superseded **only** for the adopted registry/channel
+paths above; it stands for any other gate-bypass idea.
