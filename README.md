@@ -8,6 +8,10 @@ models from **keyless upstream lanes** — anonymous, credential-free upstreams
 `/admin`. (Runnable artifacts — module, binary, compose service, image — are
 all `freelane`.)
 
+It is **M1** of the freelane project — the free-models milestone. The roadmap
+(`docs/ROADMAP.md`) covers what comes later: the freeflow relay layer users
+can borrow, and payments through the tréfeon payment gateway.
+
 ## What it is
 
 - **Keyless gateway, not a model host.** A client sends a model id; the id
@@ -32,6 +36,19 @@ all `freelane`.)
   `GET /metrics` exports Prometheus text (uptime, catalog/lane counts, local
   rate-limit rejections, log-ring counters). Both are unauthenticated by
   design.
+
+## Roadmap
+
+freelane is the free-AI gateway. Today that means keyless free models
+(**M1**, partially shipped — the Kilo lane; more lanes land one per
+iteration). Next milestones, planned and **not implemented in this tree**:
+
+- **M2 — free AI gateway + relay.** Adopting the sibling **freeflow**
+  project: a relay layer where users can **borrow relay** capacity.
+- **M3 — payments.** Adopting the tréfeon payment gateway (**pg** — not
+  complete yet) for paid capacity on top of the free tier.
+
+`docs/ROADMAP.md` is the canonical statement of each milestone's state.
 
 ## Quickstart
 
@@ -253,8 +270,9 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 | `.env.example`, `.env.full-example`, `.env.minimal` | knob docs (placeholders only — real keys never tracked) |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 
-Docs index: `docs/REPO-MAP.md` (structure), `docs/LANES.md` (operators),
-`docs/CI.md` (local gates), `docs/decisions/` (decision records).
+Docs index: `docs/ROADMAP.md` (the project direction), `docs/REPO-MAP.md`
+(structure), `docs/LANES.md` (operators), `docs/CI.md` (local gates),
+`docs/decisions/` (decision records).
 
 ## License
 

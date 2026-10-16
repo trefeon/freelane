@@ -14,6 +14,11 @@ surfaces, plus a Svelte 5 dashboard (`frontend/`) embedded via `go:embed`
 and served at `/admin`. Health probe: `GET /healthz` → 200. Chat-only by
 design: `POST /v1/embeddings` answers `400 unsupported_endpoint`.
 
+This tree is **M1** of the project roadmap (`docs/ROADMAP.md`): free models
+over keyless lanes. The freeflow relay layer (M2 — relay users can borrow)
+and the tréfeon payment gateway (M3) are planned milestones, not present
+here.
+
 **One transport.** A request is served by the lane its model id names
 (`backend/internal/lanes`) through the lane transport
 (`backend/internal/lanewire`) — or it is refused. There is no pool, no

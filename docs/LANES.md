@@ -15,6 +15,11 @@ probe dates, statuses, measured numbers, open re-probes — lives in the ledger
 `devdocs/plans/keyless-lanes/kilo.md`. No live figures are restated in this
 document: `/v1/models` and the ledger are the sources of truth.
 
+Lanes are **M1** of the project roadmap (`docs/ROADMAP.md`) — the free-models
+milestone. The freeflow relay layer (M2) and the tréfeon payment gateway (M3)
+are later milestones with no code in this tree; nothing here should be read
+as describing them.
+
 ## The lane table model
 
 `backend/internal/lanes` is a leaf package (stdlib only). Everything a lane

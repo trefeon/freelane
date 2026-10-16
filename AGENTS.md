@@ -1,13 +1,22 @@
 # AGENTS.md — freelane operating guide
 
 Machine-readable rules for agents working in this repo. Human overview lives in
-`README.md`; structure in `docs/REPO-MAP.md`; visual grammar in `DESIGN.md`;
+`README.md`; the project's direction in `docs/ROADMAP.md`; structure in
+`docs/REPO-MAP.md`; visual grammar in `DESIGN.md`;
 architecture decisions in `docs/decisions/`; the local-gate reality in
 `docs/CI.md`; lane operations in `docs/LANES.md`; the dev trail (plans,
 ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
 
 ## 1. Identity
 
+- **The project (owner-set vision, 2026-10-16).** freelane is the free-AI
+  gateway: free models with no account and no key — **M1**, the free-models
+  milestone, partially shipped in this tree. The roadmap
+  (`docs/ROADMAP.md`) adds the sibling projects later: **freeflow**'s free
+  AI gateway + relay, where users can **borrow relay** (M2), and the
+  tréfeon payment gateway (**pg**, in progress) for payments (M3). Keep
+  SHIPPED and PLANNED strictly separate in every doc: never scaffold an
+  unimplemented milestone, never describe one in the present tense.
 - Go 1.26 (`go.mod`) **keyless free-AI gateway**: the models it serves come
   from anonymous, credential-free upstream **lanes**; no account, no sign-up,
   no API key is needed by the client. The pooled account side is excised — the
