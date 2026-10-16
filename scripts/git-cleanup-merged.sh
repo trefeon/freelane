@@ -10,6 +10,11 @@ APPLY=0
 [[ "${1:-}" == "--apply" ]] && APPLY=1
 
 cd "$(git rev-parse --show-toplevel)"
+# Anchor to the MAIN worktree: the sweep may remove the worktree the caller is
+# standing in, and a dead cwd would kill every later git call (observed on
+# Windows: the caller's worktree remove fails and the cwd breaks mid-run).
+main_root=$(git worktree list --porcelain | awk '/^worktree /{ print substr($0, 10); exit }')
+cd "$main_root"
 git fetch origin --prune --quiet
 MAIN="origin/main"
 
@@ -67,8 +72,13 @@ for b in $(git for-each-ref --format='%(refname:short)' refs/heads); do
     fi
     say "RETIRE $b ($reason) + worktree $wt"
     if [[ $APPLY == 1 ]]; then
-      git worktree remove "$wt"
-      git branch -D "$b" >/dev/null
+      if git worktree remove "$wt" 2>/dev/null; then
+        git branch -D "$b" >/dev/null
+      else
+        say "SKIP   $b (worktree busy: $wt — close whatever uses it, then rerun)"
+        kept=$((kept + 1))
+        continue
+      fi
     fi
   else
     say "RETIRE $b ($reason)"
@@ -104,7 +114,13 @@ while read -r path; do
   [[ -z "$head" ]] && continue
   if ancestor "$head" && ! dirty "$path"; then
     say "RETIRE detached worktree $path (HEAD contained in origin/main)"
-    [[ $APPLY == 1 ]] && git worktree remove "$path"
+    if [[ $APPLY == 1 ]]; then
+      if ! git worktree remove "$path" 2>/dev/null; then
+        say "SKIP   detached worktree $path (busy — nothing was removed)"
+        kept=$((kept + 1))
+        continue
+      fi
+    fi
     retired=$((retired + 1))
   else
     say "KEEP   detached worktree $path"
