@@ -133,7 +133,7 @@ public `/api/v1/models` — and it is **corroboration, never measurement**: it
 describes the *model*, while the measured spec lock describes what *this
 lane* accepts (they legitimately differ — a host can cap context below the
 model's native window, and the conservative number is the one served). Every
-ledger records, per model, the catalog figures as matched on the probe date
+ledger records, per model, the catalog figures as matched on the fetch date
 (tool: `devdocs/plans/keyless-lanes/sources-probe.mjs`, results under
 `sources-out/`), and a divergence is called out rather than averaged: the
 probe number stays what the gateway serves. A third catalog earns
