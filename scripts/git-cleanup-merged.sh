@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# git-cleanup-merged.sh — reclaim branches and worktrees whose work already
+# landed: a branch is retired when it has a MERGED pull request or its tip is
+# contained in origin/main. Never touched: `main`, a branch with unpushed
+# commits, a branch checked out in a dirty worktree, a branch without merge
+# evidence. Dry-run by default; pass --apply to execute.
+set -euo pipefail
+
+APPLY=0
+[[ "${1:-}" == "--apply" ]] && APPLY=1
+
+cd "$(git rev-parse --show-toplevel)"
+git fetch origin --prune --quiet
+MAIN="origin/main"
+
+say() { printf '%s\n' "$*"; }
+retired=0
+kept=0
+
+pr_merged() {
+  local n
+  n=$(gh pr list --head "$1" --state merged --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)
+  [[ -n "$n" && "$n" != "null" ]]
+}
+ancestor() { git merge-base --is-ancestor "$1" "$MAIN" 2>/dev/null; }
+dirty() { [[ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ]]; }
+unpushed() {
+  local u
+  u=$(git rev-parse --abbrev-ref "$1@{upstream}" 2>/dev/null) || return 1
+  [[ -n "$(git rev-list "$u..$1" 2>/dev/null)" ]]
+}
+
+wt_for() { # branch name -> worktree path (empty when not checked out)
+  git worktree list --porcelain | awk -v ref="refs/heads/$1" '
+    /^worktree / { w = substr($0, 10) }
+    /^branch /   { if (substr($0, 8) == ref) print w }
+  '
+}
+
+for b in $(git for-each-ref --format='%(refname:short)' refs/heads); do
+  [[ "$b" == "main" ]] && continue
+  reason=""
+  if pr_merged "$b"; then reason="PR merged"; elif ancestor "$b"; then reason="contained in origin/main"; fi
+  if [[ -z "$reason" ]]; then
+    say "KEEP   $b (no merge evidence)"
+    kept=$((kept + 1))
+    continue
+  fi
+  if unpushed "$b"; then
+    say "KEEP   $b (unpushed commits)"
+    kept=$((kept + 1))
+    continue
+  fi
+  wt=$(wt_for "$b")
+  if [[ -n "$wt" ]]; then
+    if dirty "$wt"; then
+      say "KEEP   $b (dirty worktree: $wt)"
+      kept=$((kept + 1))
+      continue
+    fi
+    say "RETIRE $b ($reason) + worktree $wt"
+    if [[ $APPLY == 1 ]]; then
+      git worktree remove "$wt"
+      git branch -D "$b" >/dev/null
+    fi
+  else
+    say "RETIRE $b ($reason)"
+    [[ $APPLY == 1 ]] && git branch -D "$b" >/dev/null
+  fi
+  retired=$((retired + 1))
+done
+
+for r in $(git for-each-ref --format='%(refname)' refs/remotes/origin | sed 's#^refs/remotes/origin/##' | grep -v -e '^HEAD$' -e '^main$'); do
+  git show-ref --verify --quiet "refs/heads/$r" && continue
+  if pr_merged "$r" || ancestor "origin/$r"; then
+    say "RETIRE origin/$r (work landed)"
+    [[ $APPLY == 1 ]] && git push origin --delete "$r" >/dev/null
+    retired=$((retired + 1))
+  else
+    say "KEEP   origin/$r (no merge evidence)"
+    kept=$((kept + 1))
+  fi
+done
+
+# Detached worktrees (their branch was already deleted) whose HEAD is in main.
+root=$(git rev-parse --show-toplevel)
+while read -r path; do
+  [[ "$path" == "$root" ]] && continue
+  git -C "$path" symbolic-ref -q HEAD >/dev/null 2>&1 && continue
+  head=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
+  [[ -z "$head" ]] && continue
+  if ancestor "$head" && ! dirty "$path"; then
+    say "RETIRE detached worktree $path (HEAD contained in origin/main)"
+    [[ $APPLY == 1 ]] && git worktree remove "$path"
+    retired=$((retired + 1))
+  else
+    say "KEEP   detached worktree $path"
+    kept=$((kept + 1))
+  fi
+done < <(git worktree list --porcelain | awk '/^worktree / { print substr($0, 10) }')
+
+say "--- retired=$retired kept=$kept apply=$APPLY"
+[[ $APPLY == 1 ]] || say "(dry run — pass --apply to execute)"

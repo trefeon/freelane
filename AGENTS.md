@@ -165,6 +165,16 @@ when frontend changed) before the PR.
    branch AND its worktree. Never squash-merge a branch still checked out in
    a lane worktree (remove the worktree first or merge API-only and delete
    refs by hand).
+   **Merged branches and worktrees clean up automatically — never leave
+   either behind.** After every merge (and before creating a new worktree,
+   which is when leftovers actually hurt) run the sweep:
+   `scripts/git-cleanup-merged.sh` (dry run) or `… --apply` / `task
+   cleanup:branches[:apply]`. Retire evidence = the branch has a `MERGED`
+   PR (`gh pr view` state, never `merge-base` alone — this repo
+   squash-merges) or its tip is contained in `origin/main`. A branch with
+   unpushed commits, a dirty worktree, or no merge evidence is NEVER
+   auto-removed; detached worktrees whose HEAD is in `origin/main` are
+   reclaimed. Retirement is evidence-gated, never age-gated.
 2. Read the state, never infer it: `gh pr view <N> --json state,mergeStateStatus`
    (`UNKNOWN` is not `CLEAN`) and `gh pr checks <N>` whenever workflows exist
    again. Never merge because the PR before it went green.

@@ -91,6 +91,16 @@ tasks:
       - npm --prefix frontend run lint
       - npm --prefix frontend run format:check
 
+  cleanup:branches:
+    desc: Reclaim merged branches + their worktrees (dry run; merged = PR merged or tip in origin/main)
+    cmds:
+      - bash scripts/git-cleanup-merged.sh
+
+  cleanup:branches:apply:
+    desc: Reclaim merged branches + their worktrees (executes the sweep)
+    cmds:
+      - bash scripts/git-cleanup-merged.sh --apply
+
   verify:full:
     desc: Full gate (verify + race + frontend build/e2e + dist freshness; run race on a Linux host — Windows cgo-exit-2 expected)
     cmds:
