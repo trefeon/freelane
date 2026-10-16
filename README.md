@@ -117,9 +117,10 @@ curl http://127.0.0.1:3457/v1/chat/completions \
 - A lane is an **alternative, never a fallback**: the gateway never
   re-routes a turn to another model or transport. A refusal surfaces with
   the status that is actually true (below).
-- Ship state: the Kilo Gateway lane (`backend/internal/lanes/kilo.go`),
-  registered by `lanes.Builtins()` on the boot path. Adding a lane — and the
-  spec-lock probe doctrine every number in the table must pass — is in
+- Ship state: two lanes — **Kilo Gateway** and **OVHcloud AI Endpoints** —
+  registered by `lanes.Builtins()` on the boot path
+  (`backend/internal/lanes/{kilo,ovh}.go`). Adding a lane — and the spec-lock
+  probe doctrine every number in the table must pass — is in
   **`docs/LANES.md`**; per-lane evidence ledgers live in the local dev trail
   (`devdocs/plans/keyless-lanes/<lane>.md`).
 
@@ -261,7 +262,7 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 | `backend/cmd/freelane-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-service-status`, `-version`) |
 | `backend/cmd/openapi-emit` | codegen (dashboard `openapi.json` from the admin manifest) |
 | `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `responses.go`, `anthropic*.go`, `lane.go` dispatch, `models.go`) |
-| `backend/internal/lanes` | the keyless lane table (leaf package; `kilo.go` = the shipped lane) |
+| `backend/internal/lanes` | the keyless lane table (leaf package; `kilo.go` + `ovh.go` = the shipped lanes) |
 | `backend/internal/lanewire` | per-lane transport (headers, request build, refusal classification, SSE guard) |
 | `backend/internal/convert` | client-body normalization (the IR every surface reuses) |
 | `backend/internal/store`, `config`, `dashboard` | SQLite (schema v5) + settings overlay; load/validate/catalog; view models + committed `dist/` |

@@ -9,11 +9,12 @@ the operator/agent guide; the architecture decision is
 `docs/decisions/keyless-lanes.md`, and the binding probe runbook is
 `devdocs/plans/2026-10-14-keyless-free-gateway-loop.md` (local dev trail).
 
-Ship state: one lane, **Kilo Gateway** (`backend/internal/lanes/kilo.go`),
-registered by `lanes.Builtins()` on the boot path. Its per-model evidence —
-probe dates, statuses, measured numbers, open re-probes — lives in the ledger
-`devdocs/plans/keyless-lanes/kilo.md`. No live figures are restated in this
-document: `/v1/models` and the ledger are the sources of truth.
+Ship state: two lanes, **Kilo Gateway** (`backend/internal/lanes/kilo.go`)
+and **OVHcloud AI Endpoints** (`backend/internal/lanes/ovh.go`), registered
+by `lanes.Builtins()` on the boot path. Each lane's per-model evidence —
+probe dates, statuses, measured numbers, open re-probes — lives in its ledger
+(`devdocs/plans/keyless-lanes/{kilo,ovh}.md`). No live figures are restated in
+this document: `/v1/models` and the ledgers are the sources of truth.
 
 Lanes are **M1** of the project roadmap (`docs/ROADMAP.md`) — the free-models
 milestone. The freeflow relay layer (M2) and the tréfeon payment gateway (M3)
@@ -124,6 +125,19 @@ evidence-logged: a removed id carries date + status + body, distinguishing
 *decommissioned* from *chat-incompatible*. Keep the asymmetry: a stale row
 costs one retryable turn; a model dropped on a hiccup costs an invisible
 reprobe cycle — fail open.
+
+**Community corroboration (models.dev, OpenRouter).** The external source of
+record is the community catalogs the ecosystem trusts —
+[models.dev](https://models.dev) (the opencode catalog) and OpenRouter's
+public `/api/v1/models` — and it is **corroboration, never measurement**: it
+describes the *model*, while the measured spec lock describes what *this
+lane* accepts (they legitimately differ — a host can cap context below the
+model's native window, and the conservative number is the one served). Every
+ledger records, per model, the catalog figures as matched on the probe date
+(tool: `devdocs/plans/keyless-lanes/sources-probe.mjs`, results under
+`sources-out/`), and a divergence is called out rather than averaged: the
+probe number stays what the gateway serves. A third catalog earns
+"source of record" only when the community treats it as one.
 
 ## Refusal taxonomy (what the client sees)
 

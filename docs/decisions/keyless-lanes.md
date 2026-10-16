@@ -235,3 +235,27 @@ header, and the per-request header map drops one if a caller tries.
   (`nemotron-3-ultra-550b`, `laguna-s-2.1`, `laguna-xs-2.1`,
   `step-5-preview`, plus daily-limit-blocked `inkling-small`) — each re-enters
   via a follow-up probe.
+
+- **Iteration 2 — 2026-10-16 — OVHcloud AI Endpoints registered.** Second
+  lane, same skeleton, one structural difference: the upstream answers
+  `/responses` with **422** for every id (array `input` refused), so this is
+  the first **chat-only** lane — `ResponsesPath` empty, every model
+  `Shapes: [chat]`. Seven models entered (gpt-oss-120b, gpt-oss-20b,
+  Qwen3.5-397B-A17B, Qwen3.6-27B, Qwen3.8-27B, Meta-Llama-3_3-70B-Instruct,
+  Mistral-Small-3.2-24B-Instruct-2506), each with a real tool call. Rejected:
+  `Qwen2.5-VL-72B-Instruct` — 400 *"feature 'tool calls' is not currently
+  supported"* in both `auto` and `tool_choice: required` modes, despite a
+  working vision probe (models.dev independently lists `tools:false` for the
+  same row). Output caps for five ids are **conservative floors**: a
+  mid-bisect `429` is throttling, not a refusal, so the last accepted rung
+  ships and a clean-window re-probe is owed. Effort ladders were probed where
+  the parameter is accepted (`gpt-oss-120b` → low..high, `minimal`/`xhigh`
+  400; `Qwen3.5-397B-A17B` → minimal..xhigh, all 200). Every ledger row now
+  records the community-catalog figures (models.dev + OpenRouter, fetch tool
+  `sources-probe.mjs`) as **corroboration — never a substitute for a probe**;
+  the measured number stays what the gateway serves. Ledger:
+  `devdocs/plans/keyless-lanes/ovh.md`. Same day, the iteration-1 open ids
+  were re-probed with **no promotions** (laguna-s/xs and inkling-small still
+  throttled, ultra-550b times out) and one demotion recorded:
+  `stepfun/step-5-preview-free` **left the free set** (401
+  `PAID_MODEL_AUTH_REQUIRED`).
