@@ -3,7 +3,7 @@
 #
 # Flow (curl | bash compatible): reads prompts from the controlling terminal
 # (/dev/tty), so it works even when piped:
-#     curl -sSL https://raw.githubusercontent.com/trefeon/freelane-proxy/main/scripts/install.sh | bash
+#     curl -sSL https://raw.githubusercontent.com/trefeon/freelane-dev/main/scripts/install.sh | bash
 #
 # Menu: (1) Easy install (recommended)  (2) Manual binary  (3) Docker Compose
 #
@@ -51,7 +51,7 @@
 # (never committed).
 set -euo pipefail
 
-REPO="trefeon/freelane-proxy"
+REPO="trefeon/freelane-dev"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 DIR=""
 DIR_GIVEN=0

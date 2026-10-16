@@ -274,7 +274,7 @@
         <div class="flex items-center justify-end">
           <a
             href={versionInfo?.update_url ??
-              "https://github.com/trefeon/freelane-proxy/releases"}
+              "https://github.com/trefeon/freelane-dev/releases"}
             target="_blank"
             rel="noopener noreferrer"
             class="text-[var(--fp-dim)] hover:text-[var(--fp-muted)] transition-colors normal-case tracking-normal text-[10px]"

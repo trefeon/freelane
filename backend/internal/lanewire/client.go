@@ -13,7 +13,7 @@ import (
 // DefaultUserAgent identifies the gateway to a keyless upstream. Lanes do not
 // gate on a client identity the way the account-bound upstream does; this is
 // a courtesy header, not an auth claim.
-const DefaultUserAgent = "freelane-proxy"
+const DefaultUserAgent = "freelane"
 
 // Options configure one lane client.
 type Options struct {

@@ -22,7 +22,7 @@ import (
 )
 
 // DefaultRepo is the upstream repo whose releases the indicator checks.
-const DefaultRepo = "trefeon/freelane-proxy"
+const DefaultRepo = "trefeon/freelane-dev"
 
 // CacheTTL is how long a fetched latest-release tag is reused (issue #50:
 // "cached 6h").

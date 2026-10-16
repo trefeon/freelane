@@ -93,7 +93,7 @@ func New(cfg func() *config.Config, logger *slog.Logger, logs *logring.Handler, 
 }
 
 // releaseURL is where the update badge points (the releases page).
-const releaseURL = "https://github.com/trefeon/freelane-proxy/releases"
+const releaseURL = "https://github.com/trefeon/freelane-dev/releases"
 
 // APIHandler returns a handler that writes the named view model as JSON.
 func (d *Dashboard) APIHandler(name string) http.HandlerFunc {

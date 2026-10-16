@@ -37,7 +37,7 @@ const maxUpdateArchiveEntryBytes = maxUpdateDownloadBytes
 // defaultReleasesURL is the GitHub API endpoint checked for the latest
 // release. FREELANE_UPDATE_API_URL overrides it so tests (and self-hosted
 // mirrors) can point -update at a fake release server.
-const defaultReleasesURL = "https://api.github.com/repos/trefeon/freelane-proxy/releases/latest"
+const defaultReleasesURL = "https://api.github.com/repos/trefeon/freelane-dev/releases/latest"
 
 type releaseAsset struct {
 	Name               string `json:"name"`

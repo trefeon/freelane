@@ -76,7 +76,7 @@ func (s *Server) laneClient(lane lanes.Lane) (*lanewire.Client, error) {
 	if c, ok := s.laneClients[lane.ID]; ok {
 		return c, nil
 	}
-	c, err := lanewire.New(lane, lanewire.Options{UserAgent: "freelane-proxy/" + s.versionLabel()})
+	c, err := lanewire.New(lane, lanewire.Options{UserAgent: "freelane/" + s.versionLabel()})
 	if err != nil {
 		return nil, err
 	}
