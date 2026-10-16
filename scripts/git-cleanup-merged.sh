@@ -17,10 +17,9 @@ say() { printf '%s\n' "$*"; }
 retired=0
 kept=0
 
-pr_merged() {
-  local n
-  n=$(gh pr list --head "$1" --state merged --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)
-  [[ -n "$n" && "$n" != "null" ]]
+pr_merged_oid() { # branch name -> head oid of the newest MERGED pull request
+  gh pr list --head "$1" --state merged --limit 1 --json headRefOid --jq '.[0].headRefOid' 2>/dev/null |
+    grep -E '^[0-9a-f]{40}$' || true
 }
 ancestor() { git merge-base --is-ancestor "$1" "$MAIN" 2>/dev/null; }
 dirty() { [[ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ]]; }
@@ -40,7 +39,15 @@ wt_for() { # branch name -> worktree path (empty when not checked out)
 for b in $(git for-each-ref --format='%(refname:short)' refs/heads); do
   [[ "$b" == "main" ]] && continue
   reason=""
-  if pr_merged "$b"; then reason="PR merged"; elif ancestor "$b"; then reason="contained in origin/main"; fi
+  oid=$(pr_merged_oid "$b" || true)
+  if [[ -n "$oid" ]]; then
+    if [[ -n "$(git rev-list "$oid..$b" 2>/dev/null)" ]]; then
+      say "KEEP   $b (merged PR head is an ancestor; branch carries newer commits)"
+      kept=$((kept + 1))
+      continue
+    fi
+    reason="PR merged"
+  elif ancestor "$b"; then reason="contained in origin/main"; fi
   if [[ -z "$reason" ]]; then
     say "KEEP   $b (no merge evidence)"
     kept=$((kept + 1))
@@ -72,7 +79,13 @@ done
 
 for r in $(git for-each-ref --format='%(refname)' refs/remotes/origin | sed 's#^refs/remotes/origin/##' | grep -v -e '^HEAD$' -e '^main$'); do
   git show-ref --verify --quiet "refs/heads/$r" && continue
-  if pr_merged "$r" || ancestor "origin/$r"; then
+  oid=$(pr_merged_oid "$r" || true)
+  if [[ -n "$oid" ]] && [[ -n "$(git rev-list "$oid..origin/$r" 2>/dev/null)" ]]; then
+    say "KEEP   origin/$r (merged PR head is an ancestor; branch carries newer commits)"
+    kept=$((kept + 1))
+    continue
+  fi
+  if [[ -n "$oid" ]] || ancestor "origin/$r"; then
     say "RETIRE origin/$r (work landed)"
     [[ $APPLY == 1 ]] && git push origin --delete "$r" >/dev/null
     retired=$((retired + 1))
