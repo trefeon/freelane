@@ -7,10 +7,10 @@ package gateway
 //     terminal finish_reason "stop"; the relay must append a synthetic
 //     empty-delta chunk with finish_reason "tool_calls" before [DONE].
 //
-// M0 slice 6: the review's remaining cases stay out — TestRelayReviewFix
-// UnclosedXMLNativeGuard needs relayJSON, and the TestRelayReviewFixResponses
-// JSON* reasoning-item pair belongs to the Responses surface; all three land
-// with the accumulator/Responses slices.
+// M0 slice 6: the review's remaining cases — TestRelayReviewFixUnclosed
+// XMLNativeGuard (landed with relayJSON in relay_json_test.go, slice 7,
+// where it drives the streaming relay) and the TestRelayReviewFixResponses
+// JSON* reasoning-item pair (Responses surface) — are noted at their homes.
 
 import (
 	"context"

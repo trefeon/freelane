@@ -11,9 +11,10 @@ package gateway
 // relayStream directly with scripted SSE readers like the other
 // relay_internal tests — no network/timing flakiness.
 //
-// M0 slice 6: the non-streaming parity tests (TestRelayJSONEndTurnName
-// RidesThrough, TestRelayJSONXMLExtractedCallFinishFlip) stay out — they
-// need relayJSON/the accumulator, which land with the accumulator slice.
+// M0 slice 6: this file carries the streaming half of the suite; the
+// non-streaming parity cases (TestRelayJSONEndTurnNameRidesThrough,
+// TestRelayJSONXMLExtractedCallFinishFlip) landed with relayJSON in
+// relay_json_test.go (slice 7).
 
 import (
 	"context"

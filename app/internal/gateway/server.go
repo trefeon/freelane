@@ -55,7 +55,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A raw-message map keeps every nested value (the messages, the tool
-	// schemas) byte-identical on the wire; only the model field is rewritten.
+	// schemas) byte-identical on the wire; only the model and stream fields
+	// are rewritten.
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(body, &doc); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -80,6 +81,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc["model"], _ = json.Marshal(def.ID)
+	// The upstream is always asked to stream: both legs relay an upstream
+	// SSE stream (relayStream forwards its frames, relayJSON accumulates
+	// the single answer), so a JSON upstream shape could not be relayed.
+	// Mirrors the legacy lane transport's forceStreaming rewrite (lane.go);
+	// the raw map keeps every other field byte-verbatim.
+	doc["stream"] = json.RawMessage("true")
 	out, err := json.Marshal(doc)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to encode upstream body")
@@ -93,14 +100,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	// The Accept header states the client's stream intent so an upstream can
-	// answer in the shape the client asked for. No Authorization header is
-	// ever sent: M0 lanes are keyless.
-	if stream {
-		req.Header.Set("Accept", "text/event-stream")
-	} else {
-		req.Header.Set("Accept", "application/json")
-	}
+	// The upstream is always asked for an SSE stream: both legs relay one
+	// (relayStream forwards frames, relayJSON accumulates the answer). No
+	// Authorization header is ever sent: M0 lanes are keyless.
+	req.Header.Set("Accept", "text/event-stream")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -109,14 +112,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Only a 200 upstream enters the relay: relayStream opens the response
-	// itself with WriteHeader(200) + text/event-stream, so an upstream error
-	// body must pass through with its own status instead of being spoken
-	// inside a 200 SSE frame (the translated error envelopes land with the
-	// error-taxonomy slice).
-	if stream && resp.StatusCode == http.StatusOK {
+	// Only a 200 upstream enters a relay: relayStream opens the response
+	// itself with WriteHeader(200) + text/event-stream and relayJSON with a
+	// 200 JSON document, so an upstream error body must pass through with
+	// its own status instead of being spoken inside a 200 response (the
+	// translated error envelopes land with the error-taxonomy slice).
+	if resp.StatusCode == http.StatusOK {
 		stats := &relayStats{servedModel: def.ID, requestedModel: sentModel}
-		s.relayStream(r.Context(), w, resp.Body, stats, time.Now())
+		if stream {
+			s.relayStream(r.Context(), w, resp.Body, stats, time.Now())
+		} else {
+			s.relayJSON(r.Context(), w, resp.Body, stats, time.Now())
+		}
 		return
 	}
 
@@ -130,9 +137,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Accel-Buffering", "no")
 	}
 	w.WriteHeader(resp.StatusCode)
-	// M0 slice 6: the non-streaming leg stays a raw passthrough — relayJSON
-	// (the accumulator drain, model stamping and finish-reason alignment)
-	// lands with the accumulator slice.
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		return
 	}

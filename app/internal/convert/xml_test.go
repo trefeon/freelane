@@ -1,7 +1,7 @@
 // Ported from backend/internal/convert/convert_xml_test.go (M0 slice 6);
 // the mustJSON and assertJSONEq helpers are ported from convert_test.go.
-// The accumulator suites in convert_xml_test.go (TestAccumulator*) are not
-// carried over: NewAccumulator lands with the response-accumulator slice.
+// The accumulator suites in convert_xml_test.go (TestAccumulator*) landed
+// with the accumulator in accumulator_test.go (slice 7).
 
 package convert
 

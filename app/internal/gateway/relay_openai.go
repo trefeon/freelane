@@ -7,8 +7,7 @@ package gateway
 // and reasoning capture. M0 slice 6 omissions, each noted at its site below:
 // the typed SSE fast path, the reasoning-cache ingest and the client
 // tool-name restore — they land with the typed-SSE, reasoning-cache and
-// tool-mapper slices respectively. The non-streaming drain (relayJSON) lands
-// with the accumulator slice.
+// tool-mapper slices respectively.
 
 import (
 	"context"

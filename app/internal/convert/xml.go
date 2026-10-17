@@ -19,13 +19,18 @@ import (
 	"time"
 )
 
-// ToolCall is one extracted tool call. M0 slice 6: the legacy toolCall's
-// accumulator-only idFromUpstream join flag is dropped — it lands with the
-// response-accumulator slice.
+// ToolCall is one extracted tool call. idFromUpstream is the accumulator's
+// join flag (M0 slice 7): the first upstream id wins and stays stable
+// through the relay — a straggler fragment carrying a different id for the
+// same index never retargets the call the client already assembles; ids
+// synthesized for fragments that never carried one derive deterministically
+// from the accumulator id + index so the same turn always joins the same
+// way.
 type ToolCall struct {
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Function ToolFunction `json:"function"`
+	ID             string       `json:"id"`
+	Type           string       `json:"type"`
+	Function       ToolFunction `json:"function"`
+	idFromUpstream bool
 }
 
 // ToolFunction is a tool call's name and its JSON-encoded arguments.
