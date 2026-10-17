@@ -327,8 +327,8 @@ func toolCallIndex(tc map[string]any) int {
 // rewriteMapChunk runs the full map-path decode+rewrite for one upstream
 // line: convert.SanitizeChunkMapped decodes it once and the rewriter's
 // ordered pipeline mutates the map. M0 slice 6: the Options wiring
-// (s.convertOptions) is omitted — convert.DefaultOptions() returns the zero
-// value until the env wiring lands with the config slice.
+// (s.convertOptions) is omitted — convert.DefaultOptions() carries the
+// legacy no-env defaults until the config slice supplies them.
 func rewriteMapChunk(rw *chunkRewriter, line []byte) (clean []byte, drop bool) {
 	clean, chunk, drop := convert.SanitizeChunkMapped(line, convert.DefaultOptions())
 	if drop {

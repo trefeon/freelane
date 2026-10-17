@@ -120,9 +120,9 @@ func SanitizeChunk(line []byte) ([]byte, bool) {
 // SanitizeChunkOpts is SanitizeChunk with an explicit Options (issue #277):
 // the reasoning-in-content fold mode is taken from opts.
 //
-// M0 slice 6: the legacy env shim (DefaultOptions reading
+// M0 slice 6/8: the legacy env shim (DefaultOptions reading
 // REASONING_IN_CONTENT) is not ported — config-derived Options land with
-// the config slice, so DefaultOptions returns the zero value here.
+// the config slice; DefaultOptions returns the legacy no-env defaults.
 func SanitizeChunkOpts(line []byte, opts Options) ([]byte, bool) {
 	data, ok := parseSSEData(line)
 	if !ok {

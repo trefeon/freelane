@@ -21,8 +21,8 @@ import (
 // response; a partial one would be worse than none).
 func (s *Server) relayJSON(ctx context.Context, w http.ResponseWriter, r io.Reader, stats *relayStats, chatStart time.Time) {
 	// M0 slice 7: the Options wiring (s.convertOptions) is omitted —
-	// convert.DefaultOptions() returns the zero value until the env wiring
-	// lands with the config slice.
+	// convert.DefaultOptions() carries the legacy no-env defaults until the
+	// config slice supplies config-derived Options.
 	acc := convert.NewAccumulatorOpts(convert.DefaultOptions())
 	// Override the upstream model in the response with the id the client
 	// sees (its own requested spelling on the lane path; the served id when
