@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Server relays the OpenAI chat surface onto the lane registry. M0 is a
@@ -17,12 +19,18 @@ type Server struct {
 	// open past any fixed budget, and the request context carries the
 	// client's own cancellation.
 	client *http.Client
+	// logger carries the relay's structured lines (stream write failures,
+	// mid-stream upstream deaths). NewServer wires slog.Default(); the
+	// operator-facing handler wiring lands with the config slice.
+	logger *slog.Logger
 }
 
 // NewServer returns a server over reg (which may be nil: every lookup then
 // misses). Registry construction keeps the plain New name it shares with the
 // old lanes package this table was ported from.
-func NewServer(reg *Registry) *Server { return &Server{reg: reg, client: &http.Client{}} }
+func NewServer(reg *Registry) *Server {
+	return &Server{reg: reg, client: &http.Client{}, logger: slog.Default()}
+}
 
 // Handler returns the HTTP surface.
 func (s *Server) Handler() http.Handler {
@@ -101,6 +109,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	// Only a 200 upstream enters the relay: relayStream opens the response
+	// itself with WriteHeader(200) + text/event-stream, so an upstream error
+	// body must pass through with its own status instead of being spoken
+	// inside a 200 SSE frame (the translated error envelopes land with the
+	// error-taxonomy slice).
+	if stream && resp.StatusCode == http.StatusOK {
+		stats := &relayStats{servedModel: def.ID, requestedModel: sentModel}
+		s.relayStream(r.Context(), w, resp.Body, stats, time.Now())
+		return
+	}
+
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
@@ -111,33 +130,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Accel-Buffering", "no")
 	}
 	w.WriteHeader(resp.StatusCode)
-	if stream {
-		relayStream(w, resp.Body)
-		return
-	}
+	// M0 slice 6: the non-streaming leg stays a raw passthrough — relayJSON
+	// (the accumulator drain, model stamping and finish-reason alignment)
+	// lands with the accumulator slice.
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		return
-	}
-}
-
-// relayStream copies the upstream body in read-sized chunks, flushing after
-// every one so frames reach the client as they arrive.
-func relayStream(w http.ResponseWriter, body io.Reader) {
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 4096)
-	for {
-		n, err := body.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if err != nil {
-			return
-		}
 	}
 }
 

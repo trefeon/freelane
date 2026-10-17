@@ -1,0 +1,526 @@
+// Ported from backend/internal/convert/sse.go (M0 slice 6).
+
+package convert
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"sync"
+	"time"
+)
+
+// ---------------------------------------------------------------------------
+// SSE framing (encode_sse rules inherited from the retired gateway).
+// ---------------------------------------------------------------------------
+
+// EncodeSSE renders one SSE frame: "data: " + data (callers pass compact
+// JSON from json.Marshal) + "\n\n".
+func EncodeSSE(data []byte) []byte {
+	out := append([]byte("data: "), data...)
+	out = append(out, '\n', '\n')
+	return out
+}
+
+var ssePrefix = []byte("data: ")
+var sseSuffix = []byte("\n\n")
+
+// WriteSSE writes one SSE frame (data payload + terminator) without
+// building an intermediate frame buffer: the relay hot path calls this
+// per streamed chunk, so the EncodeSSE allocation + copy per chunk is
+// pure overhead. Returns bytes written and the first write error, if any.
+func WriteSSE(w io.Writer, data []byte) (int, error) {
+	n1, err := w.Write(ssePrefix)
+	if err != nil {
+		return n1, err
+	}
+	n2, err := w.Write(data)
+	if err != nil {
+		return n1 + n2, err
+	}
+	n3, err := w.Write(sseSuffix)
+	return n1 + n2 + n3, err
+}
+
+// DONE is the "[DONE]" SSE frame that terminates a stream.
+var DONE = []byte("data: [DONE]\n\n")
+
+// ErrorChunk renders an SSE error frame with the OpenAI error shape:
+// data: {"error":{"message":m,"type":"upstream_error","code":c}}\n\n
+// The code field is omitted when empty. The caller appends DONE after it.
+func ErrorChunk(message, code string) []byte {
+	err := map[string]any{"message": message, "type": "upstream_error"}
+	if code != "" {
+		err["code"] = code
+	}
+	b, _ := json.Marshal(map[string]any{"error": err})
+	return EncodeSSE(b)
+}
+
+// parseSSEData extracts the payload from one SSE data line. It accepts both
+// "data: {...}" and plain "{...}"; blank lines, comment lines (": ..."), and
+// other SSE fields (event:/id:/retry:) are skipped. Returns (payload, true)
+// when a payload is present.
+func parseSSEData(line []byte) ([]byte, bool) {
+	s := bytes.TrimSpace(line)
+	if len(s) == 0 || s[0] == ':' {
+		return nil, false // blank or comment line
+	}
+	if bytes.HasPrefix(s, []byte("data:")) {
+		s = bytes.TrimSpace(s[len("data:"):])
+		if len(s) == 0 {
+			return nil, false
+		}
+		return s, true
+	}
+	if s[0] == '{' {
+		return s, true // plain JSON (chunks are objects)
+	}
+	return nil, false // other SSE fields (event:, id:, retry:)
+}
+
+// chunkMapPool reuses the top-level decode map across SanitizeChunk calls.
+// The pool hands out exclusive ownership and maps are cleared on reuse, so
+// concurrent streams are safe.
+var chunkMapPool = sync.Pool{
+	New: func() any { return make(map[string]any, 8) },
+}
+
+// cleanMapPool reuses the sanitized output map across SanitizeChunk calls.
+var cleanMapPool = sync.Pool{
+	New: func() any { return make(map[string]any, 5) },
+}
+
+// SanitizeChunk cleans ONE upstream SSE data line (with or without the
+// "data: " prefix) for relay to the client:
+//
+//   - chunks with no choices AND no usage are dropped (returns drop=true)
+//   - id/object/created/model are ensured (default id "chatcmpl-"+hex,
+//     object "chat.completion.chunk", created now, model "")
+//   - reasoning_content stays in delta as its own key and is never merged
+//     into content (unless Options.ReasoningInContent enables folding,
+//     issue #44); an explicit null content is removed
+//   - system_fingerprint/logprobs/usage/finish_reason and the optional
+//     service_tier/obfuscation/moderation enrichment keys pass through
+//
+// Output is compact JSON. Malformed or non-JSON lines are dropped.
+//
+// Chunks that already satisfy every invariant are returned WITHOUT
+// re-encoding: the returned slice then aliases line (a zero-allocation fast
+// path), so callers must copy it if they retain it past the current
+// processing step.
+//
+// Mirrors the retired gateway's sanitize_stream_chunk.
+func SanitizeChunk(line []byte) ([]byte, bool) {
+	return SanitizeChunkOpts(line, DefaultOptions())
+}
+
+// SanitizeChunkOpts is SanitizeChunk with an explicit Options (issue #277):
+// the reasoning-in-content fold mode is taken from opts.
+//
+// M0 slice 6: the legacy env shim (DefaultOptions reading
+// REASONING_IN_CONTENT) is not ported — config-derived Options land with
+// the config slice, so DefaultOptions returns the zero value here.
+func SanitizeChunkOpts(line []byte, opts Options) ([]byte, bool) {
+	data, ok := parseSSEData(line)
+	if !ok {
+		return nil, true
+	}
+	chunk := chunkMapPool.Get().(map[string]any)
+	clear(chunk)
+	if err := json.Unmarshal(data, &chunk); err != nil {
+		chunkMapPool.Put(chunk)
+		return nil, true
+	}
+	// Fast path: the chunk is already in sanitized shape, so re-encoding it
+	// would be a no-op. Emit the raw payload (a subslice of line) untouched.
+	// The reasoning-in-content fold changes output, so it disables the path.
+	if opts.ReasoningInContent == "" && !needsSanitize(chunk) {
+		chunkMapPool.Put(chunk)
+		return data, false
+	}
+	clean := cleanMapPool.Get().(map[string]any)
+	result := sanitizeChunk(chunk, clean, opts.ReasoningInContent)
+	chunkMapPool.Put(chunk)
+	if result == nil {
+		clear(clean)
+		cleanMapPool.Put(clean)
+		return nil, true
+	}
+	out, err := json.Marshal(result)
+	clear(result)
+	cleanMapPool.Put(result)
+	if err != nil {
+		return nil, true
+	}
+	return out, false
+}
+
+// SanitizeChunkMapped is SanitizeChunkOpts that ALSO hands back the decoded
+// chunk map the sanitized bytes encode, so a caller that must inspect or
+// rewrite the chunk (the streaming relays do) decodes it exactly once
+// instead of json.Unmarshal-ing the returned bytes a second time. Steady
+// streams pay this per upstream frame; the second decode was the single
+// largest per-chunk CPU/alloc cost on the relay hot path.
+//
+// Contract:
+//   - clean is byte-for-byte what SanitizeChunkOpts returns for the same
+//     line (the raw payload on the zero-sanitize fast path, otherwise the
+//     compact JSON of the sanitized chunk).
+//   - chunk is the chunk decoded the same way the relays decoded clean
+//     before this function existed: JSON number semantics (float64), on
+//     BOTH paths. The fast path decodes once and returns that map; the
+//     sanitize path marshals the sanitized chunk and decodes it back so
+//     the numeric normalization sanitize performs (int64 truncation) never
+//     changes the types callers branch on. Consumers may therefore keep
+//     their existing `.(float64)` assertions unchanged.
+//   - On the fast path clean aliases line, so a caller that retains clean
+//     past this step must copy it.
+//   - drop reports malformed/non-chunk lines; then clean and chunk are nil.
+//   - The returned map is NOT pooled; the caller owns it.
+func SanitizeChunkMapped(line []byte, opts Options) (clean []byte, chunk map[string]any, drop bool) {
+	data, ok := parseSSEData(line)
+	if !ok {
+		return nil, nil, true
+	}
+	decoded := make(map[string]any, 8)
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, nil, true
+	}
+	if opts.ReasoningInContent == "" && !needsSanitize(decoded) {
+		return data, decoded, false
+	}
+	result := sanitizeChunk(decoded, make(map[string]any, 5), opts.ReasoningInContent)
+	if result == nil {
+		return nil, nil, true
+	}
+	out, err := json.Marshal(result)
+	if err != nil {
+		return nil, nil, true
+	}
+	// Re-decode the sanitized bytes so the returned map carries the same
+	// JSON number types (float64) a second decode of clean would have
+	// produced, keeping caller type assertions valid.
+	rebuilt := make(map[string]any, len(result))
+	if err := json.Unmarshal(out, &rebuilt); err != nil {
+		return nil, nil, true
+	}
+	return out, rebuilt, false
+}
+
+// sanitizeChunk implements the per-chunk cleanup into the pooled clean map;
+// returns nil to drop the chunk. clean is cleared by the caller on drop.
+func sanitizeChunk(chunk map[string]any, clean map[string]any, reasoningTag string) map[string]any {
+	if errVal, hasErr := chunk["error"]; hasErr && errVal != nil {
+		clear(clean)
+		if id, ok := chunk["id"].(string); ok && id != "" {
+			clean["id"] = id
+		}
+		if obj, ok := chunk["object"].(string); ok && obj != "" {
+			clean["object"] = obj
+		}
+		if created, ok := numInt64(chunk["created"]); ok && created > 0 {
+			clean["created"] = created
+		}
+		if model, ok := chunk["model"].(string); ok && model != "" {
+			clean["model"] = model
+		}
+		if errMap, ok := errVal.(map[string]any); ok {
+			cleanErr := make(map[string]any, len(errMap))
+			for k, v := range errMap {
+				cleanErr[k] = v
+			}
+			if _, ok := cleanErr["message"]; !ok {
+				cleanErr["message"] = "upstream error"
+			}
+			if _, ok := cleanErr["type"]; !ok {
+				cleanErr["type"] = "upstream_error"
+			}
+			clean["error"] = cleanErr
+		} else if errStr, ok := errVal.(string); ok {
+			clean["error"] = map[string]any{
+				"message": errStr,
+				"type":    "upstream_error",
+			}
+		} else {
+			clean["error"] = map[string]any{
+				"message": fmt.Sprintf("%v", errVal),
+				"type":    "upstream_error",
+			}
+		}
+		return clean
+	}
+
+	clear(clean)
+	if id, ok := chunk["id"].(string); ok && id != "" {
+		clean["id"] = id
+	} else {
+		clean["id"] = "chatcmpl-" + randHex(16)
+	}
+	if obj, ok := chunk["object"].(string); ok && obj != "" {
+		clean["object"] = obj
+	} else {
+		clean["object"] = "chat.completion.chunk"
+	}
+	if created, ok := numInt64(chunk["created"]); ok && created > 0 {
+		clean["created"] = created
+	} else {
+		clean["created"] = time.Now().Unix()
+	}
+	if model, ok := chunk["model"].(string); ok {
+		clean["model"] = model
+	} else {
+		clean["model"] = ""
+	}
+	clean["choices"] = []any{}
+	if fp, ok := chunk["system_fingerprint"].(string); ok && fp != "" {
+		clean["system_fingerprint"] = fp
+	}
+	// Spec-valid optional enrichment keys pass through when present (null
+	// values are dropped like null usage/logprobs): service_tier,
+	// obfuscation (stream_options.include_obfuscation), moderation results.
+	for _, k := range []string{"service_tier", "obfuscation", "moderation"} {
+		if v, ok := chunk[k]; ok && v != nil {
+			clean[k] = v
+		}
+	}
+	if usage, ok := chunk["usage"]; ok && usage != nil {
+		clean["usage"] = usage
+	}
+	for _, c := range choicesOf(chunk) {
+		item := make(map[string]any, 4)
+		index := 0
+		if i, ok := numInt64(c["index"]); ok {
+			index = int(i)
+		}
+		item["index"] = index
+		delta := make(map[string]any)
+		if d, ok := c["delta"].(map[string]any); ok {
+			for k, v := range d {
+				delta[k] = v
+			}
+		}
+		var reasoningStr string
+		if rc, ok := delta["reasoning_content"]; ok {
+			delete(delta, "reasoning_content")
+			if s, isStr := rc.(string); isStr {
+				reasoningStr = s
+			}
+		}
+		if r, ok := delta["reasoning"]; ok {
+			delete(delta, "reasoning")
+			if s, isStr := r.(string); isStr && reasoningStr == "" {
+				reasoningStr = s
+			}
+		}
+		if reasoningStr != "" {
+			delta["reasoning_content"] = reasoningStr
+			delta["reasoning"] = reasoningStr
+			// Issue #44: fold reasoning into content as <think> text for
+			// clients that don't render a reasoning channel. reasoning_details
+			// is never folded.
+			foldReasoningIntoContent(delta, reasoningStr, reasoningTag)
+		}
+		if v, ok := delta["content"]; ok && v == nil {
+			delete(delta, "content")
+		}
+		item["delta"] = delta
+		fr, hasFR := c["finish_reason"]
+		if !hasFR {
+			fr = nil
+		}
+		item["finish_reason"] = fr
+		if lp, ok := c["logprobs"]; ok && lp != nil {
+			item["logprobs"] = lp
+		}
+		clean["choices"] = append(clean["choices"].([]any), item)
+	}
+	if len(clean["choices"].([]any)) == 0 && clean["usage"] == nil {
+		return nil
+	}
+	return clean
+}
+
+// needsSanitize reports whether sanitizeChunk would change the decoded chunk
+// in any way. When it returns false the chunk is already in output shape and
+// can be relayed verbatim (the SanitizeChunk zero-allocation fast path).
+func needsSanitize(chunk map[string]any) bool {
+	if _, hasErr := chunk["error"]; hasErr {
+		return true // error chunks are rebuilt entirely
+	}
+	id, ok := chunk["id"].(string)
+	if !ok || id == "" {
+		return true // default id injected
+	}
+	if obj, _ := chunk["object"].(string); obj != "chat.completion.chunk" {
+		return true
+	}
+	cv, ok := chunk["created"]
+	if !ok || !isJSONInteger(cv) {
+		return true
+	}
+	if c, _ := numInt64(cv); c <= 0 {
+		return true // default created injected
+	}
+	if _, ok := chunk["model"].(string); !ok {
+		return true
+	}
+	choices, ok := chunk["choices"].([]any)
+	if !ok {
+		return true
+	}
+	usage, hasUsage := chunk["usage"]
+	if hasUsage && usage == nil {
+		return true // null usage is dropped
+	}
+	if len(choices) == 0 && (!hasUsage || usage == nil) {
+		return true // the chunk would be dropped outright
+	}
+	if fp, hasFP := chunk["system_fingerprint"]; hasFP {
+		if s, ok := fp.(string); !ok || s == "" {
+			return true
+		}
+	}
+	for k := range chunk {
+		if !sseTopLevelKeys[k] {
+			return true // unknown top-level keys are dropped
+		}
+	}
+	for _, raw := range choices {
+		c, ok := raw.(map[string]any)
+		if !ok {
+			return true // non-object choices are dropped
+		}
+		idx, ok := c["index"]
+		if !ok || !isJSONInteger(idx) {
+			return true // default index 0 injected / fraction truncated
+		}
+		delta, ok := c["delta"].(map[string]any)
+		if !ok {
+			return true // empty delta injected
+		}
+		if content, has := delta["content"]; has && content == nil {
+			return true // null content removed
+		}
+		hasRC := false
+		if rc, has := delta["reasoning_content"]; has {
+			if _, isStr := rc.(string); !isStr {
+				return true // non-string reasoning_content dropped
+			}
+			hasRC = true
+		}
+		hasR := false
+		if r, has := delta["reasoning"]; has {
+			if _, isStr := r.(string); !isStr {
+				return true // non-string reasoning dropped
+			}
+			hasR = true
+		}
+		if hasRC != hasR {
+			return true // normalize to both reasoning_content and reasoning
+		}
+		if _, ok := c["finish_reason"]; !ok {
+			return true // explicit null finish_reason injected
+		}
+		if lp, has := c["logprobs"]; has && lp == nil {
+			return true // null logprobs dropped
+		}
+		for k := range c {
+			if !sseChoiceKeys[k] {
+				return true // unknown choice keys are dropped
+			}
+		}
+	}
+	return false
+}
+
+// sseTopLevelKeys / sseChoiceKeys are the allowlists of keys a chunk may
+// carry and still relay verbatim: hoisted out of needsSanitize so the hot
+// path does not rebuild the switch tables per chunk.
+var sseTopLevelKeys = map[string]bool{
+	"id": true, "object": true, "created": true, "model": true,
+	"choices": true, "system_fingerprint": true, "usage": true,
+	"service_tier": true, "obfuscation": true, "moderation": true,
+}
+
+var sseChoiceKeys = map[string]bool{
+	"index": true, "delta": true, "finish_reason": true, "logprobs": true,
+}
+
+// isJSONInteger reports whether v is a JSON number whose sanitize conversion
+// round-trips: integral AND representable as int64 (encoding/json decodes
+// numbers as float64; sanitize truncates fractions via numInt64). A value
+// like 1e20 is integral but saturates int64, so it must still take the
+// sanitize path.
+func isJSONInteger(v any) bool {
+	switch n := v.(type) {
+	case float64:
+		return n == math.Trunc(n) && n == float64(int64(n))
+	case int, int64:
+		return true
+	}
+	return false
+}
+
+// numInt64 extracts an integer from a JSON-decoded number.
+func numInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
+}
+
+// choicesOf returns the object entries of a chunk's "choices" array.
+func choicesOf(chunk map[string]any) []map[string]any {
+	raw, _ := chunk["choices"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, c := range raw {
+		if m, ok := c.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// toolCallsOf returns the object entries of a delta's "tool_calls" array.
+func toolCallsOf(delta map[string]any) []map[string]any {
+	raw, _ := delta["tool_calls"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, c := range raw {
+		if m, ok := c.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// foldReasoningIntoContent serves the SSE sanitize path's issue #44 fold and
+// was moved here from backend/internal/convert/effort.go (M0 slice 6) because
+// that path is its only caller. randHex (the chatcmpl- default id above)
+// lives in xml.go, where the XML port moved it from legacy convert.go.
+// ---------------------------------------------------------------------------
+
+// foldReasoningIntoContent appends the <tag>reasoning</tag> text to the
+// delta's content when folding is enabled. Reasoning precedes text (the
+// model layer enqueues reasoning deltas before text deltas); non-string
+// content is left untouched. Moved from
+// backend/internal/convert/effort.go (M0 slice 6).
+func foldReasoningIntoContent(delta map[string]any, reasoning string, tag string) {
+	if tag == "" || reasoning == "" {
+		return
+	}
+	switch c := delta["content"].(type) {
+	case string:
+		delta["content"] = "<" + tag + ">" + reasoning + "</" + tag + ">" + c
+	case nil:
+		delta["content"] = "<" + tag + ">" + reasoning + "</" + tag + ">"
+	}
+}

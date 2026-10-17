@@ -1,0 +1,478 @@
+// Ported from backend/internal/convert/convert_xml_test.go (M0 slice 6);
+// the mustJSON and assertJSONEq helpers are ported from convert_test.go.
+// The accumulator suites in convert_xml_test.go (TestAccumulator*) are not
+// carried over: NewAccumulator lands with the response-accumulator slice.
+
+package convert
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// mustJSON marshals v, failing the test on error.
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal %#v: %v", v, err)
+	}
+	return b
+}
+
+// assertJSONEq asserts got (JSON bytes) equals want (Go value) after both
+// are normalized through encoding/json.
+func assertJSONEq(t *testing.T, got []byte, want any) {
+	t.Helper()
+	wantBytes := mustJSON(t, want)
+	var gotV, wantV any
+	if err := json.Unmarshal(got, &gotV); err != nil {
+		t.Fatalf("got is not JSON: %v\n%s", err, got)
+	}
+	if err := json.Unmarshal(wantBytes, &wantV); err != nil {
+		t.Fatalf("want is not JSON: %v", err)
+	}
+	if !reflect.DeepEqual(gotV, wantV) {
+		t.Fatalf("mismatch:\n got: %s\nwant: %s", got, wantBytes)
+	}
+}
+
+func TestExtractXMLToolCalls(t *testing.T) {
+	t.Run("hermes xml format", func(t *testing.T) {
+		raw := "Let me run the command:\n<tool_call>\n<function=bash>\n<parameter=command>rtk --version 2>&1</parameter>\n</function>\n</tool_call>"
+		cleaned, calls := extractXMLToolCalls(raw)
+		if cleaned != "Let me run the command:" {
+			t.Errorf("cleaned = %q, want 'Let me run the command:'", cleaned)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+		var argsMap map[string]string
+		if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &argsMap); err != nil {
+			t.Fatalf("unmarshal args: %v", err)
+		}
+		if argsMap["command"] != "rtk --version 2>&1" {
+			t.Errorf("command = %q, want 'rtk --version 2>&1'", argsMap["command"])
+		}
+	})
+
+	t.Run("json in tool_call tag", func(t *testing.T) {
+		raw := "<tool_call>\n{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Jakarta\"}}\n</tool_call>"
+		cleaned, calls := extractXMLToolCalls(raw)
+		if cleaned != "" {
+			t.Errorf("cleaned = %q, want empty", cleaned)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "get_weather" {
+			t.Errorf("name = %q, want 'get_weather'", calls[0].Function.Name)
+		}
+	})
+
+	// Issue #144: the retired client stack's canonical XML tag
+	// (codebuff_tool_call) must be extracted like the model-native
+	// Hermes/Qwen/MiMo formats — models stream it when they ignore the stop
+	// sequences.
+	t.Run("vendor canonical xml format", func(t *testing.T) {
+		raw := "Plan:\n<codebuff_tool_call>\n<function=bash>\n<parameter=command>pwd</parameter>\n</function>\n</codebuff_tool_call>"
+		cleaned, calls := extractXMLToolCalls(raw)
+		if cleaned != "Plan:" {
+			t.Errorf("cleaned = %q, want 'Plan:'", cleaned)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+		var argsMap map[string]string
+		if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &argsMap); err != nil {
+			t.Fatalf("unmarshal args: %v", err)
+		}
+		if argsMap["command"] != "pwd" {
+			t.Errorf("command = %q, want 'pwd'", argsMap["command"])
+		}
+	})
+
+	// Pip/wrap-wrapped MiMo format exercises the regex's 4th capture group
+	// (the fallback chain after codebuff_tool_call was added); a group-shift
+	// regression would return the raw text with no call.
+	t.Run("pipe-wrapped mimo format", func(t *testing.T) {
+		raw := "I will help:\n<|tool_call_start|>\n<function=bash>\n<parameter=command>echo hi</parameter>\n</function>\n<|tool_call_end|>"
+		cleaned, calls := extractXMLToolCalls(raw)
+		if cleaned != "I will help:" {
+			t.Errorf("cleaned = %q, want 'I will help:'", cleaned)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+	t.Run("fenced code block tool call", func(t *testing.T) {
+		raw := "I will list the directory:\n```tool_call\n{\"name\": \"bash\", \"arguments\": {\"command\": \"ls -la\"}}\n```"
+		cleaned, calls := extractXMLToolCalls(raw)
+		if cleaned != "I will list the directory:" {
+			t.Errorf("cleaned = %q, want 'I will list the directory:'", cleaned)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+}
+
+// feedAll runs fragments through one XMLToolCallExtractor (Feed in order,
+// Flush at end), concatenating safe text and calls in stream order.
+func feedAll(t *testing.T, frags ...string) (string, []*ToolCall) {
+	t.Helper()
+	var x XMLToolCallExtractor
+	var text strings.Builder
+	var calls []*ToolCall
+	for _, f := range frags {
+		tt, cc := x.Feed(f)
+		text.WriteString(tt)
+		calls = append(calls, cc...)
+	}
+	ft, fc := x.Flush()
+	text.WriteString(ft)
+	calls = append(calls, fc...)
+	return text.String(), calls
+}
+
+func TestXMLStreamExtractor(t *testing.T) {
+	t.Run("complete block in one fragment", func(t *testing.T) {
+		text, calls := feedAll(t, "Let me run the command:\n<tool_call>\n<function=bash>\n<parameter=command>rtk --version 2>&1</parameter>\n</function>\n</tool_call>")
+		if text != "Let me run the command:\n" {
+			t.Errorf("text = %q, want 'Let me run the command:\\n'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+		var args map[string]any
+		if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &args); err != nil {
+			t.Fatalf("arguments not JSON: %v", err)
+		}
+		if args["command"] != "rtk --version 2>&1" {
+			t.Errorf("command arg = %v, want 'rtk --version 2>&1'", args["command"])
+		}
+	})
+
+	t.Run("block split across fragments", func(t *testing.T) {
+		text, calls := feedAll(t,
+			"Let me check:\n<tool_call>",
+			"\n<function=bash>",
+			"\n<parameter=command>pwd</parameter>",
+			"\n</function>\n</tool_call>",
+			"\nDone.",
+		)
+		if text != "Let me check:\n\nDone." {
+			t.Errorf("text = %q, want 'Let me check:\\n\\nDone.'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("text before block emitted immediately while block held", func(t *testing.T) {
+		var x XMLToolCallExtractor
+		tt, cc := x.Feed("intro <tool_call>")
+		if tt != "intro " {
+			t.Errorf("first Feed text = %q, want 'intro '", tt)
+		}
+		if len(cc) != 0 {
+			t.Errorf("first Feed calls = %d, want 0", len(cc))
+		}
+		tt, cc = x.Feed("<function=bash><parameter=cmd>ls</parameter></function></tool_call>")
+		if tt != "" {
+			t.Errorf("second Feed text = %q, want ''", tt)
+		}
+		if len(cc) != 1 {
+			t.Fatalf("second Feed calls = %d, want 1", len(cc))
+		}
+	})
+
+	t.Run("two blocks in one fragment", func(t *testing.T) {
+		text, calls := feedAll(t, "first:\n<tool_call>{\"name\":\"a\",\"arguments\":{}}</tool_call>\nsecond:\n<codebuff_tool_call>{\"name\":\"b\",\"arguments\":{}}</codebuff_tool_call>")
+		if text != "first:\n\nsecond:\n" {
+			t.Errorf("text = %q, want 'first:\\n\\nsecond:\\n'", text)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("calls len = %d, want 2", len(calls))
+		}
+		if calls[0].Function.Name != "a" || calls[1].Function.Name != "b" {
+			t.Errorf("names = %q,%q want a,b", calls[0].Function.Name, calls[1].Function.Name)
+		}
+	})
+
+	t.Run("pipe form", func(t *testing.T) {
+		text, calls := feedAll(t, "I will help:\n<|tool_call_start|>\n<function=bash>\n<parameter=command>echo hi</parameter>\n</function>\n<|tool_call_end|>")
+		if text != "I will help:\n" {
+			t.Errorf("text = %q, want 'I will help:\\n'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("fenced json block", func(t *testing.T) {
+		text, calls := feedAll(t, "I will list the directory:\n```tool_call\n{\"name\": \"bash\", \"arguments\": {\"command\": \"ls -la\"}}\n```")
+		if text != "I will list the directory:\n" {
+			t.Errorf("text = %q, want 'I will list the directory:\\n'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("plain code fence without brace passes through", func(t *testing.T) {
+		text, calls := feedAll(t, "example:\n```go\nfunc main() {}\n```")
+		if text != "example:\n```go\nfunc main() {}\n```" {
+			t.Errorf("text = %q, want unchanged", text)
+		}
+		if len(calls) != 0 {
+			t.Errorf("calls = %d, want 0", len(calls))
+		}
+	})
+
+	t.Run("fenced opener split mid-delta does not panic", func(t *testing.T) {
+		// The '{' lands in the same fragment as the fence but AFTER
+		// non-fence prefix text; the old code stored a fragment-absolute
+		// fenceBrace and sliced buffered (relative) with it.
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("extractor panicked: %v", r)
+			}
+		}()
+		text, calls := feedAll(t,
+			"note: ```json\n{",
+			"\"name\": \"bash\", \"arguments\": {\"command\": \"ls -la\"}}\n```",
+			"\nDone.",
+		)
+		if text != "note: \nDone." {
+			t.Errorf("text = %q, want 'note: \\nDone.'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("fence and opener split across fragments", func(t *testing.T) {
+		// The fragment ends on "```json\n" with no '{' visible; the '{'
+		// arrives in the next fragment and must complete the opener.
+		text, calls := feedAll(t,
+			"Here:\n```json\n",
+			"{\"name\": \"bash\", \"arguments\": {\"command\": \"pwd\"}}\n```",
+		)
+		if text != "Here:\n" {
+			t.Errorf("text = %q, want 'Here:\\n'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("closer inside json string value does not close early", func(t *testing.T) {
+		// "```" inside a JSON string value must not close the block; the
+		// real closing fence after the JSON does.
+		text, calls := feedAll(t,
+			"```json\n{\"name\": \"bash\", \"arguments\": {\"command\": \"echo ``` hi\"}}\n```",
+			"\nnote",
+		)
+		if text != "\nnote" {
+			t.Errorf("text = %q, want '\\nnote'", text)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls len = %d, want 1", len(calls))
+		}
+		if calls[0].Function.Name != "bash" {
+			t.Errorf("name = %q, want 'bash'", calls[0].Function.Name)
+		}
+	})
+
+	t.Run("plain code fence split across fragments stays text", func(t *testing.T) {
+		text, calls := feedAll(t, "```go\n", "func main() {\n}\n```")
+		if text != "```go\nfunc main() {\n}\n```" {
+			t.Errorf("text = %q, want unchanged", text)
+		}
+		if len(calls) != 0 {
+			t.Errorf("calls = %d, want 0", len(calls))
+		}
+	})
+
+	t.Run("plain code fence then brace stays text", func(t *testing.T) {
+		text, calls := feedAll(t, "```go\n", "{\"name\": \"bash\", \"arguments\": {}}\n```")
+		if text != "```go\n{\"name\": \"bash\", \"arguments\": {}}\n```" {
+			t.Errorf("text = %q, want unchanged", text)
+		}
+		if len(calls) != 0 {
+			t.Errorf("calls = %d, want 0", len(calls))
+		}
+	})
+
+	t.Run("false positive block kept as text", func(t *testing.T) {
+		text, calls := feedAll(t, "The tag <function_call>not a tool call</function_call> is literal.")
+		if text != "The tag <function_call>not a tool call</function_call> is literal." {
+			t.Errorf("text = %q, want unchanged", text)
+		}
+		if len(calls) != 0 {
+			t.Errorf("calls = %d, want 0", len(calls))
+		}
+	})
+
+	t.Run("unclosed block flushed scrubbed at stream end", func(t *testing.T) {
+		text, calls := feedAll(t, "cut off mid:\n<tool_call>\n<function=bash>")
+		if text != "cut off mid:\n\n" {
+			t.Errorf("text = %q, want 'cut off mid:\\n\\n' with dangling tags scrubbed", text)
+		}
+		if strings.Contains(text, "<tool_call>") || strings.Contains(text, "<function") {
+			t.Errorf("text = %q, dangling tags not scrubbed", text)
+		}
+		if len(calls) != 0 {
+			t.Errorf("calls = %d, want 0", len(calls))
+		}
+	})
+
+	t.Run("buffer bound flushes false positive", func(t *testing.T) {
+		old := maxStreamXMLBuffer
+		maxStreamXMLBuffer = 64
+		t.Cleanup(func() { maxStreamXMLBuffer = old })
+		var x XMLToolCallExtractor
+		text, calls := x.Feed("prose <tool_call> " + strings.Repeat("x", 100))
+		if len(calls) != 0 {
+			t.Fatalf("calls = %d, want 0", len(calls))
+		}
+		if text != "prose <tool_call> "+strings.Repeat("x", 100) {
+			t.Errorf("text = %q, want full prose flushed at bound", text)
+		}
+	})
+
+	t.Run("flush of open block yields no calls and scrubbed text", func(t *testing.T) {
+		var x XMLToolCallExtractor
+		tt, cc := x.Feed("<tool_call>")
+		if tt != "" || len(cc) != 0 {
+			t.Fatalf("Feed = (%q, %d), want ('', 0)", tt, len(cc))
+		}
+		text, calls := x.Flush()
+		if len(calls) != 0 {
+			t.Fatalf("Flush calls = %d, want 0", len(calls))
+		}
+		if text != "" {
+			t.Errorf("text = %q, want ''", text)
+		}
+	})
+}
+
+func TestToolCallDeltaFragment(t *testing.T) {
+	tc := &ToolCall{ID: "call_x", Type: "function", Function: ToolFunction{Name: "bash", Arguments: `{"command":"pwd"}`}}
+	got := ToolCallDeltaFragment(3, tc)
+	want := map[string]any{
+		"index": 3,
+		"id":    "call_x",
+		"type":  "function",
+		"function": map[string]any{
+			"name":      "bash",
+			"arguments": `{"command":"pwd"}`,
+		},
+	}
+	assertJSONEq(t, mustJSON(t, got), want)
+}
+
+// TestExtractXMLToolCallsPluralDialect pins the <tool_calls> (plural) XML
+// dialect: some models emit the plural wrapper around the same
+// <function=...>/<parameter=...> payload, and it must extract like the
+// singular form instead of leaking literal "<tool_calls>" into content.
+func TestExtractXMLToolCallsPluralDialect(t *testing.T) {
+	raw := "Reading VansRouter executor first half\n<tool_calls>\n<function=read_file>\n<parameter=path>VansRouter executor first half</parameter>\n</function>\n</tool_calls>"
+	cleaned, calls := extractXMLToolCalls(raw)
+	if len(calls) != 1 {
+		t.Fatalf("want 1 tool call, got %d", len(calls))
+	}
+	if calls[0].Function.Name != "read_file" {
+		t.Errorf("name = %q, want read_file", calls[0].Function.Name)
+	}
+	if strings.Contains(cleaned, "<tool_calls>") || strings.Contains(cleaned, "</tool_calls>") {
+		t.Errorf("cleaned content still carries the plural tags: %q", cleaned)
+	}
+	if !strings.Contains(cleaned, "Reading VansRouter executor first half") {
+		t.Errorf("cleaned content lost the prose: %q", cleaned)
+	}
+
+	// JSON payload inside the plural wrapper.
+	rawJSON := "x <tool_calls>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.go\"}}</tool_calls> y"
+	cleanedJSON, callsJSON := extractXMLToolCalls(rawJSON)
+	if len(callsJSON) != 1 || callsJSON[0].Function.Name != "read_file" {
+		t.Fatalf("plural JSON payload not extracted: %d calls, first %+v", len(callsJSON), callsJSON)
+	}
+	if strings.Contains(cleanedJSON, "<tool_calls>") {
+		t.Errorf("cleaned JSON content still carries plural tags: %q", cleanedJSON)
+	}
+}
+
+// TestXMLStreamExtractorPluralDialect streams a <tool_calls> block split
+// across fragments: the opener lands mid-tag, the payload and closer in a
+// later fragment. Regression: the plural opener was not a stream shape, so
+// the block leaked as literal "<tool_calls>" text to the harness.
+func TestXMLStreamExtractorPluralDialect(t *testing.T) {
+	var x XMLToolCallExtractor
+	text, _ := x.Feed("Let me check:\n<tool_cal")
+	if text != "Let me check:\n" {
+		t.Errorf("pre-opener text = %q, want %q", text, "Let me check:\n")
+	}
+	text, calls := x.Feed("ls>\n<function=read_file>\n<parameter=path>a.go</parameter>\n</function>\n</tool_calls>")
+	if len(calls) != 1 || calls[0].Function.Name != "read_file" {
+		t.Fatalf("want read_file call, got %d calls: %+v", len(calls), calls)
+	}
+	if text != "" {
+		t.Errorf("block fragment leaked as text: %q", text)
+	}
+	text, calls = x.Feed("done")
+	if text != "done" || len(calls) != 0 {
+		t.Errorf("post-block text = %q calls = %d", text, len(calls))
+	}
+}
+
+// TestXMLStreamExtractorPluralDanglingFlush pins Flush scrubbing of an
+// unclosed <tool_calls> block: no call parses, and the dangling tags are
+// removed instead of reaching the client as literal text.
+func TestXMLStreamExtractorPluralDanglingFlush(t *testing.T) {
+	var x XMLToolCallExtractor
+	text, _ := x.Feed("intro <tool_calls>\n<function=read_file>")
+	if text != "intro " {
+		t.Errorf("pre-opener text = %q, want %q", text, "intro ")
+	}
+	text, calls := x.Flush()
+	if len(calls) != 0 {
+		t.Fatalf("unclosed block parsed %d calls, want 0", len(calls))
+	}
+	if strings.Contains(text, "<tool_calls>") || strings.Contains(text, "<function") {
+		t.Errorf("dangling tags survived Flush: %q", text)
+	}
+}
