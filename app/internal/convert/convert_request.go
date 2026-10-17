@@ -151,8 +151,29 @@ func NormalizeRequestOpts(body []byte, modelOverride string, opts Options) ([]by
 	return json.Marshal(out)
 }
 
-// M0 slice 8: the Mapped wrappers (NormalizeRequestMapped/Opts) land with
-// the tool-name mapper slice.
+// NormalizeRequestMapped is NormalizeRequest plus the tool-name wire-safety
+// layer: client tool names the upstream grammar cannot carry (or duplicate
+// declarations) are legalized on the wire and the returned ToolMapper
+// restores the client's own names on every response path. The parameter
+// schemas are forwarded untouched — the model fills arguments per the schema
+// it was shown, so only names need restoring.
+func NormalizeRequestMapped(body []byte, modelOverride string) ([]byte, ToolMapper, error) {
+	return NormalizeRequestMappedOpts(body, modelOverride, DefaultOptions())
+}
+
+// NormalizeRequestMappedOpts is NormalizeRequestMapped with an explicit
+// Options (issue #277). See NormalizeRequestOpts.
+//
+// The pipeline is IR-structured (ir_pipeline.go: Decode → Own → Emit):
+// NormalizeRequestMappedIR builds the IR, owns the wire names on it, emits
+// bytes through the established appliers in their documented order, and
+// asserts IR/payload agreement. This wrapper keeps the established
+// signature; callers that want the diagnostics use NormalizeRequestMappedIR
+// directly.
+func NormalizeRequestMappedOpts(body []byte, modelOverride string, opts Options) ([]byte, ToolMapper, error) {
+	out, mapper, _, err := NormalizeRequestMappedIR(body, modelOverride, opts)
+	return out, mapper, err
+}
 
 // stripClientCacheControl drops client-supplied cache_control markers from a
 // chat-completions envelope in place: the top-level key (belt-and-braces —

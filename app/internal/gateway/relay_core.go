@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"freelane/app/internal/convert"
 )
 
 // relayStats accumulates per-response relay counters for logging.
@@ -48,11 +50,17 @@ type relayStats struct {
 	// on the "chat done" line (omitted when clean). Log-only: it never feeds
 	// release/abandon decisions.
 	aborted bool
+	// toolMap restores the client's own tool names on the response paths:
+	// the request leg legalizes wire-illegal/duplicate names on the request
+	// (convert.ToolMapper.ToUpstream via NormalizeRequestMappedOpts), so
+	// every relay must map them BACK before writing. Zero value = identity.
+	toolMap convert.ToolMapper
 	// M0 slice 6: the usage-log split fields (usageInput/usageOutput/
 	// usageCached/usageReasoning, built by usageSplitTokens in usage_record.go
-	// whose consumer depends on the deferred dashboard slice) and the toolMap
-	// and responsesEcho carrier fields (mapper and Responses relay slices)
-	// are omitted here; each lands with its consumer slice.
+	// whose consumer depends on the deferred dashboard slice) and the
+	// responsesEcho carrier field (Responses relay slice) are omitted here;
+	// each lands with its consumer slice
+	// (the toolMap field landed with M0 slice 9).
 }
 
 // displayModel is the model id the client sees in response bodies (chat

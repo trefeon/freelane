@@ -84,10 +84,13 @@ func (cr *chunkRewriter) rewrite(clean []byte, chunk map[string]any) []byte {
 		cr.xmlCallsSeen = true
 	}
 
-	// M0 slice 6: the client tool-name restore stage (stats.toolMap.
-	// FromUpstreamChunk) is omitted — lands with the tool-mapper slice.
-	//
-	// 3. finish_reason parity for extracted XML calls: upstream models that
+	// 3. Restore client tool names: fragments carrying a legalized wire name
+	// must read the CLIENT's name on the wire.
+	if cr.stats.toolMap.Len() > 0 && cr.stats.toolMap.FromUpstreamChunk(chunk) {
+		mutated = true
+	}
+
+	// 4. finish_reason parity for extracted XML calls: upstream models that
 	// emit XML tool calls in content terminate with finish_reason: "stop"
 	// (they never emit native tool_calls). Flip it so clients see a
 	// complete tool-call turn.
@@ -95,10 +98,10 @@ func (cr *chunkRewriter) rewrite(clean []byte, chunk map[string]any) []byte {
 		mutated = flipFinishReason(chunk, "stop", "tool_calls") || mutated
 	}
 
-	// 4. Capture-only stages (never mutate the chunk): version-neutral
+	// 5. Capture-only stages (never mutate the chunk): version-neutral
 	// reads for the identity, cache and ledger state.
 	cr.capture(chunk)
-	// 5. Stamp the served model and ensure the first chunk carries role.
+	// 6. Stamp the served model and ensure the first chunk carries role.
 	mutated = rewriteChatChunkModelInChunk(chunk, cr.stats.displayModel()) || mutated
 	mutated = ensureChatChunkRoleInChunk(chunk, &cr.roleSent) || mutated
 

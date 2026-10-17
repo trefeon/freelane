@@ -64,9 +64,11 @@ func (s *Server) relayJSON(ctx context.Context, w http.ResponseWriter, r io.Read
 	if bytes.Contains(out, []byte(`"tool_calls"`)) || bytes.Contains(out, []byte(`"finish_reason":"tool_calls"`)) {
 		if json.Unmarshal(out, &comp) == nil {
 			changed := false
-			// M0 slice 7: the client tool-name restore (stats.toolMap.
-			// FromUpstreamChunk) is omitted — lands with the tool-mapper
-			// slice.
+			// Restore client tool names before the finish_reason alignment
+			// below reads the delivered tool_calls.
+			if stats.toolMap.FromUpstreamChunk(comp) {
+				changed = true
+			}
 			if rawChoices, ok := comp["choices"].([]any); ok {
 				for _, raw := range rawChoices {
 					choice, _ := raw.(map[string]any)

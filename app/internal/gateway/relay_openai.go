@@ -3,11 +3,11 @@
 package gateway
 
 // OpenAI chat streaming translation: relayStream forwards sanitized upstream
-// SSE lines with keepalive, XML tool-call extraction, served-model rewriting
-// and reasoning capture. M0 slice 6 omissions, each noted at its site below:
-// the typed SSE fast path, the reasoning-cache ingest and the client
-// tool-name restore — they land with the typed-SSE, reasoning-cache and
-// tool-mapper slices respectively.
+// SSE lines with keepalive, XML tool-call extraction, served-model rewriting,
+// client tool-name restore and reasoning capture. M0 slice 6 omissions, each
+// noted at its site below: the typed SSE fast path and the reasoning-cache
+// ingest — they land with the typed-SSE and reasoning-cache slices
+// respectively.
 
 import (
 	"context"
@@ -99,9 +99,13 @@ func (s *Server) relayStream(ctx context.Context, w http.ResponseWriter, r io.Re
 			"model":   rw.streamModel,
 			"choices": []any{map[string]any{"index": 0, "delta": delta}},
 		}
-		// M0 slice 6: the client tool-name restore on the flush chunk
-		// (stats.toolMap.FromUpstreamChunk) is omitted — lands with the
-		// tool-mapper slice.
+		// Restore client tool names: the synthetic flush chunk carries
+		// legalized wire names extracted from XML; the client dispatches on
+		// its own declared names, so the flush path must run the same
+		// restore the normal chunk path does.
+		if stats.toolMap.Len() > 0 {
+			stats.toolMap.FromUpstreamChunk(chunk)
+		}
 		if !writeSynthetic(chunk) {
 			return
 		}

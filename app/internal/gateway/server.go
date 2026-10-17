@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"freelane/app/internal/convert"
 )
 
 // Server relays the OpenAI chat surface onto the lane registry. M0 is a
-// reverse-proxy shape and nothing more: no auth, no quota, no convert
-// pipeline, no canon substitution.
+// reverse-proxy shape and nothing more: no auth, no quota, no canon
+// substitution — the request leg runs convert's normalize pipeline
+// (whitelist/null-drop, schema normalization, tool-name legalization).
 type Server struct {
 	reg *Registry
 	// client has no timeout: a streamed upstream answer may legitimately stay
@@ -54,9 +57,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "failed to read request body")
 		return
 	}
-	// A raw-message map keeps every nested value (the messages, the tool
-	// schemas) byte-identical on the wire; only the model and stream fields
-	// are rewritten.
+	// The raw map feeds only the model/stream reads below: the body the
+	// upstream actually sees is the normalized request built further down
+	// (whitelist/null-drop, developer->system, tool-schema normalization
+	// and tool-name legalization) — the conformance suites assert that
+	// upstream body.
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(body, &doc); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -80,14 +85,31 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "model "+sentModel+" is not served by any lane")
 		return
 	}
-	doc["model"], _ = json.Marshal(def.ID)
+	// Build the wire body: NormalizeRequestMappedOpts runs the convert
+	// request pipeline (whitelist/null-drop, developer->system, tool-schema
+	// normalization, reasoning extraction) and legalizes wire-illegal/
+	// duplicate tool names, returning the mapper the response legs use to
+	// restore the client's own names. The legacy system cache-marker stamp
+	// (stampOpenAISystemCacheMarker, backend/internal/server/openai.go:116)
+	// lands with the cache-marker slice.
+	normalized, toolMap, err := convert.NormalizeRequestMappedOpts(body, def.ID, convert.DefaultOptions())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request body must be a valid JSON object: "+err.Error())
+		return
+	}
 	// The upstream is always asked to stream: both legs relay an upstream
 	// SSE stream (relayStream forwards its frames, relayJSON accumulates
 	// the single answer), so a JSON upstream shape could not be relayed.
-	// Mirrors the legacy lane transport's forceStreaming rewrite (lane.go);
-	// the raw map keeps every other field byte-verbatim.
-	doc["stream"] = json.RawMessage("true")
-	out, err := json.Marshal(doc)
+	// Mirrors the legacy lane transport's forceStreaming rewrite (lane.go),
+	// folded into the handler for now; the old doc["model"] rewrite is
+	// dropped — normalize's modelOverride already stamped def.ID.
+	var wireDoc map[string]json.RawMessage
+	if err := json.Unmarshal(normalized, &wireDoc); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encode upstream body")
+		return
+	}
+	wireDoc["stream"] = json.RawMessage("true")
+	out, err := json.Marshal(wireDoc)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to encode upstream body")
 		return
@@ -118,7 +140,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// its own status instead of being spoken inside a 200 response (the
 	// translated error envelopes land with the error-taxonomy slice).
 	if resp.StatusCode == http.StatusOK {
-		stats := &relayStats{servedModel: def.ID, requestedModel: sentModel}
+		stats := &relayStats{servedModel: def.ID, requestedModel: sentModel, toolMap: toolMap}
 		if stream {
 			s.relayStream(r.Context(), w, resp.Body, stats, time.Now())
 		} else {
