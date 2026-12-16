@@ -1,6 +1,6 @@
 # freelane
 
-Free-AI gateway with **no account, no sign-up and no API key**: it serves
+Keyless free-AI gateway and free LLM router with **no account, no sign-up and no API key**: it serves
 models from **keyless upstream lanes** — anonymous, credential-free upstreams
 — through OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`,
 `/v1/models`), Anthropic-compatible (`POST /v1/messages`,
@@ -274,6 +274,10 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 Docs index: `docs/ROADMAP.md` (the project direction), `docs/REPO-MAP.md`
 (structure), `docs/LANES.md` (operators), `docs/CI.md` (local gates),
 `docs/decisions/` (decision records).
+
+## Security
+
+See [`SECURITY.md`](SECURITY.md) for deployment security defaults and private vulnerability reporting.
 
 ## License
 

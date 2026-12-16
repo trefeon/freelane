@@ -268,18 +268,9 @@ without a probe that earned it.
 
 ## 6. Conventions and hygiene
 
-- **Repo topology and leak hygiene (zero leaks — every committed byte WILL
-  be published).** This repo is `trefeon/freelane-dev` (**private**). There is
-  **no public copy**: the earlier public `trefeon/freelane` was withdrawn
-  before the sanitisation workstream finished, and publication is deferred
-  until it completes — the sanitized tree then goes out as a fresh
-  single-commit public repo (new name; the archived
-  `trefeon/freebucks-proxy` redirect gets re-pointed at it — the old
-  `freebuff-proxy` name resolves there and carries a `redirect-to-freelane`
-  branch). **Push only to `origin`.** A checkout of this work may also carry
-  `code`/`fb-code` remotes pointing at the archived public repo — a push
-  there leaks instantly; verify the remote before any `git push` you did not
-  author yourself, and never add the public repo as a checkout of this work.
+- **Repo topology and leak hygiene (zero leaks — public repository).**
+  The canonical public repository is `trefeon/freelane` (renamed from
+  `trefeon/freebucks-proxy` so existing links redirect automatically).
   The hygiene rules apply regardless (the repo will be published): never
   commit hostnames, public or private IPs, local usernames/paths
   (`C:/Users/…`, `/home/…`, `/tmp/…`), or infra names

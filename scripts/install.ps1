@@ -14,7 +14,7 @@
 # Zero-knowledge user flow:
 #   1. Open PowerShell (Windows Terminal / pwsh or powershell.exe)
 #   2. Run:
-#        irm https://raw.githubusercontent.com/trefeon/freelane-dev/main/scripts/install.ps1 | iex
+#        irm https://raw.githubusercontent.com/trefeon/freelane/main/scripts/install.ps1 | iex
 #   3. Read what it prints. It downloads the binary, creates .env from the
 #      example, and prints the next steps.
 #
@@ -27,7 +27,7 @@ param(
   [string]$EnvFile = ""       # explicit .env target (advanced)
 )
 $ErrorActionPreference = "Stop"
-$Repo = "trefeon/freelane-dev"
+$Repo = "trefeon/freelane"
 # Per-user paths; fall back to home-based paths when the env vars are unset
 # (the same fallback the runtime uses in backend/internal/config).
 $localAppData = $env:LOCALAPPDATA
