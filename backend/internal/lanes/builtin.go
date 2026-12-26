@@ -10,7 +10,7 @@ package lanes
 // what a broken table means, and a test can assert on it.
 func Builtins() (*Registry, error) {
 	r := New()
-	for _, lane := range []Lane{Kilo(), Ovh(), Flm()} {
+	for _, lane := range []Lane{Kilo(), Ovh(), Flm(), ApiAiFree()} {
 		if err := r.Register(lane); err != nil {
 			return nil, err
 		}
