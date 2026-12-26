@@ -25,7 +25,9 @@ const maxRetryAfter = 5 * time.Minute
 //     body match. This is not caution: a reverse proxy answers 503 with the
 //     reason phrase "Service Unavailable", and matching that text took a
 //     working model out of a picker.
-//  1. 429, or a sub-500 body in quota vocabulary, is throttled.
+//  1. 429, a sub-500 body in quota vocabulary, or a 402 carrying a
+//     Retry-After is throttled. (Pollinations Classic answers 402 FREE_LIMIT
+//     with Retry-After when its per-network pacing window is full.)
 //  2. 401/403/407 is a credential demand — about the client, not the model.
 //  3. 400/404/422 is decided by the body: region, then moderation, then the
 //     status-is-the-verdict default of model-unavailable.
@@ -50,9 +52,12 @@ func Classify(status int, header http.Header, body []byte, lane, model string) *
 		}
 		return err
 	}
-	if status == http.StatusTooManyRequests || (status < 500 && matchesAny(text, rateVocabulary)) {
+	retry := retryAfter(header)
+	if status == http.StatusTooManyRequests ||
+		(status < 500 && matchesAny(text, rateVocabulary)) ||
+		(status == http.StatusPaymentRequired && retry > 0) {
 		err.Kind = ErrRateLimited
-		err.RetryAfter = retryAfter(header)
+		err.RetryAfter = retry
 		return err
 	}
 	switch status {
