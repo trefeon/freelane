@@ -16,7 +16,7 @@ func TestBuiltinsRegisterCleanly(t *testing.T) {
 	if !ok {
 		t.Fatal("builtin registry does not carry the kilo lane")
 	}
-	if lane.BaseURL != "https://api.kilo.ai/api/gateway" {
+	if lane.BaseURL != "https://ai-gateway.kilo.ai/api/v1" {
 		t.Errorf("kilo base URL = %q, want the measured endpoint", lane.BaseURL)
 	}
 	if lane.Auth != AuthNone || !lane.DirectOnly {
