@@ -40,8 +40,9 @@ can borrow, and payments through the tréfeon payment gateway.
 ## Roadmap
 
 freelane is the free-AI gateway. Today that means keyless free models
-(**M1**, partially shipped — the Kilo lane; more lanes land one per
-iteration). Next milestones, planned and **not implemented in this tree**:
+(**M1**, partially shipped — five keyless lanes serve the measured catalog;
+more lanes land one per iteration). Next milestones, planned and **not
+implemented in this tree**:
 
 - **M2 — free AI gateway + relay.** Adopting the sibling **freeflow**
   project: a relay layer where users can **borrow relay** capacity.
@@ -104,7 +105,7 @@ curl http://127.0.0.1:3457/v1/chat/completions \
 ## Models and lanes
 
 - Every served id is a registered lane model. The canonical client id is
-  `<lane>/<upstream-id>` (e.g. `kilo/liquid/lfm-2.5-2.6b:free`); a lane may
+  `<lane>/<upstream-id>` (e.g. `kilo/nvidia/nemotron-3.5-lightning:free`); a lane may
   also publish a short alias, and a bare upstream id resolves while exactly
   one lane owns it. Two lanes may legitimately carry the same upstream model,
   so the namespaced id is canonical.
@@ -117,18 +118,20 @@ curl http://127.0.0.1:3457/v1/chat/completions \
 - A lane is an **alternative, never a fallback**: the gateway never
   re-routes a turn to another model or transport. A refusal surfaces with
   the status that is actually true (below).
-- Ship state: two lanes — **Kilo Gateway** and **OVHcloud AI Endpoints** —
-  registered by `lanes.Builtins()` on the boot path
-  (`backend/internal/lanes/{kilo,ovh}.go`). Adding a lane — and the spec-lock
-  probe doctrine every number in the table must pass — is in
-  **`docs/LANES.md`**; per-lane evidence ledgers live in the local dev trail
-  (`devdocs/plans/keyless-lanes/<lane>.md`).
+- Ship state: five lanes — **Kilo Gateway**, **OVHcloud AI Endpoints**,
+  **FLM**, **APIsFreeLLM**, and **Pollinations Classic** — registered by
+  `lanes.Builtins()` on the boot path
+  (`backend/internal/lanes/{kilo,ovh,flm,apiaifree,pollinations}.go`). Adding
+  a lane — and the spec-lock probe doctrine every number in the table must
+  pass — is in **`docs/LANES.md`**; the dated upstream research is in
+  **`docs/FREE-ENDPOINTS.md`**; per-lane evidence ledgers live in the local
+  dev trail (`devdocs/plans/keyless-lanes/<lane>.md`).
 
 Lane refusals as the client sees them (`lanewire.Classify`):
 
 | Client sees | Meaning |
 |---|---|
-| `429` + the lane's own `Retry-After` (clamped to 5m) | the lane is throttled — the normal state of a free lane |
+| `429` + the lane's own `Retry-After` (clamped to 5m) | the lane is throttled — the normal state of a free lane (a `402` quota wall carrying `Retry-After` maps here too) |
 | `502 lane_credential_required` | the lane started demanding a credential; the fault is the gateway's keyless invariant, not your request |
 | `403 region_blocked` | the lane refuses this region |
 | `400 content_filtered` | the lane's own moderation refused the content |

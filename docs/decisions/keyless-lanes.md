@@ -290,3 +290,54 @@ Still excised, unchanged: a freelane-operated pooled account fleet that
 serves anonymous clients. Probing and spec-locking rules are unchanged.
 Zen's blanket ban is superseded **only** for the adopted registry/channel
 paths above; it stands for any other gate-bypass idea.
+
+## Iteration log — 2026-12-26 — keyless catalog refresh and expansion
+
+- **Kilo Gateway refreshed (maintenance).** The canonical base is now
+  `https://ai-gateway.kilo.ai/api/v1` (same live catalog as the legacy
+  `api.kilo.ai/api/gateway` path). Four ids registered on 2026-10-15 are no
+  longer in the free catalog and answer `404 model_not_found` on an
+  anonymous POST, so they were **removed** rather than left as dead
+  `/v1/models` rows (ledger has the exact ids and bodies). The three
+  surviving Nvidia ids were re-verified anonymous 200; their output lock for
+  `nvidia/nemotron-3.5-lightning:free` follows the provider's lowered
+  max-completion claim. `upstage/solar-mini-4-5-free` was spec-locked live
+  (streaming, native tool call, planted-marker recall, max-token acceptance)
+  and added as **chat-only** (no `/responses` probe yet). Router ids and the
+  tool-only `scaledown/toolcall:free` stay out; three new free ids answered
+  `429` temporarily rate-limited upstream; two more answered liveness 200
+  and await full spec-lock. Ledger:
+  `devdocs/plans/keyless-lanes/kilo.md`.
+- **Iteration 3 — FLM registered.** One keyless `auto` model on
+  `https://flm.stonech.at/v1`: anonymous GET `/models`, non-stream chat,
+  SSE streaming and native tool calls all 200; context recall planted-marker
+  bisected; `max_tokens` acceptance tested; chat-only. A community relay
+  — its docs carry the warning not to send sensitive prompts. Ledger:
+  `devdocs/plans/keyless-lanes/flm.md`; code: `lanes/flm.go`.
+- **Iteration 4 — APIsFreeLLM registered.** One keyless `free-ai` model on
+  `https://api.apiaifree.com/v1`: anonymous GET `/models`, non-stream chat,
+  SSE streaming and native tool calls all 200; context recall bisected to the
+  upstream's input+answer window; output acceptance tested; chat-only. The
+  upstream's public docs do not mention tools, so the flag rests on the live
+  probe alone. Ledger: `devdocs/plans/keyless-lanes/apiaifree.md`; code:
+  `lanes/apiaifree.go`.
+- **Iteration 5 — Pollinations Classic registered.** One keyless
+  `openai-fast` model on `https://text.pollinations.ai/v1`: anonymous
+  non-stream chat, POST SSE streaming and native tool calls 200; prompt
+  recall and the character-based prompt ceiling measured; reply cap measured
+  by a long-output probe; chat-only. The Classic API paces anonymous callers
+  and answers `402 FREE_LIMIT` with `Retry-After` beyond the window, so
+  `lanewire.Classify` now maps a `402` carrying `Retry-After` to the same
+  throttled verdict as a `429` (a `402` without one stays a refused request
+  shape). Ledger: `devdocs/plans/keyless-lanes/pollinations.md`; code:
+  `lanes/pollinations.go`.
+- **Held / rejected in this round.** Free.ai is **held**: live anonymous
+  POSTs passed chat/SSE/tools on 2026-12-26, but its published API contract
+  requires a Bearer key and the anonymous website pool is undocumented and
+  intermittent; it does not satisfy the credential-free contract of this
+  ADR. OpenCode Zen remains blocked on the client-contract gate; AI Horde
+  and Cline remain rejected; LLM7/UncloseAI/local runtimes remain unprobed
+  queue rows. Dated survey: `docs/FREE-ENDPOINTS.md`.
+- **No structural change.** Lane transport, resolution, refusal taxonomy
+  (apart from the `402`+`Retry-After` quota rule) and `/v1/models` did not
+  change; every new lane is a separate alternative, never a fallback.

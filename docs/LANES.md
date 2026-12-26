@@ -9,12 +9,17 @@ the operator/agent guide; the architecture decision is
 `docs/decisions/keyless-lanes.md`, and the binding probe runbook is
 `devdocs/plans/2026-10-14-keyless-free-gateway-loop.md` (local dev trail).
 
-Ship state: two lanes, **Kilo Gateway** (`backend/internal/lanes/kilo.go`)
-and **OVHcloud AI Endpoints** (`backend/internal/lanes/ovh.go`), registered
-by `lanes.Builtins()` on the boot path. Each lane's per-model evidence —
-probe dates, statuses, measured numbers, open re-probes — lives in its ledger
-(`devdocs/plans/keyless-lanes/{kilo,ovh}.md`). No live figures are restated in
-this document: `/v1/models` and the ledgers are the sources of truth.
+Ship state: five lanes, **Kilo Gateway**
+(`backend/internal/lanes/kilo.go`), **OVHcloud AI Endpoints**
+(`backend/internal/lanes/ovh.go`), **FLM** (`backend/internal/lanes/flm.go`),
+**APIsFreeLLM** (`backend/internal/lanes/apiaifree.go`), and **Pollinations
+Classic** (`backend/internal/lanes/pollinations.go`), registered by
+`lanes.Builtins()` on the boot path. Each lane's per-model evidence — probe
+dates, statuses, measured numbers, open re-probes — lives in its ledger
+(`devdocs/plans/keyless-lanes/{kilo,ovh,flm,apiaifree,pollinations}.md`). No
+live figures are restated in this document: `/v1/models` and the ledgers are
+the sources of truth. The dated survey of the upstream landscape (including
+rejected and held candidates) is `docs/FREE-ENDPOINTS.md`.
 
 Lanes are **M1** of the project roadmap (`docs/ROADMAP.md`) — the free-models
 milestone. The freeflow relay layer (M2) and the tréfeon payment gateway (M3)

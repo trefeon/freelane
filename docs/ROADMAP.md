@@ -15,7 +15,7 @@ measured by probe, never copied from a listing.
 
 | # | Milestone | State |
 |---|---|---|
-| M1 | **Free models over keyless lanes.** The gateway serves a measured catalog of free models; one lane lands per iteration, and a lane is an alternative, never a fallback. | **In progress — partially shipped.** Kilo Gateway lane live (`backend/internal/lanes/kilo.go`); OVHcloud AI Endpoints claimed and probing; the candidate queue lives in the local dev trail (`devdocs/plans/keyless-lanes/QUEUE.md`). |
+| M1 | **Free models over keyless lanes.** The gateway serves a measured catalog of free models; one lane lands per iteration, and a lane is an alternative, never a fallback. | **In progress — partially shipped.** Five lanes live: Kilo Gateway (`backend/internal/lanes/kilo.go`), OVHcloud AI Endpoints (`ovh.go`), FLM (`flm.go`), APIsFreeLLM (`apiaifree.go`), and Pollinations Classic (`pollinations.go`). The candidate queue lives in the local dev trail (`devdocs/plans/keyless-lanes/QUEUE.md`); the dated survey is `docs/FREE-ENDPOINTS.md`. |
 | M2 | **Free AI gateway + relay.** Adopt the sibling **freeflow** project: the gateway grows a relay layer, and users can **borrow relay** capacity — traffic leaves through relays contributed and shared by the community instead of one fixed egress. | **Planned.** No relay code exists in this tree. |
 | M3 | **Payments.** Adopt the tréfeon payment gateway (**pg**) for paid capacity on top of the free tier. | **Planned — pg is not complete yet.** No payment path exists in this tree, and none may be scaffolded before the pg project reaches a usable state. |
 
