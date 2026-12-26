@@ -31,6 +31,23 @@ func TestClassifyMatrix(t *testing.T) {
 			want:   ErrRateLimited,
 		},
 		{
+			name:   "402 with Retry-After is a quota wall",
+			status: 402,
+			header: func() http.Header {
+				h := http.Header{}
+				h.Set("Retry-After", "39")
+				return h
+			}(),
+			body: `{"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per network. Retry after 39s"}}`,
+			want: ErrRateLimited,
+		},
+		{
+			name:   "402 without Retry-After stays a refused request shape",
+			status: 402,
+			body:   `{"error":{"code":"payment_required"}}`,
+			want:   ErrRequestRefused,
+		},
+		{
 			name:   "401 says something about the client, not the model",
 			status: 401,
 			body:   `{"error":{"message":"missing key"}}`,
@@ -196,6 +213,11 @@ func TestRetryAfterIsReadAndBounded(t *testing.T) {
 	}
 	if got := Classify(429, nil, nil, "k", "m").RetryAfter; got != 0 {
 		t.Errorf("RetryAfter with no header = %v, want 0", got)
+	}
+	h := http.Header{}
+	h.Set("Retry-After", "39")
+	if got := Classify(402, h, []byte(`{"error":{"code":"FREE_LIMIT"}}`), "poll", "openai-fast").RetryAfter; got != 39*time.Second {
+		t.Errorf("RetryAfter on a 402 = %v, want 39s", got)
 	}
 }
 
