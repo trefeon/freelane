@@ -4,6 +4,13 @@ Status: shipped · 2026-10-14 · iteration 0 of the keyless free-AI-gateway loop
 Lands the skeleton only: ADR, `internal/lanes`, `internal/lanewire`, archtest
 rows, and server wiring that registers **zero** lanes.
 
+**Current state addendum (2026-12-26).** The text below is the historical
+iteration-0 skeleton decision. The pooled side was excised on 2026-10-16
+(`freebuff-removal.md`), five keyless lanes are now registered (`kilo`, `ovh`,
+`flm`, `apiaifree`, `pollinations`), and `lanewire.Classify` treats a `402`
+carrying `Retry-After` as throttling. See the 2026-10-17 amendment and the
+2026-12-26 iteration log below.
+
 Non-goals: no lane is registered here; no upstream is synthesised, replayed or
 bypassed; `Config.EffectiveMode()` is untouched and still returns `"pooled"`;
 no knob, no generated file and no dashboard change.
@@ -206,8 +213,8 @@ header, and the per-request header map drops one if a caller tries.
 
 ## Verification
 
-- `env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/archtest/... ./backend/internal/lanes/... ./backend/internal/lanewire/...`
-- `env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/internal/server/`
+- `env -u ADMIN_TOKEN go test ./backend/internal/archtest/... ./backend/internal/lanes/... ./backend/internal/lanewire/...`
+- `env -u ADMIN_TOKEN go test ./backend/internal/server/`
 - `test -z "$(gofmt -l backend)" && go vet ./backend/...`
 - Behaviour pinned: alias-before-strip precedence, bare-id ownership
   rejection, resolver-rewritten id rejection, the empty-state catalog

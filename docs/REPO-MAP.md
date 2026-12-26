@@ -2,8 +2,10 @@
 
 Where everything lives and how a request flows. Commands live in `AGENTS.md`
 §3 (not repeated here); decisions in `docs/decisions/`; lane operations in
-`docs/LANES.md`. All paths repo-relative, verified against the keyless-only
-tree (removal slices S1–S5 landed).
+`docs/LANES.md`; the dated upstream survey in `docs/FREE-ENDPOINTS.md`. All
+paths repo-relative, verified against the keyless-only tree (removal slices
+S1–S5 landed). The shipped gateway is `backend/` + `frontend/`; the
+in-progress rewrite tree is `app/` (below).
 
 ## What this is
 
@@ -81,6 +83,25 @@ mapped to the client's status (`lane.go:writeLaneError`).
 (`anthropic.go`); `POST /v1/responses` runs its own event stream. All three
 share `chatCore`, `forceStreaming` and the relay plumbing.
 
+## Rewrite tree (`app/`)
+
+The clean rewrite lives under `app/` and is **not** the release binary:
+`Dockerfile`, `.goreleaser.yml`, and the Taskfile build `backend/`. Landed M0
+slices cover the provider/channel framework and the normalization/relay core;
+lane config, store, auth, and SaaS modules are still to come.
+
+| Package | Purpose |
+|---|---|
+| `app/cmd/freelane` | rewrite server frame; currently serves an empty lane registry |
+| `app/internal/gateway` | `Server`/`Handler` frame, body-shape sniff/synthesis, relay core + JSON/SSE legs, effort/classification, conformance harnesses for aider/goose/qwen/roo |
+| `app/internal/convert` | ported normalization IR, tool-name mapping, SSE/XML accumulator helpers, effort ladders |
+| `app/internal/providers` | dsh aggregate provider registry (`registry.json`), catalog, wire |
+| `app/internal/channels` | account-framework records, state, store (ported from channel-pack; attribution in `app/NOTICE.md`) |
+| `app/internal/testutil` | `MockLane` test helper |
+
+Run its tests directly with `go test ./app/...`; the Taskfile `verify` tiers
+do not include it yet.
+
 ## Frontend (`frontend/`)
 
 Svelte 5 + Tailwind 4 SPA (`src/App.svelte`, hash+path routing): overview,
@@ -106,10 +127,11 @@ before merge (second build produces zero diff).
 
 | Path | Job |
 |---|---|
-| `scripts/install.sh` / `install.ps1` (+ `install.cmd` shim) | Install helpers (they still carry a pre-lanes token step — the ops trim is a pending slice; do not treat their prompts as current usage) |
+| `scripts/install.sh` / `install.ps1` (+ `install.cmd` shim) | Install helpers (release binary or Docker Compose, write `.env` from `.env.example`, print next steps; no service or client-config install) |
 | `scripts/backup-state.sh` / `verify-state.sh` | The update gate: hot-backup of the live DB; post-recreate verification (healthz, wrong-token 401, strict no-op boot, manifest counts) |
 | `scripts/collect-debug.sh` | Debug bundle (docker logs + healthz + dashboard exports) |
 | `scripts/chat-tools-probe.py` | Proxy-side chat + tool-call round-trip probe (stdlib only; needs the gateway running) |
+| `examples/harnesses/` | Reference provider configs for ten agentic clients (aider, Cline, Codex, Continue, Goose, Kilo Code, OpenCode, Pi, Qwen Code, Roo; placeholder keys) |
 | (removed) `.github/workflows/` | GitHub Actions removed 2026-10-16 (`docs/decisions/local-ci.md`); the gate is local (`docs/CI.md`) |
 | `Taskfile.yml` / `Makefile` | Canonical runner (`verify:quick`, `verify`, `verify:full`, `test:fast`, `test:lanes`, `test:server`, `test:e2e`) and its thin mirror |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | Multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
@@ -119,6 +141,8 @@ before merge (second build produces zero diff).
 
 - **DB disposition** — the legacy pooled-era tables stay in the schema until
   the DB-disposition decision drops or migrates them.
+- **`app/` rewrite** — M0 in progress; lane config, store, auth, and the
+  release cutover are not landed. `backend/` remains the shipped gateway.
 
 ## State: where each datum lives
 

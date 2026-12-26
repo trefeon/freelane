@@ -4,13 +4,14 @@ Source of truth is `frontend/src/app.css`; this file states the rules.
 `MUST` / `MUST NOT` are gates for review. Items marked `SPEC` are documented
 and queued — implement only where zero-risk single-line, else document only.
 
-Scope note (2026-10-16): the gateway serves keyless lanes only — the
-pooled-era surfaces (accounts/tokens, maturity/allowances, plans and
-entitlements, session spawner, batch test, ads, credit quota bars) are being
-removed by the dashboard slice. Treat `SPEC` pointers into those components
-as historical: new UI work targets the surviving surfaces (overview,
-model/lane catalog, traces, logs, settings/config, playground) and MUST NOT
-copy pool-era shapes into them.
+Scope note (2026-10-16; updated 2026-12-26): the gateway serves keyless
+lanes only — the pooled-era surfaces (accounts/tokens, maturity/allowances,
+plans and entitlements, session spawner, batch test, ads, credit quota bars)
+were removed by the dashboard slice. The surviving views are overview,
+models, activity (logs, metrics, traces), settings, and playground; retired
+page ids redirect via `frontend/src/lib/nav.js`. Treat `SPEC` pointers into
+removed components as historical: new UI work targets those surviving
+surfaces and MUST NOT copy pool-era shapes into them.
 
 Theme law: monochrome grayscale, Vercel-like — near-black surfaces + white
 text on dark, white surfaces + near-black text on light; 1px gray hairline

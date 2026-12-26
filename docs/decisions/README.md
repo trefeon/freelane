@@ -6,7 +6,7 @@ ADR-0027, …) lives in the maintainer's gitignored local dev trail, so a code
 comment naming one of those numbers will not resolve to a file here.
 
 The records below are kept as historical documents: a decision record is
-never rewritten when the world moves past it. Two are **current** (they
+never rewritten when the world moves past it. Three are **current** (they
 describe the tree as it is today); the rest are **historical — pooled era**
 (the account-authenticated side that was excised 2026-10-16, decision record
 below). Read a historical record for the reasoning, never as a description
@@ -16,9 +16,9 @@ of the current transport.
 
 | Document | Subject |
 |---|---|
-| `keyless-lanes.md` | Keyless lanes: a sibling transport for free upstreams — lane vs model, id namespacing, alternative-not-fallback, the refusal taxonomy, the Zen scope decision. |
-| `freebuff-removal.md` | The excision decision and its slice order: vendor-dead rationale, the keyless-only end state, S0–S5. |
-| `local-ci.md` | GitHub Actions removal (2026-10-16): private-repo billing block made hosted jobs unrunnable; the recorded local run (Taskfile tiers) is the merge gate and releases are manual. |
+| `keyless-lanes.md` | Keyless lanes: a sibling transport for free upstreams — lane vs model, id namespacing, alternative-not-fallback, the refusal taxonomy (including `402` + `Retry-After` throttling), the Zen scope decision; iteration log through 2026-12-26. |
+| `freebuff-removal.md` | The excision decision and its slice order: vendor-dead rationale, the keyless-only end state, S0–S5 (landed; legacy DB disposition pending). |
+| `local-ci.md` | GitHub Actions removal (2026-10-16): workflows remain removed on the now-public repository; the recorded local run (Taskfile tiers) is the merge gate and releases are manual. |
 
 ## Historical — pooled era
 

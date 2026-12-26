@@ -43,7 +43,7 @@ request is served by the lane its model id names, or refused.
 | Candidate | Endpoint | Verdict | Evidence |
 |---|---|---|---|
 | Free.ai | `https://api.free.ai/v1` | **Held** | Live anonymous POSTs passed non-stream, SSE, tools and a context probe on 2026-12-26, but the published API contract requires a Bearer key and the anonymous website pool is undocumented and intermittent. Not admitted under the keyless-only ADR until a documented credential-free contract exists. |
-| OpenCode Zen | `https://opencode.ai/zen/v1` | **Blocked** | Client-contract access gate; out of scope without the written owner sign-off the ADR requires (confirmed out of scope 2026-10-14). |
+| OpenCode Zen | `https://opencode.ai/zen/v1` | **Blocked** | Client-contract access gate; out of scope as a keyless lane without the owner's written sign-off. The 2026-10-17 ADR amendment permits client-fingerprint paths only for the adopted provider/channel paths, not this keyless lane. |
 | AI Horde | `https://oai.aihorde.net/v1` | Rejected | Volunteer queue; chat returned 500 with no live workers. |
 | Cline `cline-free/*` | `https://api.cline.bot` | Rejected | 401 — needs a Cline account despite community lists. |
 | Groq, Mistral, Hetzner, Grokified, Inference.net | — | Rejected | Anonymous `GET /v1/models` answers, but chat is 401; not keyless. |

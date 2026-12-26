@@ -1,11 +1,12 @@
 # CI
 
 **There is no CI service.** GitHub Actions was removed 2026-10-16
-(`docs/decisions/local-ci.md`): the repository is private, hosted minutes
-bill to the account, and hosted jobs were blocked by an account billing hold —
-every job failed to start with an account-payment annotation (zero steps,
-empty runner name; the job log 404s because no job ever started). The merge
-gate is the **recorded local run**.
+(`docs/decisions/local-ci.md`) while the repository was private, after a
+hosted billing hold made every hosted job fail to start (zero steps, empty
+runner name; the job log 404s because no job ever started). The repository is
+now public (`trefeon/freelane`), with no workflows or runners configured, and
+workflows remain removed by owner decision. The merge gate is the **recorded
+local run**.
 
 ## The gate
 
@@ -20,7 +21,7 @@ The plain commands behind those targets:
 ```sh
 go build ./backend/... && go vet ./backend/...
 gofmt -l backend/                          # empty output = clean
-env -u AUTH_TOKENS -u ADMIN_TOKEN go test ./backend/   # hermetic
+env -u ADMIN_TOKEN go test ./backend/... -count=1   # hermetic
 npm --prefix frontend ci
 npm --prefix frontend run check            # svelte-check, ~3s
 npm --prefix frontend run lint
@@ -29,6 +30,10 @@ npm --prefix frontend run test:unit
 npm --prefix frontend run build            # refreshes the committed dist
 git diff --exit-code -- backend/internal/dashboard/dist
 ```
+
+The Taskfile tiers cover `backend/` and `frontend/`; the in-progress `app/`
+rewrite tree is tested separately with `go test ./app/...` and is not part of
+`task verify` yet.
 
 `-race` needs cgo and a Linux host (the Windows dev box fails cgo exit 2).
 When a failure looks host-specific, reproduce it on a Linux box before
@@ -58,9 +63,9 @@ are produced anymore.
 
 - `dependabot.yml` is still configured; its PRs arrive without CI — review
   and merge them against the local gates like any other change.
-- The former self-hosted runners (`freelane-ci-1/2`) may still be registered
-  to the repository; they are inert without workflows. Deregister them from
-  repository settings when convenient.
+- No self-hosted runners are registered on the public repository (checked
+  2026-12-26); the former private-repo `freelane-ci-1/2` runners are not
+  present here.
 - The former workflow-syntax gate (`actionlint` + `.github/actionlint.yaml`)
   went with the workflows; if workflows are ever re-added, restore the config
   from git history and read the schema traps recorded there.

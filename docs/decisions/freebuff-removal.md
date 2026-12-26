@@ -57,3 +57,11 @@ S3+ add a local smoke (lane models + one real keyless turn). CI runs
 whatever the account billing state allows — as of 2026-10-16 hosted jobs
 are blocked by an account-level billing annotation, so the recorded local
 gates are the gate.
+
+## Completion addendum (2026-12-26)
+
+S1–S5 are landed: the pooled side, vendor/drift machinery, and pooled-era
+dashboard views are gone, and `backend/` is the keyless-only gateway. The
+"until S3/S4 lands" notes above describe the S0 state and are kept as
+history. Remaining follow-up: the legacy pooled-era SQLite tables await the
+DB-disposition decision (`docs/REPO-MAP.md`).

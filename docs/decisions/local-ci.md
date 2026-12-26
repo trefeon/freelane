@@ -1,10 +1,11 @@
 # Local gates: no CI service
 
-Status: accepted · 2026-10-16.
+Status: accepted · 2026-10-16 · addendum 2026-12-26.
 
 ## Context
 
-The repository is private. GitHub-hosted Actions minutes bill to the account,
+At the time of this decision the repository was private (it is public now;
+see the addendum). GitHub-hosted Actions minutes bill to the account,
 and since 2026-10-14 every hosted job has failed to start with an account
 billing annotation (*"recent account payments have failed or your spending
 limit needs to be increased"*) — zero steps, empty runner name. Two
@@ -39,3 +40,10 @@ Remove the GitHub Actions setup entirely — `ci.yml`, `dependency-review.yml`,
 
 The Taskfile tiers in `docs/CI.md`, run on this host; the removal commit
 carried `go build`/`go vet` and a doc-reference sweep.
+
+## Addendum — 2026-12-26
+
+The canonical repository is now public (`trefeon/freelane`). No Actions
+workflows or self-hosted runners are configured on it (runner count checked
+2026-12-26: 0). The workflows remain removed by owner decision; the merge gate
+is still the recorded local run.
