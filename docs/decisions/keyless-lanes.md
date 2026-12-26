@@ -103,7 +103,7 @@ match — the rules the runbook §6 earns:
 
 | Observation | Verdict | Client sees |
 |---|---|---|
-| 429, or quota wording below 500 | `ErrRateLimited` | 429 + the lane's own `Retry-After` (clamped to 5m) |
+| 429, a 402 carrying `Retry-After`, or quota wording below 500 | `ErrRateLimited` | 429 + the lane's own `Retry-After` (clamped to 5m) |
 | 401 / 403 / 407 | `ErrCredentialRequired` | 502 `lane_credential_required` |
 | 400 / 404 / 422, region wording | `ErrRegionBlocked` | 403 `region_blocked` |
 | 400 / 404 / 422, moderation wording | `ErrContentRefused` | 400 `content_filtered` |
@@ -111,7 +111,7 @@ match — the rules the runbook §6 earns:
 | any 5xx, transport failure, no status, error frame inside a 200 stream | `ErrUpstream` | 502 `lane_error` |
 | other 4xx | `ErrRequestRefused` | 502 `lane_error` |
 
-Three rules inside that table are load-bearing:
+Four rules inside that table are load-bearing:
 
 1. **5xx short-circuits every body match.** A reverse proxy answers `503` with
    the reason phrase "Service Unavailable"; matching that text took a working
@@ -121,6 +121,11 @@ Three rules inside that table are load-bearing:
    which only the operator can fix.
 3. **An error frame inside a 200 stream is `ErrUpstream`.** The turn produced
    no content, so it is not evidence about the model.
+4. **A 402 carrying `Retry-After` is throttling, not a refused request
+   shape.** Pollinations Classic signals its pacing-window refusal as
+   `402 FREE_LIMIT` with `Retry-After`; the classifier maps that to
+   `ErrRateLimited`. A `402` without `Retry-After` (and without quota
+   wording) still falls through to `ErrRequestRefused`.
 
 ### Zen scope: OUT  (needs owner sign-off to change)
 

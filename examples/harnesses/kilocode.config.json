@@ -11,7 +11,7 @@
       "baseURL": "http://127.0.0.1:3457/v1",
       "api": "openai-compatible-chat",
       "apiKey": "YOUR_KEY",
-      "models": ["kilo/nvidia/nemotron-3-super-120b-a12b:free"]
+      "models": ["kilo/nvidia/nemotron-3.5-super-vl:free"]
     }
   }
 }
