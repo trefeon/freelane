@@ -21,8 +21,8 @@ native `tool_calls` emission in both JSON and SSE legs, planted-marker prompt
 recall (context), acceptance testing for the output cap (floored at the
 provider's own claim), and refusal-shape checks. Numbers are recorded in the
 units measured; a 200 on an oversized prompt alone proves tolerance, not
-recall. Probes were spaced (2 s for the shared lanes; 45 s for Pollinations
-Classic) and no 429s were seen on the FLM/APIsFreeLLM runs.
+recall. Probes were run serially and paced to respect each lane's own quota
+window; no 429s were seen on the FLM/APIsFreeLLM runs.
 
 ## Integrated keyless lanes (snapshot at 2026-12-26)
 

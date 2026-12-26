@@ -11,7 +11,7 @@
       "api": "openai-completions",
       "apiKey": "YOUR_KEY",
       "models": [
-        { "id": "kilo/nvidia/nemotron-3-super-120b-a12b:free", "name": "Nemotron 3 Super" }
+        { "id": "kilo/nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL" }
       ]
     }
   }

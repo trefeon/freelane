@@ -3,7 +3,7 @@
 # "wire_api" defaults to Responses and "wire_api = chat" is a config error.
 
 model_provider = "freelane"
-model          = "kilo/nvidia/nemotron-3-super-120b-a12b:free"
+model          = "kilo/nvidia/nemotron-3.5-super-vl:free"
 
 [model_providers.freelane]
 name     = "freelane"
@@ -14,7 +14,7 @@ env_key  = "FREELANE_API_KEY"
 # codex reads the token from the env var named by env_key:
 #
 #   export FREELANE_API_KEY=YOUR_KEY
-#   codex --model kilo/nvidia/nemotron-3-super-120b-a12b:free
+#   codex --model kilo/nvidia/nemotron-3.5-super-vl:free
 #
 # -----------------------------------------------------------------------------
 # Notes:

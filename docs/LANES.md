@@ -151,7 +151,7 @@ match:
 
 | Observation | Verdict | Client sees |
 |---|---|---|
-| 429, or sub-500 quota wording | `ErrRateLimited` | 429 + the lane's own `Retry-After` (clamped to 5m) |
+| 429, a 402 carrying `Retry-After`, or sub-500 quota wording | `ErrRateLimited` | 429 + the lane's own `Retry-After` (clamped to 5m) |
 | 401 / 403 / 407 | `ErrCredentialRequired` | 502 `lane_credential_required` |
 | 400 / 404 / 422, region wording | `ErrRegionBlocked` | 403 `region_blocked` |
 | 400 / 404 / 422, moderation wording | `ErrContentRefused` | 400 `content_filtered` |
@@ -170,6 +170,11 @@ The load-bearing rules, each earned:
    keyless, which only the operator can fix.
 3. **An error frame inside a 200 stream is `ErrUpstream`.** The turn
    produced no content, so it is not evidence about the model.
+4. **A 402 carrying `Retry-After` is throttling, not a refused request
+   shape.** Pollinations Classic signals its pacing-window refusal as
+   `402 FREE_LIMIT` with `Retry-After`; the classifier maps that to
+   `ErrRateLimited`. A `402` without `Retry-After` (and without quota
+   wording) still falls through to `ErrRequestRefused`.
 
 Refusal must never ban or rotate: rotate-and-remember on a `429`, never lock
 a model out, never treat a 5xx as death. A refusal on a `DirectOnly` lane
