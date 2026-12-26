@@ -4,8 +4,9 @@ Machine-readable rules for agents working in this repo. Human overview lives in
 `README.md`; the project's direction in `docs/ROADMAP.md`; structure in
 `docs/REPO-MAP.md`; visual grammar in `DESIGN.md`;
 architecture decisions in `docs/decisions/`; the local-gate reality in
-`docs/CI.md`; lane operations in `docs/LANES.md`; the dev trail (plans,
-ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
+`docs/CI.md`; lane operations in `docs/LANES.md`; the dated upstream survey in
+`docs/FREE-ENDPOINTS.md`; the dev trail (plans, ledgers, machine-local
+overrides) in the gitignored `devdocs/` directory.
 
 ## 1. Identity
 
@@ -17,7 +18,7 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
   tréfeon payment gateway (**pg**, in progress) for payments (M3). Keep
   SHIPPED and PLANNED strictly separate in every doc: never scaffold an
   unimplemented milestone, never describe one in the present tense.
-- Go 1.26 (`go.mod`) **keyless free-AI gateway**: the models it serves come
+- Go 1.26.9 (`go.mod`) **keyless free-AI gateway**: the models it serves come
   from anonymous, credential-free upstream **lanes**; no account, no sign-up,
   no API key is needed by the client. The pooled account side is excised — the
   decision record is the removal ADR under `docs/decisions/` (2026-10-16,
@@ -50,6 +51,8 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
   - `internal/lanes` — the lane table. **Leaf package, stdlib only**; it also
     owns the model-id resolver (`lanes.ResolveModel` strips effort/context
     suffixes) so registration refusals cannot drift from the resolver.
+    `builtin.go` registers the five shipped lanes: `kilo.go`, `ovh.go`,
+    `flm.go`, `apiaifree.go`, `pollinations.go`.
   - `internal/lanewire` — per-lane transport: header assembly (never an
     `Authorization`), request build + model rewrite, `Classify` refusal
     taxonomy, SSE first-frame guard, `testmock`.
@@ -69,6 +72,9 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
     surface (dashboard settings form schema).
   - `internal/store` — the dashboard SQLite store (schema v5: log entries,
     request records, page state, the settings overlay; mode 0600).
+  - `internal/cli` — serve/boot wiring (`cli_serve.go`, first-boot env→overlay
+    import) and operator subcommands (`doctor`, `port`, `service`, `setup`,
+    `update`).
   - `internal/archtest` — the dependency matrix (below).
   - Utilities: `logring` (bounded log
     ring), `phasetiming`, `ratelimit`, `reasoningcache`, `telemetry` (log
@@ -91,6 +97,13 @@ ledgers, machine-local overrides) in the gitignored `devdocs/` directory.
   `backup-state.sh` + `verify-state.sh` (the update gate), `collect-debug.sh`,
   `chat-tools-probe.py` (proxy-side chat + tool-call probe), `freelane.service`
   (systemd unit).
+- `examples/harnesses/` — reference provider configs for ten agentic clients
+  (placeholder keys only).
+- `app/` — in-progress clean rewrite (M0 in progress: provider/channel
+  framework, normalization/relay core, and conformance harnesses have landed;
+  lane config, store, and auth are still to come). It is not the release
+  binary: `Taskfile.yml`, `Dockerfile`, and `.goreleaser.yml` still build
+  `backend/`. Attribution: `app/NOTICE.md`.
 
 ## 3. Commands
 
@@ -112,6 +125,9 @@ task test:lanes                            # lanes + lanewire
 go test ./backend/internal/config/...
 # Arch matrix
 go test ./backend/internal/archtest/...
+
+# Rewrite tree (outside the Taskfile gate)
+go test ./app/...
 ```
 
 Codegen (never hand-edit the outputs; regenerate in the same commit as the
@@ -123,6 +139,7 @@ go generate ./backend/internal/dashboard/     # → dashboard/data/openapi.json
 # SPA types from that document
 npx -y openapi-typescript@7.13.0 backend/internal/dashboard/data/openapi.json -o frontend/src/lib/api/openapi.d.ts
 npx -y prettier@3.9.6 --write frontend/src/lib/api/openapi.d.ts
+```
 
 `task` is the canonical runner (`Taskfile.yml`), but it is **not installed on
 the Windows dev box** — spell raw commands out there. Tiers:
@@ -271,7 +288,7 @@ without a probe that earned it.
 - **Repo topology and leak hygiene (zero leaks — public repository).**
   The canonical public repository is `trefeon/freelane` (renamed from
   `trefeon/freebucks-proxy` so existing links redirect automatically).
-  The hygiene rules apply regardless (the repo will be published): never
+  The hygiene rules apply regardless (the repo is public): never
   commit hostnames, public or private IPs, local usernames/paths
   (`C:/Users/…`, `/home/…`, `/tmp/…`), or infra names
   (Tailscale/cloudflared/DNS). Write "a review host" / "production" /
@@ -279,12 +296,14 @@ without a probe that earned it.
   in untracked `.env`/shell env (gitignored); the tracked tree holds
   placeholders only (`ADMIN_TOKEN=123456` factory default).
 - Pre-push leak scan: `gitleaks git -v --redact .` (history) +
-  `gitleaks dir -v --redact .` (tree). New findings must be explained before
-  push. Test live with user-provided keys only; rotate on suspicion.
+  `gitleaks dir -v --redact .` (tree) + `trufflehog git file://. --only-verified --no-update`.
+  New findings must be explained before push. Test live with user-provided keys
+  only; rotate on suspicion.
 - Budgets and pacing, as shipped: per-client-IP limiting is off by default
   (`RATE_LIMIT_PER_IP=0`) and `RATE_LIMIT_BURST` defaults to 2× it. A free
   lane's `429` (with its own `Retry-After`, clamped to 5m) is the pacing
-  signal — back off, never retry-storm.
+  signal, and a `402` quota wall carrying `Retry-After` maps to the same
+  verdict — back off, never retry-storm.
 - Test-flake policy: reproduce a failure on unmodified `origin/main` in a
   separate worktree before blaming the branch; a single FAIL with greens
   around it is note-and-move-on after two reruns (after which a Linux host

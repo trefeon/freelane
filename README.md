@@ -37,6 +37,12 @@ can borrow, and payments through the tréfeon payment gateway.
   rate-limit rejections, log-ring counters). Both are unauthenticated by
   design.
 
+A clean rewrite is in progress under `app/` (M0 in progress: provider/
+channel framework, normalization/relay core, and conformance harnesses have
+landed; lane config, store, and auth are still to come). It is not wired
+into the release binary yet; `backend/` remains the shipped gateway. See
+`docs/REPO-MAP.md`.
+
 ## Roadmap
 
 freelane is the free-AI gateway. Today that means keyless free models
@@ -135,8 +141,8 @@ Lane refusals as the client sees them (`lanewire.Classify`):
 | `502 lane_credential_required` | the lane started demanding a credential; the fault is the gateway's keyless invariant, not your request |
 | `403 region_blocked` | the lane refuses this region |
 | `400 content_filtered` | the lane's own moderation refused the content |
-| `400 model_unavailable` | the lane refused this model's request shape |
-| `502 lane_error` | upstream 5xx, transport failure, or an error frame inside a 200 stream — no content was produced; retry |
+| `400 model_unavailable` | `MODELS_ALLOW` excludes a known served id, or the lane refused this model's request shape |
+| `502 lane_error` | upstream 5xx, transport failure, an error frame inside a 200 stream, or an unclassified upstream 4xx — no content was produced; retry |
 
 Direct-only lanes never advise changing your egress: a lane with
 `DirectOnly` has no egress choice, so its refusal copy must not claim one.
@@ -184,12 +190,17 @@ does not; `model` is any served id (`MODELS_ALLOW` for the operator).
 `POST /v1/embeddings` answers `400 unsupported_endpoint` by design — this
 gateway serves chat completions only.
 
+Copy-ready provider configs for aider, Cline, Codex, Continue, Goose, Kilo
+Code, OpenCode, Pi, Qwen Code, and Roo live in `examples/harnesses/`
+(placeholder keys only).
+
 ## Dashboard
 
 An embedded Svelte 5 SPA at `/admin`: login, overview, the model catalog,
-request traces, a logs console with history/rollup/export and import, the
-config overlay editor (settings form schema from `/admin/api/config/meta`),
-metrics, a playground, and setup. Live updates ride SSE
+an Activity view (logs console with history/rollup/export and import,
+metrics, traces), the settings/config overlay editor (form schema from
+`/admin/api/config/meta`), and a playground. Retired pooled-era page ids
+redirect to these views (`frontend/src/lib/nav.js`). Live updates ride SSE
 (`GET /admin/api/events`, polling fallback); per-page UI snapshots persist
 server-side (`GET`/`PUT /admin/api/pages/{id}`).
 
@@ -265,18 +276,21 @@ Full structure guide: `docs/REPO-MAP.md`. Condensed:
 | `backend/cmd/freelane-ops` | operator one-offs (`-setup`, `-update`, `-install-service`, `-service-status`, `-version`) |
 | `backend/cmd/openapi-emit` | codegen (dashboard `openapi.json` from the admin manifest) |
 | `backend/internal/server` | HTTP surface (`server_routes.go`, `openai.go`, `responses.go`, `anthropic*.go`, `lane.go` dispatch, `models.go`) |
-| `backend/internal/lanes` | the keyless lane table (leaf package; `kilo.go` + `ovh.go` = the shipped lanes) |
+| `backend/internal/lanes` | the keyless lane table (leaf package; `kilo.go`, `ovh.go`, `flm.go`, `apiaifree.go`, `pollinations.go` = the five shipped lanes) |
 | `backend/internal/lanewire` | per-lane transport (headers, request build, refusal classification, SSE guard) |
 | `backend/internal/convert` | client-body normalization (the IR every surface reuses) |
 | `backend/internal/store`, `config`, `dashboard` | SQLite (schema v5) + settings overlay; load/validate/catalog; view models + committed `dist/` |
 | `frontend/` | Svelte 5 + Tailwind 4 SPA (`src/`, `e2e/`) |
+| `app/` | in-progress clean rewrite tree (provider/channel framework, normalization/relay core, conformance harnesses); not the release binary |
+| `examples/harnesses/` | copy-ready provider configs for ten agentic clients (placeholder keys only) |
 | `scripts/` | install helpers, backup/verify state, `collect-debug.sh`, chat-tools probe |
 | `.env.example`, `.env.full-example`, `.env.minimal` | knob docs (placeholders only — real keys never tracked) |
 | `Dockerfile`, `docker-compose.yml`, `Caddyfile` | multi-stage build (`VERSION` ldflag); `db_data` volume + bind; optional TLS front |
 
 Docs index: `docs/ROADMAP.md` (the project direction), `docs/REPO-MAP.md`
-(structure), `docs/LANES.md` (operators), `docs/CI.md` (local gates),
-`docs/decisions/` (decision records).
+(structure), `docs/LANES.md` (operators), `docs/FREE-ENDPOINTS.md` (dated
+upstream survey), `docs/CI.md` (local gates), `docs/decisions/` (decision
+records).
 
 ## Security
 

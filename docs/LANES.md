@@ -211,6 +211,7 @@ synthesise, replay, or bypass an access gate, and do not spend an iteration
 rediscovering a known refusal. (Known example: OpenCode Zen answers
 `403 FreeTierError` from every request shape probed; an identical body
 against a Kilo `:free` model returned 200, so it is a client-contract gate,
-not a missing header.) Do not add a lane that needs an account, a key, or a
-relay. Do not probe a lane in parallel bursts — that manufactures timeouts
+not a missing header; the 2026-10-17 provider/channel amendment does not
+admit it as a keyless lane.) Do not add a lane that needs an account, a key,
+or a relay. Do not probe a lane in parallel bursts — that manufactures timeouts
 and fake outages, and burns the quota the catalog depends on.
