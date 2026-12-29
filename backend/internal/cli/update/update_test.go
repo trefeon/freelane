@@ -234,6 +234,10 @@ func TestWindowsUpdateScriptDefersSwapUntilParentExits(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	marker, err := os.ReadFile(execPath + ".update.result")
+	if err != nil {
+		t.Fatalf("read result marker after poll: %v", err)
+	}
 	if !strings.HasPrefix(string(marker), "OK") {
 		t.Errorf("result marker = %q, want OK prefix", marker)
 	}
