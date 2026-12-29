@@ -220,26 +220,33 @@ func TestWindowsUpdateScriptDefersSwapUntilParentExits(t *testing.T) {
 	// the new binary visible before `echo OK>...` lands, especially when a
 	// scanner briefly holds the freshly moved exe.
 	deadline := time.Now().Add(30 * time.Second)
-	var marker []byte
+	var observed []byte
 	for {
 		got, err := os.ReadFile(execPath)
 		if err == nil && string(got) == "new-binary" {
-			marker, err = os.ReadFile(execPath + ".update.result")
-			if err == nil {
+			observed, err = os.ReadFile(execPath + ".update.result")
+			if err == nil && strings.HasPrefix(string(observed), "OK") {
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("deferred swap did not complete after the updating parent exited (binary=%q marker=%q)", got, marker)
+			t.Fatalf("deferred swap did not complete after the updating parent exited (binary=%q marker=%q)", got, observed)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	marker, err := os.ReadFile(execPath + ".update.result")
 	if err != nil {
-		t.Fatalf("read result marker after poll: %v", err)
+		t.Fatalf("read result marker: %v", err)
 	}
 	if !strings.HasPrefix(string(marker), "OK") {
 		t.Errorf("result marker = %q, want OK prefix", marker)
+	}
+	swapped, err := os.ReadFile(execPath)
+	if err != nil {
+		t.Fatalf("read swapped binary: %v", err)
+	}
+	if string(swapped) != "new-binary" {
+		t.Errorf("swapped binary = %q, want new-binary", swapped)
 	}
 	t.Logf("deferred swap completed %v after launch", time.Since(start).Round(100*time.Millisecond))
 }
