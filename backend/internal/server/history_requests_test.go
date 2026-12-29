@@ -4,6 +4,7 @@ import (
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/phasetiming"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,7 @@ import (
 // console view's request_records row arrives via the dashboard spill (no disk
 // on the chat path) without any new endpoint.
 func TestTraceChatRecordsRequestOutcome(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "trace.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

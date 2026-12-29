@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 // TestOpenEnforces0600 pins the secret-holding posture: since the env-to-DB
@@ -15,7 +17,7 @@ func TestOpenEnforces0600(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permission bits are not meaningful on Windows")
 	}
-	path := filepath.Join(t.TempDir(), "perms.db")
+	path := filepath.Join(testutil.TempDir(t), "perms.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -36,7 +38,7 @@ func TestOpenTightensExisting0644(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permission bits are not meaningful on Windows")
 	}
-	path := filepath.Join(t.TempDir(), "legacy-perms.db")
+	path := filepath.Join(testutil.TempDir(t), "legacy-perms.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

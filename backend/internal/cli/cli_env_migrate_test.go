@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 
 	history "freelane/backend/internal/store"
 
@@ -20,7 +21,7 @@ import (
 // directory (no repo .env leaks in).
 func migrateTestConfig(t *testing.T) config.Config {
 	t.Helper()
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	t.Setenv("ADMIN_TOKEN", "fb-test-fake-admin-1")
 	t.Setenv("LOG_LEVEL", "debug")
 	cfg, err := config.LoadOpts("", config.LoadOptions{})
@@ -32,7 +33,7 @@ func migrateTestConfig(t *testing.T) config.Config {
 
 func migrateTestStore(t *testing.T) *history.Store {
 	t.Helper()
-	st, err := history.Open(filepath.Join(t.TempDir(), "migrate.db"))
+	st, err := history.Open(filepath.Join(testutil.TempDir(t), "migrate.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -91,7 +92,7 @@ func TestMigrateEnvToDBFreshImport(t *testing.T) {
 // file (user_version=4, persistence tables, no marker) opens through the
 // goose baseline with its rows intact, then imports the env config.
 func TestMigrateEnvToDBLegacyV4ThenImport(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-v4.db")
+	path := filepath.Join(testutil.TempDir(t), "legacy-v4.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -156,7 +157,7 @@ func smartMigrateFileHash(t *testing.T, path string) string {
 // env import lands every catalog key plus the marker, and the next boot
 // imports nothing.
 func TestSmartMigrateMarkerlessGooseDBImportsEnv(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "goose-native.db")
+	path := filepath.Join(testutil.TempDir(t), "goose-native.db")
 	st, ms, err := history.OpenWithStatus(path)
 	if err != nil {
 		t.Fatalf("OpenWithStatus: %v", err)
@@ -188,7 +189,7 @@ func TestSmartMigrateMarkerlessGooseDBImportsEnv(t *testing.T) {
 // re-boot on a marked, latest-version file (goose converged + env imported)
 // performs zero writes — identical bytes and mode — and reports the no-op.
 func TestSmartMigrateMarkedLatestZeroWrites(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "marked.db")
+	path := filepath.Join(testutil.TempDir(t), "marked.db")
 	first, _, err := history.OpenWithStatus(path)
 	if err != nil {
 		t.Fatalf("first OpenWithStatus: %v", err)
@@ -241,13 +242,13 @@ func TestSmartMigrateMarkedLatestZeroWrites(t *testing.T) {
 // explicit process env still beats every migrated DB row at runtime, while
 // the DB row carries the effective value once the environment is cleared.
 func TestSmartMigrateEnvWinsAfterMigrate(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	t.Setenv("LOG_LEVEL", "debug")
 	cfg, err := config.LoadOpts("", config.LoadOptions{})
 	if err != nil {
 		t.Fatalf("LoadOpts: %v", err)
 	}
-	st, err := history.Open(filepath.Join(t.TempDir(), "precedence.db"))
+	st, err := history.Open(filepath.Join(testutil.TempDir(t), "precedence.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

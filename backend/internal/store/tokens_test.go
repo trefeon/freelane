@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"freelane/backend/internal/testutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -39,7 +41,7 @@ CREATE TABLE request_records(
 `
 
 func TestOpenMigratesV2ToLatest(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tokens.db")
+	path := filepath.Join(testutil.TempDir(t), "tokens.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -110,7 +112,7 @@ func TestOpenMigratesV2ToLatest(t *testing.T) {
 
 // Maturity state round-trips per token hash; raw tokens never touch disk.
 func TestTokenMaturityRoundTrip(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "mat.db"))
+	s, err := Open(filepath.Join(testutil.TempDir(t), "mat.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

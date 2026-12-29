@@ -52,8 +52,8 @@ func newTestServerCfg(t *testing.T, apiKeys []string, mut func(*config.Config), 
 // cleanups are registered.
 func newStoreBackedServer(t *testing.T, apiKeys []string, mut func(*config.Config), mocks ...*testutil.MockLane) (*httptest.Server, *lanes.Registry, *server.Server, *store.Store) {
 	t.Helper()
-	t.Chdir(t.TempDir())
-	st, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
+	t.Chdir(testutil.TempDir(t))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "settings.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

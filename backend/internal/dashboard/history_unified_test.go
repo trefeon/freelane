@@ -4,6 +4,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,7 @@ func waitSpillDrained(t *testing.T, d *Dashboard) {
 // before the background flush lands. Pages upserts surface in
 // PendingPageState, log records in the logs reader.
 func TestUnifiedStoreSyncVisible(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "i1.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "i1.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -82,7 +83,7 @@ func TestUnifiedStoreSyncVisible(t *testing.T) {
 // staging history writes performs zero store writes; the background flush
 // performs at most one batched transaction per table.
 func TestUnifiedStoreNoDiskOnMutationPath(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "i2.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "i2.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestUnifiedStoreNoDiskOnMutationPath(t *testing.T) {
 // I2 (batch discipline): 250 log records flush in at most 3 batched writes
 // (100/100/50), never one write per row.
 func TestUnifiedStoreSpillBatches(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "i2batch.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "i2batch.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -145,7 +146,7 @@ func TestUnifiedStoreSpillBatches(t *testing.T) {
 // I2 (drop accounting): overfilling the buffer drops with a counter and
 // never shows dropped rows as pending.
 func TestUnifiedStoreSpillDropsCounted(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "i2drop.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "i2drop.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -178,7 +179,7 @@ func TestUnifiedStoreSpillDropsCounted(t *testing.T) {
 // dotenv import in the plane (pinned by TestUnifiedStoreNoDotenvImports),
 // and staging plus the full flush leave a planted .env byte-identical.
 func TestUnifiedStoreEnvUntouched(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	envPath := filepath.Join(dir, ".env")
 	seed := []byte("ADMIN_TOKEN=seed\nLOG_LEVEL=debug\n")
 	if err := os.WriteFile(envPath, seed, 0o600); err != nil {

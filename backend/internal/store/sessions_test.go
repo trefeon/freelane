@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 func TestSessionPersistRoundTrip(t *testing.T) {
@@ -90,7 +92,7 @@ func TestSessionsEmptyGate(t *testing.T) {
 // either blob) fires onCollision once per hash and the incoming row wins;
 // byte-identical re-imports stay silent.
 func TestImportLegacySessionCollisions(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	writeLegacy := func(name, fixture string) string {
 		t.Helper()
 		p := filepath.Join(dir, name)
@@ -147,7 +149,7 @@ func TestImportLegacySessionCollisions(t *testing.T) {
 // path already ending in .bak imports WITHOUT renaming (the archive is the
 // only copy — a second rename would orphan it as .bak.bak).
 func TestImportLegacySessionBackupNoArchive(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	bak := filepath.Join(dir, ".session-state.json.bak")
 	fixture := `{"version":1,"sessions":{"abc123":{"instance_id":"inst-9"}},"runs":{}}`
 	if err := os.WriteFile(bak, []byte(fixture), 0o600); err != nil {
@@ -176,7 +178,7 @@ func TestImportLegacySessionBackupNoArchive(t *testing.T) {
 // archiving entry point (WithCollisions, archive=true): even then a .bak
 // path must not rename again.
 func TestImportLegacySessionArchiveNeverOrphansBak(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	bak := filepath.Join(dir, "state.json.bak")
 	if err := os.WriteFile(bak, []byte(`{"version":1,"sessions":{"h1":{"x":1}},"runs":{}}`), 0o600); err != nil {
 		t.Fatalf("write .bak: %v", err)

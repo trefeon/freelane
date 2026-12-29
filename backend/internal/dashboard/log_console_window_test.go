@@ -12,6 +12,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 // logWindowDashboard builds a dashboard over a fresh history store with the
@@ -19,7 +20,7 @@ import (
 // handle, as in production).
 func logWindowDashboard(t *testing.T, cfg *config.Config, ring *logring.Handler) (*Dashboard, *store.Store) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "logwindow.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "logwindow.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

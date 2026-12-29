@@ -6,12 +6,14 @@ package store
 import (
 	"path/filepath"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 // Restart recovers request records, quota samples, maturity events, log
 // entries, and page snapshots written before close (I3).
 func TestUnifiedHistoryRestartRecovers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "unified-restart.db")
+	path := filepath.Join(testutil.TempDir(t), "unified-restart.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -60,7 +62,7 @@ func TestUnifiedHistoryRestartRecovers(t *testing.T) {
 // The batch appends keep the single-row contracts: empty batches are
 // no-ops, empty req_ids never persist, re-records stay idempotent.
 func TestUnifiedHistoryBatchContracts(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "unified-batch.db"))
+	s, err := Open(filepath.Join(testutil.TempDir(t), "unified-batch.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

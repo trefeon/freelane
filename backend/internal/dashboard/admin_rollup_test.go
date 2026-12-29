@@ -5,6 +5,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,7 @@ import (
 
 func seedActivityStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "activity.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "activity.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

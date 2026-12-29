@@ -4,6 +4,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -25,7 +26,7 @@ func testHistoryDashboard(t *testing.T, logs *logring.Handler, st *store.Store) 
 // The spill path persists every ring record: levels lowercased to the store
 // domain, req_id recovered from flattened fields.
 func TestHistorySpillRoundTrip(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "h.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"freelane/backend/internal/testutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -51,7 +53,7 @@ CREATE TABLE request_records(
 `
 
 func TestOpenMigratesV1ToV2(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.db")
+	path := filepath.Join(testutil.TempDir(t), "history.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -95,7 +97,7 @@ func TestOpenMigratesV1ToV2(t *testing.T) {
 }
 
 func TestDBPathFromEnv(t *testing.T) {
-	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "custom.db"))
+	t.Setenv("DB_PATH", filepath.Join(testutil.TempDir(t), "custom.db"))
 	if got, want := DBPathFromEnv(), os.Getenv("DB_PATH"); got != want {
 		t.Fatalf("DBPathFromEnv = %q, want DB_PATH %q", got, want)
 	}
@@ -118,7 +120,7 @@ func TestDBPathDefault(t *testing.T) {
 // forward, and serves the pool runtime table the ledger restore reads: the
 // pool restore must never meet a missing table on an upgraded install.
 func TestOpenMigratesV1PoolStateUsable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.db")
+	path := filepath.Join(testutil.TempDir(t), "history.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)

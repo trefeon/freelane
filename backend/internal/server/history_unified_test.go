@@ -4,6 +4,7 @@ import (
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/phasetiming"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -27,7 +28,7 @@ func waitHistoryDrained(t *testing.T, srv *Server) {
 // I1: traceChat stages the request outcome synchronously visible to the next
 // store read after flush, with zero disk writes during the chat-path call.
 func TestUnifiedHistoryRequestOutcomeSpill(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "unified-chat.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "unified-chat.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

@@ -28,6 +28,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"freelane/backend/internal/testutil"
 )
 
 // stressBusyTimeout mirrors the PRAGMA busy_timeout Open configures (see
@@ -388,7 +390,7 @@ func TestConcurrentBackgroundWritersStress(t *testing.T) {
 // passes the single-handle tests and fails here, which is what makes this the
 // regression guard for the pragma itself rather than for the serializer.
 func TestTwoHandlesShareOneBusyPolicy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "shared.db")
+	path := filepath.Join(testutil.TempDir(t), "shared.db")
 	first, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open first: %v", err)
@@ -445,7 +447,7 @@ func TestTwoHandlesShareOneBusyPolicy(t *testing.T) {
 // not grow without bound while the handle is open nor survive its close (a
 // leftover multi-megabyte -wal is uncheckpointed debt a crash would replay).
 func TestStressLeavesNoGoroutineOrWALDebt(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "stress.db")
+	path := filepath.Join(testutil.TempDir(t), "stress.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

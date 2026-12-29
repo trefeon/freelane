@@ -3,11 +3,13 @@ package store
 import (
 	"path/filepath"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 // RecordRequest rows survive a close/reopen and query newest-first.
 func TestRequestRecordsReopenOrdered(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "req.db")
+	path := filepath.Join(testutil.TempDir(t), "req.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

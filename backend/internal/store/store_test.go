@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"freelane/backend/internal/testutil"
 )
 
 func openTest(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "history.db"))
+	s, err := Open(filepath.Join(testutil.TempDir(t), "history.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -29,7 +31,7 @@ func TestOpenFreshStampsVersion(t *testing.T) {
 }
 
 func TestOpenRejectsUnknownVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.db")
+	path := filepath.Join(testutil.TempDir(t), "history.db")
 	a, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -46,7 +48,7 @@ func TestOpenRejectsUnknownVersion(t *testing.T) {
 }
 
 func TestOpenRejectsGarbageFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.db")
+	path := filepath.Join(testutil.TempDir(t), "history.db")
 	if err := os.WriteFile(path, []byte("not a database"), 0o600); err != nil {
 		t.Fatalf("write garbage: %v", err)
 	}

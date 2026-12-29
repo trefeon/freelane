@@ -19,6 +19,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -148,7 +149,7 @@ func TestPageStateSpillDropsOnFull(t *testing.T) {
 
 // TestPageStatePutGetHTTP (I1, handler): PUT then GET serves the snapshot.
 func TestPageStatePutGetHTTP(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "pages.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "pages.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
@@ -174,7 +175,7 @@ func TestPageStatePutNoSyncDBWrite(t *testing.T) {
 	pageSpillFlushEvery.Store(int64(time.Hour))
 	defer func() { pageSpillFlushEvery.Store(oldEvery) }()
 
-	st, err := store.Open(filepath.Join(t.TempDir(), "pages.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "pages.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
@@ -195,7 +196,7 @@ func TestPageStatePutNoSyncDBWrite(t *testing.T) {
 // TestPageStateRestartRecovers (I3, handler): once spilled, the snapshot
 // survives a store reopen under fresh handlers (boot preload).
 func TestPageStateRestartRecovers(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "pages.db")
+	dbPath := filepath.Join(testutil.TempDir(t), "pages.db")
 	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
