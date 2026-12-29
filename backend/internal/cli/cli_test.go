@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"freelane/backend/internal/testutil"
 )
 
 // TestHoldForExitIfConsolePipedStderrNoHang guards the console hold: with
@@ -162,7 +164,7 @@ func TestLogLevelDisplay(t *testing.T) {
 // to vanish" under a launcher. Same directory, a missing exe-adjacent
 // .env, or empty inputs must not warn.
 func TestIgnoredExeAdjacentEnv(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	exeDir := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(exeDir, 0o755); err != nil {
 		t.Fatal(err)

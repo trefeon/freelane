@@ -11,11 +11,12 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 func seedHistory(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "h.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

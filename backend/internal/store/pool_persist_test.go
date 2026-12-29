@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"freelane/backend/internal/testutil"
+
 	_ "modernc.org/sqlite"
 )
 
 func openPoolTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "pool.db"))
+	s, err := Open(filepath.Join(testutil.TempDir(t), "pool.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -133,7 +135,7 @@ func TestPoolStateEmptyKey(t *testing.T) {
 // proves Open migrates it in place: rows preserved, version stamped to the
 // latest, pool_state usable — and that a second Open is idempotent.
 func TestOpenMigratesV3ToLatest(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "v3.db")
+	path := filepath.Join(testutil.TempDir(t), "v3.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open fresh: %v", err)

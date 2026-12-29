@@ -24,7 +24,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	// Isolate from any real ./.env in the working directory (the repo ships
 	// a gitignored .env) — Load() reads it by default.
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	for _, k := range envKeys {
 		t.Setenv(k, "")
 	}

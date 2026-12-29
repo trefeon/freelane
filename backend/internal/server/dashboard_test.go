@@ -263,7 +263,7 @@ func TestDashboardConfigLoopbackAllowedWhenUnset(t *testing.T) {
 
 	// A save from a loopback client succeeds (temp dir: never touch a repo
 	// .env). No process env override (TestMain strips ambient config env).
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	body := "SAFE_MODE=false\nTRANSIENT_RETRIES=3\n"
 	save := httptest.NewRequest(http.MethodPost, "/admin/config", strings.NewReader(body))
 	save.Header.Set("Content-Type", "text/plain")
@@ -327,7 +327,7 @@ func TestDashboardLogsRemoteForbiddenWhenUnset(t *testing.T) {
 // (precedence env > .env > JSON) still persists the file but reports
 // ok:false with the overridden key names instead of a green all-clear.
 func TestDashboardConfigSaveEnvOverrideReported(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	t.Setenv("API_KEYS", "env-key")
 	ts, _ := newTestServerCfg(t, nil, func(c *config.Config) { c.AdminToken = "" }, testutil.NewLane())
 
@@ -517,7 +517,7 @@ func postJSON(t *testing.T, url, cookie, path, body string) *http.Response {
 
 // A valid .env save persists the file and reports success.
 func TestDashboardConfigSave(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	// Seed a prior .env with an unrelated key to prove the editor replaces
 	// the file wholesale (not merge).
 	if err := os.WriteFile(".env", []byte("SAFE_MODE=false\n"), 0o644); err != nil {
@@ -546,7 +546,7 @@ func TestDashboardConfigSave(t *testing.T) {
 
 // A rejected save restores the previous .env content (rollback).
 func TestDashboardConfigSaveRejectedRollsBack(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	original := "SAFE_MODE=true\n"
 	if err := os.WriteFile(".env", []byte(original), 0o644); err != nil {
 		t.Fatal(err)
@@ -584,7 +584,7 @@ func TestDashboardConfigSaveRejectedUnreadableEnv(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses permission bits")
 	}
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	// Present-but-unreadable: a file ReadFile cannot open, while the
 	// rename-over in writeFileAtomic still succeeds (only the directory needs
 	// write permission).
@@ -615,7 +615,7 @@ func TestDashboardConfigSaveRejectedUnreadableEnv(t *testing.T) {
 
 // The config page renders the effective values with secrets redacted.
 func TestDashboardConfigPage(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 	req, err := http.NewRequest(http.MethodGet, ts.URL+"/admin/api/config", nil)
@@ -658,7 +658,7 @@ func postForm(t *testing.T, url, cookie, path string, form url.Values) *http.Res
 // ("content=KEY=VALUE..."). The reload must also succeed on the decoded
 // values.
 func TestDashboardConfigSaveURLEncoded(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 

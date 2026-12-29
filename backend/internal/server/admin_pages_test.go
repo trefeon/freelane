@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 // TestPageStateRoundTrip proves the per-page persist loop: an absent page
@@ -82,7 +84,7 @@ func TestPageStatePutGuards(t *testing.T) {
 // TestPageStateWithoutStore: a live-only gateway (DB failed at boot) still
 // serves the empty view; the upsert 503s instead of landing nowhere.
 func TestPageStateWithoutStore(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 

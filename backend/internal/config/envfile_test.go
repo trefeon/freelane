@@ -13,7 +13,7 @@ import (
 )
 
 func TestWriteFileAtomicRestoresBackupOnRenameFailure(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	// Drain before TempDir's own RemoveAll: Windows AV locks can leave a
 	// stray .bak behind (the injected-failure path restores it), failing
 	// the cleanup (see poll.go).
@@ -52,7 +52,7 @@ func TestWriteFileAtomicRestoresBackupOnRenameFailure(t *testing.T) {
 }
 
 func TestWriteFileAtomicPreservesBackupWhenRestoreFails(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	path := filepath.Join(dir, ".env")
 	if err := os.WriteFile(path, []byte("OLD\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestApplyEnvUpdatesContract(t *testing.T) {
 }
 
 func TestWriteFileAtomicRefusesDirectoryTarget(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	path := filepath.Join(dir, ".env")
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatal(err)

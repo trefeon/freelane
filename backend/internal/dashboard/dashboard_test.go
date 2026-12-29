@@ -14,6 +14,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/logring"
+	"freelane/backend/internal/testutil"
 )
 
 // newPageServer builds a dashboard over the given log ring and mounts the
@@ -272,7 +273,7 @@ func TestServeSPACacheControl(t *testing.T) {
 // .env on disk (unified store): env_content still renders the live
 // snapshot (not a template, not empty) and has_env_file reports false.
 func TestConfigPageExportWithoutEnvFile(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	cfg := &config.Config{}
 	d := dashboard.New(func() *config.Config { return cfg }, nil, nil)
 	ts := httptest.NewServer(d.APIHandler("config"))
@@ -303,7 +304,7 @@ func TestConfigPageExportWithoutEnvFile(t *testing.T) {
 // otherwise — file bytes never enter the request path. The export is LF
 // (no CRLF passthrough: values come from parsed config, not file text).
 func TestConfigPageExportIgnoresFileBytes(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	if err := os.WriteFile(".env", []byte("LOG_LEVEL=warn\r\nMODELS_ALLOW=models-file\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

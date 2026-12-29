@@ -3,6 +3,7 @@ package server
 import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,7 +17,7 @@ import (
 // in loadConfig exactly like production.
 func attachShadowStore(t *testing.T, s *Server) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "shadow.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "shadow.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

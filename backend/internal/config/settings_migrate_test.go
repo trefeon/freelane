@@ -10,7 +10,7 @@ import (
 // config: rows plus the marker.
 func TestEffectiveOverlayCoversCatalog(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	cfg, err := LoadOpts("", LoadOptions{})
 	if err != nil {
 		t.Fatalf("LoadOpts: %v", err)
@@ -33,7 +33,7 @@ func TestEffectiveOverlayCoversCatalog(t *testing.T) {
 // overlay.
 func TestEffectiveOverlayRoundTrip(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	envSet := map[string]string{
 		"ADMIN_TOKEN":          "fb-test-fake-admin-1",
 		"API_KEYS":             "fb-test-fake-client-1",
@@ -96,7 +96,7 @@ func TestEffectiveOverlayRoundTrip(t *testing.T) {
 // wins when set). The env-only LOG_FILE row is inert and never reports db.
 func TestMigratedKeysReportDB(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	overlay := map[string]string{
 		"ADMIN_TOKEN": "fb-test-fake-admin-1",
 		"API_KEYS":    "fb-test-fake-client-1",

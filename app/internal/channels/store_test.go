@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"freelane/app/internal/channels"
+	"freelane/app/internal/testutil"
 )
 
 // stateFilePath names the document inside a store directory; the tests reach
@@ -31,7 +32,7 @@ func addAccount(st *channels.State, id string) {
 // TestStoreRoundTrip writes through Update, reads back in-process and from a
 // freshly opened store.
 func TestStoreRoundTrip(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -72,7 +73,7 @@ func TestStoreRoundTrip(t *testing.T) {
 // TestStoreUpdateErrorIsAtomic: a failing fn must leave both the in-memory
 // state and the document untouched, and write no partial file.
 func TestStoreUpdateErrorIsAtomic(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -109,7 +110,7 @@ func TestStoreUpdateErrorIsAtomic(t *testing.T) {
 // guaranteed failure (the document path is a directory) and checks the store
 // neither adopts the new state nor leaves the temp file behind.
 func TestStoreWriteFailureKeepsStateAndRemovesTmp(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -142,7 +143,7 @@ func TestStoreWriteFailureKeepsStateAndRemovesTmp(t *testing.T) {
 // Windows carries no POSIX modes, so there the helper only asserts the paths
 // exist — the store still ran the same calls.
 func TestStoreFileAndDirModes(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "channels")
+	dir := filepath.Join(testutil.TempDir(t), "channels")
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -157,7 +158,7 @@ func TestStoreFileAndDirModes(t *testing.T) {
 // TestStoreStateIsDeepCopy: every nested container of State() must be private
 // to the caller.
 func TestStoreStateIsDeepCopy(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -200,7 +201,7 @@ func TestStoreStateIsDeepCopy(t *testing.T) {
 // rows and values must degrade per the reference sanitizers, unknown keys must
 // survive until the next write and then disappear (whole-document replace).
 func TestStoreSanitizesDirtyDocumentOnOpen(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	doc := `{
   "accounts": [
     {"id":"a","provider":"p","credentialRef":"R","enabled":false,"junk":1},
@@ -264,7 +265,7 @@ func TestOpenStoreRejectsCorruptDocument(t *testing.T) {
 		"not-an-object": `["a"]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := testutil.TempDir(t)
 			if err := os.WriteFile(stateFilePath(dir), []byte(doc), 0o600); err != nil {
 				t.Fatalf("write fixture: %v", err)
 			}
@@ -278,7 +279,7 @@ func TestOpenStoreRejectsCorruptDocument(t *testing.T) {
 // TestStoreSerializesConcurrentUpdates: the mutex must make concurrent
 // read-modify-write cycles lose nothing, in memory and on disk.
 func TestStoreSerializesConcurrentUpdates(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := channels.OpenStore(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -329,13 +330,13 @@ func TestDefaultStateDir(t *testing.T) {
 		t.Fatalf("default = %q, want %q", got, want)
 	}
 
-	flHome := t.TempDir()
+	flHome := testutil.TempDir(t)
 	t.Setenv(channels.EnvHome, flHome)
 	if got, want := channels.DefaultStateDir(), filepath.Join(flHome, "channels"); got != want {
 		t.Fatalf("FREELANE_HOME = %q, want %q", got, want)
 	}
 
-	channelsDir := t.TempDir()
+	channelsDir := testutil.TempDir(t)
 	t.Setenv(channels.EnvStateDir, "  "+channelsDir+"  ")
 	if got := channels.DefaultStateDir(); got != channelsDir {
 		t.Fatalf("FREELANE_CHANNELS_DIR = %q, want %q (trimmed)", got, channelsDir)

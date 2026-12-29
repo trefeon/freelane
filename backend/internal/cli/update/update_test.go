@@ -19,10 +19,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"freelane/backend/internal/testutil"
 )
 
 func TestInstallUnixAtomicSwap(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	execPath := filepath.Join(dir, "freelane")
 	newPath := filepath.Join(dir, "freelane.new")
 	if err := os.WriteFile(execPath, []byte("old-binary"), 0644); err != nil {
@@ -52,7 +54,7 @@ func TestInstallUnixAtomicSwap(t *testing.T) {
 }
 
 func TestInstallUnixFailsWhenOldBinaryGone(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	execPath := filepath.Join(dir, "freelane")
 	newPath := filepath.Join(dir, "freelane.new")
 	if err := os.WriteFile(newPath, []byte("new-binary"), 0755); err != nil {
@@ -103,7 +105,7 @@ func TestWindowsUpdateScriptRunsAndSwaps(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-only deferred swap")
 	}
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	execPath := filepath.Join(dir, "freelane.exe")
 	tmpPath := filepath.Join(dir, "freelane.exe.tmp-123")
 	if err := os.WriteFile(execPath, []byte("old-binary"), 0644); err != nil {
@@ -156,15 +158,11 @@ func TestWindowsUpdateScriptRunsAndSwaps(t *testing.T) {
 // contract: the helper launched detached via `cmd /c start /b` must outlive
 // the launcher, wait for the updating process (pid) to exit, and only then
 // swap the binary and write the OK marker.
-// Known Windows-local flake: can fail once under Temp/AV timing (a slow
-// Defender scan of the temp binary can push the swap past the 15s deadline).
-// It is green on re-run and unrelated to the code — CI gates on the ubuntu
-// run, so treat a lone Windows hiccup here as a re-run, not a defect.
 func TestWindowsUpdateScriptDefersSwapUntilParentExits(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-only deferred swap")
 	}
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	execPath := filepath.Join(dir, "freelane.exe")
 	tmpPath := filepath.Join(dir, "freelane.exe.tmp-123")
 	if err := os.WriteFile(execPath, []byte("old-binary"), 0644); err != nil {
@@ -217,15 +215,22 @@ func TestWindowsUpdateScriptDefersSwapUntilParentExits(t *testing.T) {
 		t.Fatalf("swap happened before the updating parent exited (content %q)", got)
 	}
 
-	// Once the parent exits (~2s), the helper must complete the swap.
-	deadline := time.Now().Add(15 * time.Second)
+	// Once the parent exits (~2s), the helper must complete the swap and
+	// write the OK marker. Poll for both: the batch file's `move` can make
+	// the new binary visible before `echo OK>...` lands, especially when a
+	// scanner briefly holds the freshly moved exe.
+	deadline := time.Now().Add(30 * time.Second)
+	var observed []byte
 	for {
 		got, err := os.ReadFile(execPath)
 		if err == nil && string(got) == "new-binary" {
-			break
+			observed, err = os.ReadFile(execPath + ".update.result")
+			if err == nil && strings.HasPrefix(string(observed), "OK") {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("swap did not happen after the updating parent exited")
+			t.Fatalf("deferred swap did not complete after the updating parent exited (binary=%q marker=%q)", got, observed)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -235,6 +240,13 @@ func TestWindowsUpdateScriptDefersSwapUntilParentExits(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(marker), "OK") {
 		t.Errorf("result marker = %q, want OK prefix", marker)
+	}
+	swapped, err := os.ReadFile(execPath)
+	if err != nil {
+		t.Fatalf("read swapped binary: %v", err)
+	}
+	if string(swapped) != "new-binary" {
+		t.Errorf("swapped binary = %q, want new-binary", swapped)
 	}
 	t.Logf("deferred swap completed %v after launch", time.Since(start).Round(100*time.Millisecond))
 }
@@ -295,7 +307,7 @@ func TestVerifyChecksumMatchAndMismatch(t *testing.T) {
 // surfaced ("Previous deferred update result: ...") and deleted, so a FAILED
 // swap is reported exactly once on the next -update invocation.
 func TestReportUpdateResultMarkerReportsAndDeletes(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	exe := filepath.Join(dir, "freelane.exe")
 	marker := updateResultMarker(exe)
 
@@ -741,7 +753,7 @@ func TestWinBase(t *testing.T) {
 // place and the .old staging file cleaned up, so a failed swap never leaves
 // the executable missing.
 func TestInstallUnixRollback(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	execPath := filepath.Join(dir, "freelane")
 	// The temp file does NOT exist: the first rename (exec → .old) succeeds,
 	// the second (missing temp → exec) fails, triggering the rollback.

@@ -9,10 +9,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 func TestSetupAiderConfigPreservesUserConfig(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, ".aider.conf.yml")
 	original := "theme: dracula\neditor: vim\nmodel: gpt-4o\n# my custom comment\nopenai-api-base: http://old.example/v1\nsome-other-setting: true\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -57,7 +59,7 @@ func TestSetupAiderConfigPreservesUserConfig(t *testing.T) {
 }
 
 func TestSetupAiderConfigAppendsMissingKeys(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, ".aider.conf.yml")
 	original := "theme: dracula\ncustom-setting: keep-me\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -91,7 +93,7 @@ func TestSetupAiderConfigAppendsMissingKeys(t *testing.T) {
 }
 
 func TestSetupAiderConfigFreshFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, ".aider.conf.yml")
 
 	if !setupAiderConfig(cfgPath) {
@@ -118,7 +120,7 @@ func TestSetupAiderConfigFreshFile(t *testing.T) {
 }
 
 func TestSetupAiderConfigShortCircuitsWhenAlreadyConfigured(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, ".aider.conf.yml")
 	original := "theme: dracula\nopenai-api-base: http://localhost:3457/v1\nopenai-api-key: not-needed\nmodel: openai/" + setupModelID + "\ncustom: keep-me\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -158,7 +160,7 @@ func TestMergeAiderConfigPreservesLineEndings(t *testing.T) {
 }
 
 func TestSetupContinueYamlConfigMergesIntoExistingModels(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, "config.yaml")
 	original := "name: My Workspace\nversion: 1.0\nmodels:\n  - title: \"Existing Model\"\n    provider: \"openai\"\n    model: \"gpt-4o\"\n    apiBase: \"http://existing.example/v1\"\n    apiKey: \"secret\"\n# trailing comment\nagents:\n  - name: \"Agent\"\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -219,7 +221,7 @@ func TestSetupContinueYamlConfigMergesIntoExistingModels(t *testing.T) {
 }
 
 func TestSetupContinueYamlConfigAppendsWhenNoModelsKey(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, "config.yaml")
 	original := "name: My Workspace\nversion: 1.0\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -252,7 +254,7 @@ func TestSetupContinueYamlConfigAppendsWhenNoModelsKey(t *testing.T) {
 }
 
 func TestSetupContinueYamlConfigShortCircuitsWhenAlreadyConfigured(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, "config.yaml")
 	original := "name: My Workspace\nmodels:\n  - title: \"Old\"\n    apiBase: \"http://localhost:3457/v1\"\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -273,7 +275,7 @@ func TestSetupContinueYamlConfigShortCircuitsWhenAlreadyConfigured(t *testing.T)
 }
 
 func TestSetupOpencodeConfigJSONCCommentsLeaveFileUntouched(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, "opencode.json")
 	// opencode.json allows // comments (JSONC); Go's json package does not.
 	// The config must never be rewritten from scratch in that case — the
@@ -306,7 +308,7 @@ func TestSetupOpencodeConfigJSONCCommentsLeaveFileUntouched(t *testing.T) {
 }
 
 func TestSetupOpencodeConfigAddsFreelaneProvider(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	cfgPath := filepath.Join(dir, "opencode.json")
 	original := `{"providers": {"anthropic": {"options": {"apiKey": "sk-ant-secret"}}}}`
 	if err := os.WriteFile(cfgPath, []byte(original), 0644); err != nil {
@@ -458,7 +460,7 @@ func TestMergeContinueYamlModelsLeadingSpaceNotMatched(t *testing.T) {
 // missing source or an unreadable path is a silent no-op.
 func TestBackupFile(t *testing.T) {
 	t.Run("creates backup with content", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := testutil.TempDir(t)
 		p := filepath.Join(dir, "config.yaml")
 		content := []byte("apiKey: secret\nmodel: x\n")
 		if err := os.WriteFile(p, content, 0o644); err != nil {
@@ -475,7 +477,7 @@ func TestBackupFile(t *testing.T) {
 	})
 
 	t.Run("no-op when source missing", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := testutil.TempDir(t)
 		p := filepath.Join(dir, "missing.yaml")
 		backupFile(p)
 		if _, err := os.Stat(p + ".bak"); !os.IsNotExist(err) {
@@ -485,7 +487,7 @@ func TestBackupFile(t *testing.T) {
 
 	t.Run("no-op on read failure", func(t *testing.T) {
 		// A directory passes the exists check but fails the read.
-		dir := t.TempDir()
+		dir := testutil.TempDir(t)
 		backupFile(dir)
 		if _, err := os.Stat(dir + ".bak"); !os.IsNotExist(err) {
 			t.Errorf("backup created for an unreadable path (err=%v)", err)
@@ -496,7 +498,7 @@ func TestBackupFile(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("POSIX permission bits are not meaningful on Windows")
 		}
-		dir := t.TempDir()
+		dir := testutil.TempDir(t)
 		for _, tc := range []struct{ src, want os.FileMode }{
 			{0o600, 0o600}, // secret config: never 0644
 			{0o644, 0o644}, // already-world-readable source: preserved
@@ -525,7 +527,7 @@ func TestBackupFile(t *testing.T) {
 // leave the file byte-identical — never rebuilt from scratch with only the
 // freelane model, which would silently delete the user's models/apiKeys.
 func TestSetupContinueConfigMalformedJSONAborts(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	p := filepath.Join(dir, "config.json")
 	original := `{ "models": [ { "title": "Keep Me", "provider": "anthropic", "model": "claude-x", "apiKey": "sk-secret" },` // truncated
 	if err := os.WriteFile(p, []byte(original), 0o600); err != nil {
@@ -547,7 +549,7 @@ func TestSetupContinueConfigMalformedJSONAborts(t *testing.T) {
 // TestSetupContinueConfigPreservesParsableConfig pins the happy path of the
 // S2 fix: a VALID JSON config still gets the freelane model merged in.
 func TestSetupContinueConfigPreservesParsableConfig(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	p := filepath.Join(dir, "config.json")
 	original := `{"models":[{"title":"Existing","provider":"anthropic","model":"claude-x","apiKey":"sk-secret"}]}`
 	if err := os.WriteFile(p, []byte(original), 0o600); err != nil {
@@ -582,7 +584,7 @@ func TestSetupContinueConfigPreservesParsableConfig(t *testing.T) {
 // but possible in a hand-edited file) is replaced with a fresh map holding
 // the freelane provider — the rest of the config survives.
 func TestSetupOpencodeConfigNonMapProviders(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	p := filepath.Join(dir, "opencode.json")
 	original := `{"providers": ["not", "a", "map"], "agent": {"build": {"prompt": "hi"}}}`
 	if err := os.WriteFile(p, []byte(original), 0o644); err != nil {
@@ -617,7 +619,7 @@ func TestSetupOpencodeConfigNonMapProviders(t *testing.T) {
 // exists check but fails ReadFile on every platform) must abort — the
 // fresh-file fallback must never clobber a file it could not read.
 func TestSetupAiderConfigUnreadableAborts(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	blocked := filepath.Join(dir, "blocked")
 	if err := os.Mkdir(blocked, 0o755); err != nil {
 		t.Fatal(err)

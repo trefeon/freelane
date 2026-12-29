@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"freelane/backend/internal/testutil"
 )
 
 // closeLogFile closes the log file held by a New/NewLogger result so
@@ -60,7 +62,7 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 func TestNewLoggerLevelSelection(t *testing.T) {
-	infoFile := filepath.Join(t.TempDir(), "info.log")
+	infoFile := filepath.Join(testutil.TempDir(t), "info.log")
 	infoLogger := NewLogger(false, infoFile)
 	infoLogger.Debug("debug line")
 	infoLogger.Info("info line")
@@ -78,7 +80,7 @@ func TestNewLoggerLevelSelection(t *testing.T) {
 		t.Errorf("Debug line logged at Info level: %q", got)
 	}
 
-	debugFile := filepath.Join(t.TempDir(), "debug.log")
+	debugFile := filepath.Join(testutil.TempDir(t), "debug.log")
 	debugLogger := NewLogger(true, debugFile)
 	debugLogger.Debug("debug line")
 	closeLogFile(t, debugLogger)
@@ -93,7 +95,7 @@ func TestNewLoggerLevelSelection(t *testing.T) {
 }
 
 func TestNewLoggerAppendsToFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.log")
+	path := filepath.Join(testutil.TempDir(t), "app.log")
 	first := NewLogger(true, path)
 	first.Info("first")
 	second := NewLogger(true, path)
@@ -316,7 +318,7 @@ func TestTruncateUTF8Safe(t *testing.T) {
 // TestNewLoggerCreatesNestedLogDir verifies that LOG_FILE may point into a
 // fresh nested directory: the parent is created before the file is opened.
 func TestNewLoggerCreatesNestedLogDir(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "nested", "logs", "proxy.log")
+	path := filepath.Join(testutil.TempDir(t), "nested", "logs", "proxy.log")
 	logger := NewLogger(true, path)
 	logger.Info("nested-dir line")
 	closeLogFile(t, logger)
@@ -336,7 +338,7 @@ func TestColorizeWhenLogFileFailsToOpen(t *testing.T) {
 	// falls back to stderr-only. Colors are kept only on an interactive
 	// console — the test runner's stderr is a pipe, so the fallback must
 	// be plain text (no ANSI) while still carrying the line.
-	blocker := filepath.Join(t.TempDir(), "blocker")
+	blocker := filepath.Join(testutil.TempDir(t), "blocker")
 	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

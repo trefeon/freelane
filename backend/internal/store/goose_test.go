@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"freelane/backend/internal/testutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -90,7 +92,7 @@ CREATE TABLE IF NOT EXISTS pool_state(
 `
 
 func TestOpenLegacyV4File(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "v4.db")
+	path := filepath.Join(testutil.TempDir(t), "v4.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)

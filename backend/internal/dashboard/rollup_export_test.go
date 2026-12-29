@@ -17,11 +17,12 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/dashboard"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 func seedRollupStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "rollup.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "rollup.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

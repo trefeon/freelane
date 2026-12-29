@@ -18,7 +18,7 @@ import (
 // lane/dashboard stack.
 func newReviewFixServer(t *testing.T, envContent string, mut func(*config.Config)) *Server {
 	t.Helper()
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	if err := os.WriteFile(".env", []byte(envContent), 0o644); err != nil {
 		t.Fatal(err)
 	}

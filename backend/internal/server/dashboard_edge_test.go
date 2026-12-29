@@ -21,7 +21,7 @@ import (
 
 // TestDashboardConfigSaveEmptyContentRejected pins the empty-content guard:
 func TestDashboardConfigSaveEmptyContentRejected(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	original := "SAFE_MODE=true\nTRANSIENT_RETRIES=3\n"
 	if err := os.WriteFile(".env", []byte(original), 0o644); err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestDashboardConfigSaveEmptyContentRejected(t *testing.T) {
 // TestDashboardConfigSaveOversizedBody pins the 64KB editor cap: a larger
 // payload is rejected before any write and the file is preserved.
 func TestDashboardConfigSaveOversizedBody(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	original := "SAFE_MODE=true\n"
 	if err := os.WriteFile(".env", []byte(original), 0o644); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestDashboardConfigSaveOversizedBody(t *testing.T) {
 // two simultaneous saves serialize on adminSaveMu and the final .env is
 // exactly one of the two contents — never a torn merge.
 func TestDashboardConfigSaveConcurrent(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 
@@ -123,7 +123,7 @@ func TestDashboardConfigSaveConcurrent(t *testing.T) {
 // TestDashboardConfigSaveWhenEnvAbsent: a valid save with no prior .env
 // creates the file.
 func TestDashboardConfigSaveWhenEnvAbsent(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 
@@ -145,7 +145,7 @@ func TestDashboardConfigSaveWhenEnvAbsent(t *testing.T) {
 // .env removes the file it wrote (nothing to restore) instead of leaving a
 // broken .env behind.
 func TestDashboardConfigSaveRejectedRemovesFile(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 
@@ -162,7 +162,7 @@ func TestDashboardConfigSaveRejectedRemovesFile(t *testing.T) {
 // TestDashboardReloadFailureKeepsConfig pins handleReload's failure path: an
 // invalid .env yields 500 reload_failed and the live config stays in force.
 func TestDashboardReloadFailureKeepsConfig(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	if err := os.WriteFile(".env", []byte("LISTEN_ADDR=127.0.0.1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

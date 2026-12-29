@@ -12,7 +12,7 @@ import (
 // (LOG_LEVEL, default "debug"): file < db overlay < process env.
 func TestSettingsOverlayPrecedence(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	if err := os.WriteFile(".env", []byte("LOG_LEVEL=warn\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestSettingsOverlayPrecedence(t *testing.T) {
 // TestSettingsOverlayIntBool pins typed overlay parsing (int + bool knobs).
 func TestSettingsOverlayIntBool(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	cfg, err := LoadOpts("", LoadOptions{Overlay: map[string]string{
 		"RATE_LIMIT_BURST":        "7",
 		"DASHBOARD_REQUIRE_LOGIN": "false",
@@ -71,7 +71,7 @@ func TestSettingsOverlayIntBool(t *testing.T) {
 // leaves the key unset. Fake values only, never real credentials.
 func TestSettingsOverlaySecretsApply(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	cfg, err := LoadOpts("", LoadOptions{Overlay: map[string]string{
 		"ADMIN_TOKEN":       "fb-test-fake-admin-1",
 		"API_KEYS":          "fb-test-fake-client-1",
@@ -100,7 +100,7 @@ func TestSettingsOverlaySecretsApply(t *testing.T) {
 // changes for existing users.
 func TestSettingsOverlaySecretsEnvWins(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	t.Setenv("ADMIN_TOKEN", "fb-test-fake-env-admin-1")
 	t.Setenv("API_KEYS", "fb-test-fake-env-client-1")
 	cfg, err := LoadOpts("", LoadOptions{Overlay: map[string]string{
@@ -273,7 +273,7 @@ func TestValidateSettingValueLoadAgreement(t *testing.T) {
 // TestSettingSources pins the per-key source tags across all four tiers.
 func TestSettingSources(t *testing.T) {
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	if err := os.WriteFile(".env", []byte("LOG_LEVEL=warn\nRATE_LIMIT_BURST=3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestSettingSources(t *testing.T) {
 // TestSettingSourcesJSONFile: a JSON -config key counts as the file tier.
 func TestSettingSourcesJSONFile(t *testing.T) {
 	clearEnv(t)
-	dir := t.TempDir()
+	dir := tempDir(t)
 	t.Chdir(dir)
 	path := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(path, []byte(`{"LOG_LEVEL":"debug"}`), 0o600); err != nil {
@@ -359,7 +359,7 @@ func TestEnvOnlyKeysAreInert(t *testing.T) {
 		t.Errorf("OverlayFromRows kept blocked rows: %v", ov)
 	}
 	clearEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	cfg, err := LoadOpts("", LoadOptions{Overlay: map[string]string{
 		"LOG_FILE":          "proxy.log",
 		"HTTP_READ_TIMEOUT": "300s",
@@ -431,7 +431,7 @@ func TestOverlayFromRowsDropsMalformed(t *testing.T) {
 // zeros, falses, and empty arrays are real values and still report "file".
 func TestSettingSourcesJSONEmptyIsDefault(t *testing.T) {
 	clearEnv(t)
-	dir := t.TempDir()
+	dir := tempDir(t)
 	t.Chdir(dir)
 	path := filepath.Join(dir, "config.json")
 	body := `{"LOG_LEVEL":"","RATE_LIMIT_BURST":null,"ADMIN_TOKEN":"   ",` +

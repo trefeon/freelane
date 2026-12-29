@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"testing"
 
+	"freelane/backend/internal/testutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -38,7 +40,7 @@ func fileMode(t *testing.T, path string) os.FileMode {
 // fresh init running the whole goose chain, with the from-version and the
 // applied steps reported.
 func TestOpenWithStatusFreshInit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fresh.db")
+	path := filepath.Join(testutil.TempDir(t), "fresh.db")
 	s, st, err := OpenWithStatus(path)
 	if err != nil {
 		t.Fatalf("OpenWithStatus: %v", err)
@@ -76,7 +78,7 @@ func TestOpenWithStatusFreshInit(t *testing.T) {
 // pre-goose v1 file auto-runs only the pending chain, keeps its rows, and
 // reports the detected from-version with the applied remainder.
 func TestOpenWithStatusLegacyV1AppliesChain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-v1.db")
+	path := filepath.Join(testutil.TempDir(t), "legacy-v1.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -124,7 +126,7 @@ func TestOpenWithStatusLegacyV1AppliesChain(t *testing.T) {
 // first boot baselines 1..4 (a write, so not a no-op) and runs only 00005,
 // with every row intact — and the immediate re-boot is the strict no-op.
 func TestOpenWithStatusLegacyV4TakeoverThenNoop(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-v4.db")
+	path := filepath.Join(testutil.TempDir(t), "legacy-v4.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -181,7 +183,7 @@ func TestOpenWithStatusLegacyV4TakeoverThenNoop(t *testing.T) {
 // re-boot on a converged file performs zero writes (identical bytes and
 // mode) and reports the no-op.
 func TestOpenSteadyStateStrictNoop(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "steady.db")
+	path := filepath.Join(testutil.TempDir(t), "steady.db")
 	first, _, err := OpenWithStatus(path)
 	if err != nil {
 		t.Fatalf("first OpenWithStatus: %v", err)

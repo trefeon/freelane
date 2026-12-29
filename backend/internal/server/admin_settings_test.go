@@ -31,8 +31,8 @@ func settingsTestServer(t *testing.T) (*httptest.Server, string, string) {
 // drains the spill and releases the store.
 func settingsStoreTestServer(t *testing.T) (*httptest.Server, string, string, *store.Store, func()) {
 	t.Helper()
-	t.Chdir(t.TempDir())
-	st, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
+	t.Chdir(testutil.TempDir(t))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "settings.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestSettingsDeleteCSRF(t *testing.T) {
 // TestSettingsWithoutStore: a live-only gateway (DB failed at boot) still
 // serves the effective view; mutations 503 instead of landing nowhere.
 func TestSettingsWithoutStore(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	cookie := authedCookie(t, ts)
 
@@ -478,8 +478,8 @@ func migratePayload(t *testing.T, ts *httptest.Server, cookie string) map[string
 // marker) ride GET /admin/api/settings from the store's in-memory Open
 // report plus the marker row — read-cheap, no per-request migration work.
 func TestSettingsMigratePayloadShape(t *testing.T) {
-	t.Chdir(t.TempDir())
-	dbPath := filepath.Join(t.TempDir(), "migrate.db")
+	t.Chdir(testutil.TempDir(t))
+	dbPath := filepath.Join(testutil.TempDir(t), "migrate.db")
 	st, ms, err := store.OpenWithStatus(dbPath)
 	if err != nil {
 		t.Fatalf("OpenWithStatus: %v", err)
@@ -555,7 +555,7 @@ func TestSettingsMigratePayloadShape(t *testing.T) {
 // TestSettingsMigrateAbsentLiveOnly pins the degraded side: without a store
 // the settings payload carries no migrate object (there are no boot facts).
 func TestSettingsMigrateAbsentLiveOnly(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	ts := dashboardServer(t, "secret", nil)
 	t.Cleanup(ts.Close)
 	if mig := migratePayload(t, ts, authedCookie(t, ts)); mig != nil {
@@ -869,8 +869,8 @@ func TestSettingsGetMasksSecrets(t *testing.T) {
 // because secret rows never take the raw-echo branch, whatever the
 // snapshot counts are.
 func TestSettingsGetMasksSecretsOpenMode(t *testing.T) {
-	t.Chdir(t.TempDir())
-	st, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
+	t.Chdir(testutil.TempDir(t))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "settings.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

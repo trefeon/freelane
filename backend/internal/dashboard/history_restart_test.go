@@ -10,6 +10,7 @@ import (
 	"freelane/backend/internal/config"
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 func restartTestConfig() func() *config.Config {
@@ -19,7 +20,7 @@ func restartTestConfig() func() *config.Config {
 // A restart (empty ring, reopened DB) restores the Logs and Traces console
 // views from the history store.
 func TestConsoleViewsRestoreAfterRestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "restart.db")
+	path := filepath.Join(testutil.TempDir(t), "restart.db")
 	const day = int64(24 * 60 * 60 * 1000)
 	now := store.Millis(time.Now())
 	st, err := store.Open(path)
@@ -95,7 +96,7 @@ func TestConsoleViewsRestoreAfterRestart(t *testing.T) {
 
 // A row present in both the live ring and the DB renders once.
 func TestConsoleViewsMergeDedupes(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "merge.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "merge.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

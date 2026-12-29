@@ -8,13 +8,14 @@ import (
 
 	"freelane/backend/internal/logring"
 	"freelane/backend/internal/store"
+	"freelane/backend/internal/testutil"
 )
 
 // WithHistory threads the store into the embedded dashboard and Close
 // flushes it: history rows spilled during the test must be queryable after
 // Close returns.
 func TestServerHistoryLifecycle(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	st, err := store.Open(filepath.Join(testutil.TempDir(t), "h.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

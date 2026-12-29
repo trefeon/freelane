@@ -258,7 +258,7 @@ func TestE2EServeSmoke(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: e2e subprocess lane excluded; run `go test ./backend/...` for the full tier")
 	}
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	port := freePort(t)
 	writeDotenv(t, dir, map[string]string{
 		"LISTEN_ADDR":       fmt.Sprintf("127.0.0.1:%d", port),

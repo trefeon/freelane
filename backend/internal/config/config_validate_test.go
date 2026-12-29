@@ -248,7 +248,7 @@ func TestLogFormat(t *testing.T) {
 	// JSON file source (weakest): env wins over it
 	t.Setenv("LOG_FORMAT", "text")
 	json := `{"LOG_FORMAT":"json"}`
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	if err := os.WriteFile(path, []byte(json), 0o644); err != nil {
 		t.Fatal(err)
 	}
