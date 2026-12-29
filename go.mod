@@ -4,8 +4,8 @@ go 1.26.9
 
 require (
 	github.com/pressly/goose/v3 v3.30.2
-	golang.org/x/sys v0.50.0
-	modernc.org/sqlite v1.62.0
+	golang.org/x/sys v0.51.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
