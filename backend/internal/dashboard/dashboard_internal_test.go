@@ -5,6 +5,7 @@ package dashboard
 
 import (
 	"freelane/backend/internal/config"
+	"freelane/backend/internal/testutil"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ import (
 // default (debug), and secret list-valued keys render counts — never raw
 // joins (DASH-EXPOSURE-005).
 func TestConfigDataEffectiveRows(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	cfg := &config.Config{
 		APIKeys: []string{"sk-client-1", "sk-client-2"},
 	}

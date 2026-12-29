@@ -4,12 +4,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"freelane/backend/internal/testutil"
 )
 
 func TestInContainer(t *testing.T) {
 	write := func(t *testing.T, content string) string {
 		t.Helper()
-		p := filepath.Join(t.TempDir(), "marker")
+		p := filepath.Join(testutil.TempDir(t), "marker")
 		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 			t.Fatalf("write marker: %v", err)
 		}
@@ -17,7 +19,7 @@ func TestInContainer(t *testing.T) {
 	}
 	missing := func(t *testing.T) string {
 		t.Helper()
-		return filepath.Join(t.TempDir(), "absent")
+		return filepath.Join(testutil.TempDir(t), "absent")
 	}
 
 	t.Run("dockerenv present", func(t *testing.T) {

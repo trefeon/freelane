@@ -42,7 +42,7 @@ func WaitFor(t *testing.T, timeout time.Duration, cond func() bool, msgAndArgs .
 // and similar temp+rename writers can leave behind when Windows (Defender)
 // briefly holds a scan handle on a freshly written file and a single
 // os.Remove fails. Register it via t.Cleanup by calling it AFTER
-// t.TempDir()/t.Chdir: cleanups run LIFO, so this drain executes before
+// TempDir/t.Chdir: cleanups run LIFO, so this drain executes before
 // TempDir's own RemoveAll and hands it a directory with no locked stragglers.
 // Best-effort: residuals are tolerated (retried ~50x10ms, then given up on)
 // and never fail the test.

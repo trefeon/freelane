@@ -16,7 +16,7 @@ import (
 func applyBase(t *testing.T, envContent string, jsonContent string) Config {
 	t.Helper()
 	unsetConfigEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	if envContent != "" {
 		if err := os.WriteFile(".env", []byte(envContent), 0o644); err != nil {
 			t.Fatal(err)
@@ -24,7 +24,7 @@ func applyBase(t *testing.T, envContent string, jsonContent string) Config {
 	}
 	configPath := ""
 	if jsonContent != "" {
-		configPath = filepath.Join(t.TempDir(), "cfg.json")
+		configPath = filepath.Join(tempDir(t), "cfg.json")
 		if err := os.WriteFile(configPath, []byte(jsonContent), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +148,7 @@ func TestApplyOverlayPreservesBlockedFileSeed(t *testing.T) {
 // derivation — the file tier is boot seed only.
 func TestApplyOverlayNeverReadsFiles(t *testing.T) {
 	unsetConfigEnv(t)
-	dir := t.TempDir()
+	dir := tempDir(t)
 	t.Chdir(dir)
 	base, err := Load("")
 	if err != nil {

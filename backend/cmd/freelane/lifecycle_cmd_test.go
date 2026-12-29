@@ -106,7 +106,7 @@ func TestLifecycleSetupDoctorVersion(t *testing.T) {
 	})
 
 	t.Run("setup", func(t *testing.T) {
-		home := t.TempDir()
+		home := testutil.TempDir(t)
 		cmd := exec.Command(os.Args[0], "-test.run=^TestLifecycleSetupDoctorVersion$")
 		cmd.Env = append(os.Environ(),
 			"GO_WANT_LIFECYCLE_HELPER=setup",
@@ -143,7 +143,7 @@ func TestLifecycleSetupDoctorVersion(t *testing.T) {
 	})
 
 	t.Run("doctor", func(t *testing.T) {
-		home := t.TempDir()
+		home := testutil.TempDir(t)
 		cmd := exec.Command(os.Args[0], "-test.run=^TestLifecycleSetupDoctorVersion$")
 		cmd.Env = append(os.Environ(),
 			"GO_WANT_LIFECYCLE_HELPER=doctor",

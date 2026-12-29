@@ -92,7 +92,7 @@ func TestClientRequestIDSanitize(t *testing.T) {
 func TestAdminReloadAdminSensitiveGate(t *testing.T) {
 	// Isolate cwd: handleReload runs config.Load("") which reads ./.env
 	// (see TestAdminReload).
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 
 	reload := func(t *testing.T, srv *Server, remote, host, auth string) int {
 		t.Helper()

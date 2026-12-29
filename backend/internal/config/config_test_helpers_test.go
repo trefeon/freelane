@@ -7,8 +7,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // unsetConfigEnv removes every ambient freelane config env var for the
@@ -42,6 +45,60 @@ func unsetConfigEnv(t *testing.T) {
 func unsetConfigEnvForTestMain() {
 	for _, k := range ConfigEnvKeys() {
 		_ = os.Unsetenv(k)
+	}
+}
+
+const (
+	tempDirCleanupTimeout = 5 * time.Second
+	tempDirCleanupRetry   = 20 * time.Millisecond
+)
+
+// tempDir mirrors testutil.TempDir: it creates the temp directory itself and
+// retries Windows RemoveAll cleanup for transient delete-pending handles.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), configTempDirPattern(t.Name()))
+	if err != nil {
+		t.Fatalf("TempDir: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := removeAllTempDir(dir); err != nil {
+			t.Errorf("TempDir RemoveAll cleanup: %v", err)
+		}
+	})
+	return dir
+}
+
+func configTempDirPattern(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if b.Len() >= 64 {
+			break
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("!#$%&()+,-.=@^_{}~ ", r) {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "test-*"
+	}
+	return b.String() + "-*"
+}
+
+func removeAllTempDir(dir string) error {
+	err := os.RemoveAll(dir)
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	deadline := time.Now().Add(tempDirCleanupTimeout)
+	for {
+		if time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(tempDirCleanupRetry)
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
 	}
 }
 

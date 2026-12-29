@@ -21,7 +21,7 @@ func TestLoadFromFile(t *testing.T) {
 		"COMPRESS_PROMPT": "true",
 		"HTTP_READ_TIMEOUT": "90s"
 	}`
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	if err := os.WriteFile(path, []byte(json), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLoadFromFile(t *testing.T) {
 func TestEnvOverridesFile(t *testing.T) {
 	clearEnv(t)
 
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	json := `{
 		"LISTEN_ADDR": ":9999",
 		"API_KEYS": ["file-key"],
@@ -96,7 +96,7 @@ func TestEnvOverridesFile(t *testing.T) {
 
 func TestBadFile(t *testing.T) {
 	clearEnv(t)
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestBadFile(t *testing.T) {
 		t.Fatal("Load of malformed JSON succeeded, want error")
 		return
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "missing.json")); err == nil {
+	if _, err := Load(filepath.Join(tempDir(t), "missing.json")); err == nil {
 		t.Fatal("Load of missing file succeeded, want error")
 		return
 	}
@@ -115,7 +115,7 @@ func TestBadFile(t *testing.T) {
 // json.Unmarshal — every other file reader in the package strips it.
 func TestConfigJSONStripsBOM(t *testing.T) {
 	clearEnv(t)
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	data := "\xef\xbb\xbf" + `{"LISTEN_ADDR":":9999","API_KEYS":["from-json"]}`
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestModelsAllowParsing(t *testing.T) {
 	})
 	t.Run("JSON array", func(t *testing.T) {
 		clearEnv(t)
-		path := filepath.Join(t.TempDir(), "config.json")
+		path := filepath.Join(tempDir(t), "config.json")
 		json := `{
 			"MODELS_ALLOW": ["deepseek/deepseek-v4-flash", "z-ai/glm-5.2"]
 		}`
@@ -191,7 +191,7 @@ func TestModelsAllowParsing(t *testing.T) {
 	})
 	t.Run("JSON string", func(t *testing.T) {
 		clearEnv(t)
-		path := filepath.Join(t.TempDir(), "config.json")
+		path := filepath.Join(tempDir(t), "config.json")
 		json := `{
 			"MODELS_ALLOW": "deepseek/deepseek-v4-flash, z-ai/glm-5.2"
 		}`
@@ -209,7 +209,7 @@ func TestModelsAllowParsing(t *testing.T) {
 	})
 	t.Run("env overrides JSON", func(t *testing.T) {
 		clearEnv(t)
-		path := filepath.Join(t.TempDir(), "config.json")
+		path := filepath.Join(tempDir(t), "config.json")
 		if err := os.WriteFile(path, []byte(`{"MODELS_ALLOW":["from-json"]}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ func TestModelsAllowParsing(t *testing.T) {
 func TestPrecedenceChainSingleLoad(t *testing.T) {
 	clearEnv(t)
 
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	json := `{
 		"LISTEN_ADDR": ":9999",
 		"LOG_FILE": "from-json.log",

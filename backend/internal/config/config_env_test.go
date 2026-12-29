@@ -248,7 +248,7 @@ func TestDotenvFullKeySetEnvWins(t *testing.T) {
 }
 
 func TestReadDotenvQuotingAndComments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".env")
+	path := filepath.Join(tempDir(t), ".env")
 	content := strings.Join([]string{
 		`KEY=value # inline comment`,
 		`QUOTED="a b # kept"`,
@@ -345,7 +345,7 @@ func TestDeletedCapsIgnored(t *testing.T) {
 	for _, k := range []string{"MAX_MESSAGES_PER_DAY", "MAX_REQUESTS_PER_DAY", "MAX_REQUESTS_PER_MINUTE", "MAX_SPEND_PER_DAY", "BRIDGE_DAILY_LIMIT"} {
 		t.Setenv(k, "7")
 	}
-	path := filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(tempDir(t), "config.json")
 	if err := os.WriteFile(path, []byte(`{"MAX_MESSAGES_PER_DAY": 3, "MAX_REQUESTS_PER_DAY": 42}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

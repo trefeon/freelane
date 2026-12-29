@@ -20,7 +20,7 @@ func TestEnvExampleLoadsCleanly(t *testing.T) {
 	// (etc.) outranks .env values and would break the assertions below.
 	// t.Chdir also keeps the .env lookup inside the test's temp dir.
 	unsetConfigEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(tempDir(t))
 	if err := os.WriteFile(".env", data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestEnvVariantsLoadCleanly(t *testing.T) {
 				t.Fatal(err)
 			}
 			unsetConfigEnv(t)
-			t.Chdir(t.TempDir())
+			t.Chdir(tempDir(t))
 			if err := os.WriteFile(".env", data, 0o600); err != nil {
 				t.Fatal(err)
 			}

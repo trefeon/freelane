@@ -124,7 +124,7 @@ func TestAccessLogDisabledSuppressesLines(t *testing.T) {
 // TestAdminReloadAdminSensitiveGate).
 func TestAdminReloadLogsAudit(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	mock := testutil.NewLane()
 	defer mock.Close()
 	srv, sink := newLoggingServer(t, mock, func(c *config.Config) { c.AdminToken = "secret-admin-token" })
@@ -222,7 +222,7 @@ func TestAdminLoginFailureLogsNoCredential(t *testing.T) {
 // changed effective key NAMES (never values — including secret values).
 func TestConfigSaveLogsChangedKeys(t *testing.T) {
 	testutil.UnsetConfigEnv(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	if err := os.WriteFile(".env", []byte("LOG_LEVEL=info\nAPI_KEYS=sk-old-key\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

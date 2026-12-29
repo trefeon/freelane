@@ -16,7 +16,7 @@ func TestAdminReload(t *testing.T) {
 	// Isolate cwd: handleReload runs config.Load("") which reads ./.env.
 	// Without a temp dir the test would silently pick up a developer's .env
 	// dropped into backend/internal/server.
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	mock0 := testutil.NewLane()
 	defer mock0.Close()
 	ts, _ := newTestServer(t, nil, mock0)
@@ -72,7 +72,7 @@ func TestAdminReloadToken(t *testing.T) {
 func TestConcurrentReloadAndChat(t *testing.T) {
 	// Isolate cwd: the reload workers run config.Load("") which reads
 	// ./.env (see TestAdminReload).
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	mock := testutil.NewLane()
 	defer mock.Close()
 	mock.ChatBody = testutil.SSEEvent(chunk("chatcmpl-c1", 1, `"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]`))

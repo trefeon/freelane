@@ -233,7 +233,7 @@ func TestAdminDefaultPasswordAndChangeFlow(t *testing.T) {
 // reporting success — the .env seed file is boot-only now and must stay
 // byte-identical.
 func TestAdminChangePasswordEnvShadowed(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	mock := testutil.NewLane()
 	defer mock.Close()
 
@@ -326,7 +326,7 @@ func TestAdminChangePasswordEnvShadowed(t *testing.T) {
 // with 400 before any .env mutation rather than tripping the divergence
 // guard with a misleading environment-shadowing error.
 func TestAdminChangePasswordUnsafeCharset(t *testing.T) {
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.TempDir(t))
 	mock := testutil.NewLane()
 	defer mock.Close()
 

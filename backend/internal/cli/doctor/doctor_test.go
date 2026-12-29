@@ -38,7 +38,7 @@ func TestEnvFileRow(t *testing.T) {
 // missing one is reported (the store creates it on first boot), and a path
 // whose directory is a FILE cannot hold the DB and therefore warns.
 func TestDBPathRow(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 
 	line, warn := dbPathRow(filepath.Join(dir, "freelane.db"))
 	if warn {
@@ -85,7 +85,7 @@ func TestDoctorSummary(t *testing.T) {
 func TestRunDoctorBrokenConfigExits1(t *testing.T) {
 	if os.Getenv("GO_WANT_DOCTOR_HELPER") == "1" {
 		testutil.UnsetConfigEnv(t)
-		Run(filepath.Join(t.TempDir(), "missing-config.json"))
+		Run(filepath.Join(testutil.TempDir(t), "missing-config.json"))
 		return // unreachable: Run os.Exit(1)s
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRunDoctorBrokenConfigExits1$")
